@@ -217,8 +217,11 @@ final class GameScene: SKScene {
         let warrior = Art.strip("free/Units/Blue_Units/Warrior/Warrior_Idle.png", size: 192)
         let king = prop(warrior[0], at: CGPoint(x: foot.x, y: foot.y - 120), anchorY: 0.25, scale: 1.8)
         Art.animate(king, warrior)
-        let crown = SKLabelNode(text: "👑")
-        crown.fontSize = 22
+        // Vương miện vàng (biểu tượng crown.fill của hệ thống, vẽ sắc nét theo màn hình).
+        let crownImage = UIImage(systemName: "crown.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 40, weight: .bold))?
+            .withTintColor(UIColor(red: 1, green: 0.82, blue: 0.25, alpha: 1), renderingMode: .alwaysOriginal) ?? UIImage()
+        let crown = SKSpriteNode(texture: SKTexture(image: crownImage))
+        crown.size = CGSize(width: 22, height: 18)
         crown.position = CGPoint(x: 0, y: 98)
         crown.zPosition = 1
         crown.setScale(1 / 1.8)

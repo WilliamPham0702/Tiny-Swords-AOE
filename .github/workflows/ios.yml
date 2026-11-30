@@ -40,7 +40,7 @@ jobs:
           cd ios
           xcodebuild -project TinySwordsAOE.xcodeproj -scheme TinySwordsAOE -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO build > sim.log 2>&1 || { grep -n "error:" sim.log | head -60; tail -40 sim.log; exit 1; }
+            CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=${{ github.run_number }} build > sim.log 2>&1 || { grep -n "error:" sim.log | head -60; tail -40 sim.log; exit 1; }
           tail -5 sim.log
       - name: Chạy trên iPhone giả lập và chụp ảnh
         run: |
@@ -63,11 +63,13 @@ jobs:
           cd ios
           xcodebuild -project TinySwordsAOE.xcodeproj -scheme TinySwordsAOE -configuration Release \
             -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build > device.log 2>&1 || { grep -n "error:" device.log | head -60; tail -40 device.log; exit 1; }
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" CURRENT_PROJECT_VERSION=${{ github.run_number }} build > device.log 2>&1 || { grep -n "error:" device.log | head -60; tail -40 device.log; exit 1; }
           tail -5 device.log
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/TinySwordsAOE.app Payload/
           zip -qr ../shots/TinySwordsAOE-unsigned.ipa Payload
+          MSG=$(git log -1 --pretty=%s | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read().strip()))')
+          printf '{"version":"0.1.0","build":%s,"ipa":"TinySwordsAOE-unsigned.ipa","notes":%s}\n' "${{ github.run_number }}" "$MSG" > ../shots/update.json
       # Ảnh chụp đẩy lên nhánh riêng `ci-screens` (chỉ có ảnh, ghi đè mỗi lần) để xem nhanh không cần tải gói.
       - name: Đăng ảnh chụp lên nhánh ci-screens
         if: always() && github.event_name != 'pull_request'
@@ -75,7 +77,7 @@ jobs:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           [ -f shots/iphone.png ] || exit 0
-          mkdir -p /tmp/sc && cp shots/*.png shots/*.txt /tmp/sc/ 2>/dev/null || true
+          mkdir -p /tmp/sc && cp shots/*.png shots/*.txt shots/*.ipa shots/*.json /tmp/sc/ 2>/dev/null || true
           cd /tmp/sc
           echo "Commit ${GITHUB_SHA} · nhánh ${GITHUB_REF_NAME} · $(date -u)" > INFO.txt
           git init -q && git checkout -q -b ci-screens
