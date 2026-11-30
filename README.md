@@ -58,7 +58,6 @@ Nút dưới màn hình: **Ván mới** (bốc 5 nước, xáo Tốc độ, đ�
 | `src/map/europe.ts` | Đọc lưới bản đồ, danh sách nước chơi được, thủ đô, hàm tra địa hình |
 | `src/data/europe-grid.json` | Lưới châu Âu toàn cảnh (127x145 ô, mỗi ô 1/4 độ) |
 | `scripts/build-europe-grid.mjs` | Dựng lại lưới toàn cảnh (biên giới, sông, hồ): `node scripts/build-europe-grid.mjs` (cần mạng) |
-| `scripts/build_overview_cover.py` | Lấy rừng, núi, đồng cỏ, đất khô thật cho lưới toàn cảnh → `scripts/data/overview-cover.json` (chạy trước script trên) |
 | `src/map/local.ts`, `src/data/local-maps.json` | Bản đồ riêng phóng to của 15 nước (24x32 ô, mỗi ô khoảng 5 km quanh thủ đô) |
 | `scripts/build_local_maps.py` | Dựng lại bản đồ riêng: `python3 scripts/build_local_maps.py` (cần `pip install rasterio numpy pillow` và mạng) |
 | `src/scenes/LocalView.ts` | Vẽ bản đồ riêng: thành, nhà, công trình, rừng, mỏ, cừu, người dân đi chặt gỗ |

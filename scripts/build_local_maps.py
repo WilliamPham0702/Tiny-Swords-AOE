@@ -99,6 +99,61 @@ def rasterize(features, lon0, lat1, dlon, dlat, w, h, all_touched=False):
     return rz(shapes, out_shape=(h, w), transform=from_origin(lon0, lat1, dlon, dlat), fill=0, all_touched=all_touched, dtype='int32')
 
 
+# Tỉ lệ tối đa trên đất liền (PLAN mục 7): ít nhất 80% là đất bằng để xây thành, đặt quân;
+# còn lại là rừng (gỗ), núi (đá, vàng) và sông hồ. Dữ liệu thật quyết định chỗ đặt, ngân sách quyết định số lượng.
+FOREST_SHARE = 0.10
+MOUNTAIN_SHARE = 0.04
+WATER_SHARE = 0.05
+
+
+def _components(mask: np.ndarray) -> list[list[tuple[int, int]]]:
+    seen = np.zeros(mask.shape, dtype=bool)
+    out = []
+    for r0, c0 in zip(*np.nonzero(mask)):
+        if seen[r0, c0]:
+            continue
+        comp = []
+        q = deque([(r0, c0)])
+        seen[r0, c0] = True
+        while q:
+            r, c = q.popleft()
+            comp.append((r, c))
+            for dr, dc in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                n = (r + dr, c + dc)
+                if 0 <= n[0] < mask.shape[0] and 0 <= n[1] < mask.shape[1] and mask[n] and not seen[n]:
+                    seen[n] = True
+                    q.append(n)
+        out.append(comp)
+    return out
+
+
+def rebalance(terrain: np.ndarray, nation: np.ndarray, tree: np.ndarray, height: np.ndarray) -> None:
+    """Giới hạn rừng, núi, sông hồ theo ngân sách; phần dư thành đồng bằng. Tính riêng đất nước mình và đất láng giềng."""
+    for group in (nation == 1, nation == 2):
+        n = int(group.sum())
+        if n == 0:
+            continue
+        # Sông hồ: giữ các vùng nước lớn nhất, lấp các vùng nhỏ.
+        water = group & np.isin(terrain, ['l', 'r'])
+        kept = 0
+        for comp in sorted(_components(water), key=len, reverse=True):
+            if kept + len(comp) <= WATER_SHARE * n or kept == 0 and len(comp) <= 2 * WATER_SHARE * n:
+                kept += len(comp)
+                continue
+            for rc in comp:
+                terrain[rc] = 'p'
+        # Núi: giữ những ô cao, dốc nhất.
+        for kind, score, share in (('m', height, MOUNTAIN_SHARE), ('f', tree, FOREST_SHARE)):
+            cells = group & (terrain == kind)
+            idx = np.argwhere(cells)
+            if len(idx) <= share * n:
+                continue
+            order = np.argsort(-score[cells])
+            for k in order[int(share * n):]:
+                r, c = idx[k]
+                terrain[r, c] = 'p'
+
+
 def build(country: dict, ne: dict) -> dict:
     code = country['code']
     dlon = DLAT / math.cos(math.radians(country['lat']))
@@ -217,6 +272,7 @@ def build(country: dict, ne: dict) -> dict:
     terrain[is_land & river & ~inland_water] = 'r'
     terrain[~is_land] = '.'
     terrain[nation == 3] = 'x'
+    rebalance(terrain, nation, tree, mean + relief)
 
     # Ô thủ đô: gần thủ đô thật, quanh đó nhiều đất bằng để xây thành.
     def buildable(c, r):
@@ -298,7 +354,7 @@ def build(country: dict, ne: dict) -> dict:
         'capital': [cap_col, cap_row],
         'owner': [''.join(own_chars[int(v)] for v in row) for row in nation],
         'terrain': [''.join(row) for row in terrain],
-        'trees': [''.join(str(int(v)) for v in row) for row in np.clip(np.round(tree * 9), 0, 9)],
+        'trees': [''.join(str(int(v)) for v in row) for row in np.clip(np.round(np.where(terrain == 'f', np.maximum(tree, 0.5), 0) * 9), 0, 9)],
         'bushes': [''.join(str(int(v)) for v in row) for row in np.clip(np.round((shrub + grass * 0.3) * 9), 0, 9)],
         'built': [''.join(str(int(v)) for v in row) for row in np.clip(np.round(built * 9), 0, 9)],
         'bridges': [[c, r, d] for (c, r), d in sorted(bridges.items())],

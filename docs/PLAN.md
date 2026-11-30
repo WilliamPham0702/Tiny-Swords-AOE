@@ -97,8 +97,9 @@ Hai file zip nằm trong thư mục `Resources/`. Khi dựng M0 cần giải né
    - Đã chốt: 15 nước chơi được, mỗi trận bốc 5 nước khớp 5 màu Tiny Swords, các nước còn lại là đất trung lập (xem mục 3). Chạm thẻ nước để lướt tới, có nút Toàn cảnh và bản đồ nhỏ.
    - Chưa có Iceland. Phần Bắc Phi và Tiểu Á hiện mờ, không đi được.
 6. **Bản đồ hai lớp** (yêu cầu 30/11/2026, chờ duyệt bản dựng):
-   - Bản đồ toàn cảnh châu Âu: núi, rừng, đồng cỏ, đất khô lấy từ dữ liệu thật (ESA WorldCover 10 m, độ cao AWS Terrain Tiles), cây cối dày theo mật độ rừng thật, nhìn toàn cảnh vẫn thấy rừng núi chi tiết.
+   - Bản đồ toàn cảnh châu Âu giữ như bản cũ (người dùng duyệt 30/11/2026: bản chi tiết hơn bị chê rối và nhỏ).
    - Mỗi nước trong trận có **bản đồ riêng phóng to**: một vùng lãnh thổ thật quanh thủ đô (24x32 ô, mỗi ô khoảng 5 km, tức khoảng 120x160 km), vừa một màn hình iPhone. Địa hình theo dữ liệu thật (sông, hồ, bờ biển, rừng, núi, đồng cỏ). Đất nước láng giềng phủ tối, biên giới tô màu đội. Quanh thủ đô có chỗ đặt thành chính, nhà, trại lính, trường bắn, tháp, tu viện; rừng, mỏ vàng, cừu là tài nguyên; vài người dân đi chặt gỗ.
+   - Tỉ lệ bản đồ riêng (yêu cầu 30/11/2026): **ít nhất 80% đất liền là đất bằng** để đặt thành, pháo đài, nhà, lính, thợ; tối đa 20% là rừng (khoảng 10%), núi có đá và vàng (khoảng 4%), sông hồ lớn (khoảng 5%). Dữ liệu thật quyết định vị trí, ngân sách quyết định số lượng. Đồng bằng để trống, chỉ có vài đàn cừu. Có kiểm thử cho cả 15 nước.
    - Camera: xem nước nào thì vào bản đồ riêng của nước đó; nút Toàn cảnh ra bản đồ châu Âu. Quân hành quân trên bản đồ châu Âu, tới nơi thì giao chiến trên bản đồ riêng của nước bị đánh.
 7. Thời gian lính donate tồn tại và giới hạn số đơn vị tối đa mỗi trận (chưa quyết định).
 

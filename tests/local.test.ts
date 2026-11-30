@@ -37,6 +37,23 @@ describe('bản đồ riêng từng nước', () => {
     }
   });
 
+  it('ít nhất 80% đất liền của nước mình là đất bằng để xây, còn lại là rừng, núi, sông hồ', () => {
+    for (const p of PLAYABLE) {
+      const m = getLocalMap(p.code);
+      let land = 0;
+      let flat = 0;
+      for (let r = 0; r < m.rows; r++)
+        for (let c = 0; c < m.cols; c++) {
+          const t = m.terrain[r * m.cols + c];
+          if (localOwnerAt(m, c, r) !== Owner.Own || t === Terrain.Sea) continue;
+          land++;
+          if (t === Terrain.Plain || t === Terrain.Dry || t === Terrain.Steppe) flat++;
+        }
+      expect(flat / land, p.code).toBeGreaterThanOrEqual(0.8);
+      expect(flat / land, p.code).toBeLessThan(0.95);
+    }
+  });
+
   it('đất liền của nước mình nối về thành chính (qua cầu nếu có sông)', () => {
     for (const p of PLAYABLE) {
       const m = getLocalMap(p.code);

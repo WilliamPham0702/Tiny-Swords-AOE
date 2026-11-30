@@ -25,10 +25,8 @@ import { drawTerrainGrid, edgeBits, makeOverlayTextures } from './terrain';
 const MAP_SEED = 20261130;
 /** Kích thước một khối để bật/tắt đối tượng ngoài màn hình (ô). */
 const CHUNK = 12;
-/** Dưới mức zoom này (nhìn toàn cảnh) thì dùng ảnh cây cối vẽ sẵn thay cho từng cây. */
+/** Dưới mức zoom này (nhìn toàn cảnh) thì ẩn cây, đá cho nhẹ máy. */
 const DETAIL_ZOOM = 0.2;
-/** Số pixel mỗi ô trong ảnh toàn cảnh vẽ sẵn. */
-const OVERVIEW_PX = 16;
 
 type Tile = { col: number; row: number };
 type Space = 'europe' | string;
@@ -59,7 +57,6 @@ export class MapScene extends Phaser.Scene {
   private map!: GameMap;
   private chunks = new Map<number, Cullable[]>();
   private visibleChunks = new Set<number>();
-  private overviewDecor!: Phaser.GameObjects.Image;
   private walkers: Walker[] = [];
   private matchObjects: Phaser.GameObjects.GameObject[] = [];
   private tintLayer!: Phaser.Tilemaps.TilemapLayer;
@@ -96,7 +93,6 @@ export class MapScene extends Phaser.Scene {
     this.drawEurope();
     this.drawCountryOverlays();
     this.drawDecorations();
-    this.bakeOverviewDecor();
     this.drawClouds(worldW, worldH);
 
     const ev = this.game.events;
@@ -321,90 +317,35 @@ export class MapScene extends Phaser.Scene {
       }
   }
 
-  /** Cây cối, đá, mỏ vàng, cừu theo mật độ rừng thật; chỉ hiện khi phóng to (bật/tắt theo khối). */
   private drawDecorations(): void {
     const m = this.map;
     const rand = mulberry32(MAP_SEED);
     const tree = (x: number, y: number, scale: number) => {
       const i = 1 + Math.floor(rand() * 4);
-      const frame = Math.floor(rand() * 6);
-      const o = rand() < 0.08 ? this.add.sprite(x, y, `tree${i}`).play({ key: `tree${i}`, startFrame: frame }) : this.add.image(x, y, `tree${i}`, frame);
-      return o.setOrigin(0.5, 0.9).setScale(scale);
+      return this.add.sprite(x, y + 36, `tree${i}`).setOrigin(0.5, 1).setScale(scale).play({ key: `tree${i}`, startFrame: Math.floor(rand() * 8) });
     };
-    for (let r = 0; r < m.rows; r++)
+    for (let r = 0; r < m.rows; r++) {
       for (let c = 0; c < m.cols; c++) {
         if (countryAt(m, c, r) < 0) continue;
         const t = terrainAt(m, c, r);
-        if (t === Terrain.River || t === Terrain.Lake) continue;
-        const density = m.trees[r * m.cols + c];
-        const jitter = () => (rand() - 0.5) * 44;
-        const x = c * TILE + TILE / 2;
-        const y = r * TILE + TILE / 2;
-        const objs: Array<Phaser.GameObjects.Image | Phaser.GameObjects.Sprite> = [];
-        if (t === Terrain.Forest) for (let k = 0; k < 1 + Math.round(density / 4); k++) objs.push(tree(x + jitter(), y + jitter(), 0.55));
-        else if (t === Terrain.Mountain) {
-          const roll = rand();
-          if (roll < 0.3) objs.push(this.add.image(x + jitter(), y + jitter(), `rock${1 + Math.floor(rand() * 4)}`).setScale(1.1));
-          else if (roll < 0.38) objs.push(this.add.image(x, y, `gold${1 + Math.floor(rand() * 6)}`).setScale(0.6));
-          if (rand() < density / 10) objs.push(tree(x + jitter(), y + jitter(), 0.5));
-        } else {
-          if (rand() < density / 9) objs.push(tree(x + jitter(), y + jitter(), 0.55));
-          if (t === Terrain.Dry && rand() < 0.15) objs.push(this.add.image(x + jitter(), y + jitter(), `rock${1 + Math.floor(rand() * 4)}`));
-          if (t === Terrain.Steppe && rand() < 0.12) objs.push(this.add.image(x + jitter(), y + jitter(), `bush${1 + Math.floor(rand() * 4)}`).setScale(0.6));
-          if ((t === Terrain.Steppe || t === Terrain.Plain) && rand() < 0.04)
-            objs.push(this.add.sprite(x, y, 'sheep').setScale(0.7).play({ key: 'sheep', startFrame: Math.floor(rand() * 6) }));
-        }
-        for (const o of objs) {
-          o.setDepth(o.y);
-          this.addToChunk(c, r, o);
+        const x = c * TILE + TILE / 2 + (rand() - 0.5) * 28;
+        const y = r * TILE + TILE / 2 + (rand() - 0.5) * 28;
+        const roll = rand();
+        let obj: Phaser.GameObjects.Image | Phaser.GameObjects.Sprite | null = null;
+        if (t === Terrain.Forest && roll < 0.75) obj = tree(x, y, 0.75);
+        else if (t === Terrain.Mountain && roll < 0.18) obj = this.add.image(x, y, `rock${1 + Math.floor(rand() * 4)}`).setScale(1.2);
+        else if (t === Terrain.Mountain && roll < 0.22) obj = this.add.image(x, y, `gold${1 + Math.floor(rand() * 6)}`).setScale(0.7);
+        else if (t === Terrain.Dry && roll < 0.12) obj = this.add.image(x, y, `rock${1 + Math.floor(rand() * 4)}`);
+        else if ((t === Terrain.Steppe || t === Terrain.Plain) && roll < 0.04)
+          obj = this.add.sprite(x, y, 'sheep').setScale(0.7).play({ key: 'sheep', startFrame: Math.floor(rand() * 6) });
+        else if (t === Terrain.Steppe && roll < 0.1) obj = this.add.image(x, y, `bush${1 + Math.floor(rand() * 4)}`).setScale(0.6);
+        else if (t === Terrain.Plain && roll < 0.07) obj = tree(x, y, 0.7);
+        if (obj) {
+          obj.setDepth(obj.y);
+          this.addToChunk(c, r, obj);
         }
       }
-  }
-
-  /**
-   * Ảnh toàn cảnh vẽ sẵn (OVERVIEW_PX px mỗi ô): cây nhỏ dày theo mật độ rừng thật, đá trên núi, bụi ở thảo nguyên.
-   * Nhìn toàn cảnh vẫn thấy rừng núi chi tiết mà không phải vẽ hàng chục nghìn cây.
-   */
-  private bakeOverviewDecor(): void {
-    const m = this.map;
-    const key = 'overview-decor';
-    const s = OVERVIEW_PX / TILE;
-    if (!this.textures.exists(key)) {
-      const tex = this.textures.createCanvas(key, m.cols * OVERVIEW_PX, m.rows * OVERVIEW_PX)!;
-      const ctx = tex.getContext();
-      const rand = mulberry32(MAP_SEED + 9);
-      const draw = (texKey: string, frameIndex: number | string, cx: number, cy: number, scale: number, originY = 0.9) => {
-        const f = this.textures.getFrame(texKey, frameIndex);
-        const w = f.cutWidth * scale;
-        const h = f.cutHeight * scale;
-        ctx.drawImage(f.source.image as CanvasImageSource, f.cutX, f.cutY, f.cutWidth, f.cutHeight, cx - w / 2, cy - h * originY, w, h);
-      };
-      // Vẽ từ trên xuống để cây phía dưới đè cây phía trên.
-      for (let r = 0; r < m.rows; r++)
-        for (let c = 0; c < m.cols; c++) {
-          if (countryAt(m, c, r) < 0) continue;
-          const t = terrainAt(m, c, r);
-          if (t === Terrain.River || t === Terrain.Lake) continue;
-          const density = m.trees[r * m.cols + c];
-          const x = (c + 0.5) * OVERVIEW_PX;
-          const y = (r + 0.5) * OVERVIEW_PX;
-          const j = () => (rand() - 0.5) * OVERVIEW_PX * 0.9;
-          let n = 0;
-          if (t === Terrain.Forest) n = 2 + Math.round(density / 2);
-          else if (t === Terrain.Mountain) n = Math.round(density / 4);
-          else n = rand() < density / 16 ? 1 : 0;
-          if (t === Terrain.Mountain) {
-            const k = 1 + Math.floor(rand() * 2);
-            for (let i = 0; i < k; i++) draw(`rock${1 + Math.floor(rand() * 4)}`, 0, x + j(), y + j(), s * 2, 0.6);
-          }
-          if (t === Terrain.Steppe && rand() < 0.4) draw(`bush${1 + Math.floor(rand() * 4)}`, 0, x + j(), y + j(), s * 0.8, 0.7);
-          if (t === Terrain.Dry && rand() < 0.3) draw(`rock${1 + Math.floor(rand() * 4)}`, 0, x + j(), y + j(), s * 1.2, 0.6);
-          const pts = Array.from({ length: n }, () => ({ x: x + j(), y: y + j() })).sort((a, b) => a.y - b.y);
-          for (const p of pts) draw(`tree${1 + Math.floor(rand() * 4)}`, Math.floor(rand() * 6), p.x, p.y + OVERVIEW_PX * 0.3, s * 0.6);
-        }
-      tex.refresh();
     }
-    this.overviewDecor = this.add.image(0, 0, key).setOrigin(0).setScale(1 / s).setDepth(-11);
   }
 
   private drawClouds(worldW: number, worldH: number): void {
@@ -442,8 +383,7 @@ export class MapScene extends Phaser.Scene {
     const span = TILE * CHUNK;
     const next = new Set<number>();
     const detail = this.space === 'europe' && cam.zoom >= DETAIL_ZOOM;
-    // Nhìn toàn cảnh thì dùng ảnh vẽ sẵn thay cho từng cây.
-    this.overviewDecor?.setVisible(this.space === 'europe' && !detail);
+    // Nhìn toàn cảnh thì ẩn cây, đá, bọt sóng cho nhẹ máy.
     if (detail) {
       const c0 = Math.floor(v.x / span) - 1;
       const c1 = Math.floor((v.x + v.width) / span) + 1;

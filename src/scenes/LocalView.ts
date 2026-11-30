@@ -272,13 +272,40 @@ export class LocalView {
           if (rand() < density / 12) tree(x + jitter(), y + jitter(), 0.45);
           continue;
         }
-        // Đồng bằng, thảo nguyên, vùng khô: cây lẻ, bụi, cừu, đá theo mật độ thật.
-        if (rand() < density / 10) tree(x + jitter(), y + jitter(), 0.5);
-        if (rand() < m.bushes[i] / 25) this.still(x + jitter(), y + jitter(), `bush${1 + Math.floor(rand() * 4)}`).setScale(0.45).setDepth(y);
-        if (t === Terrain.Dry && rand() < 0.12) this.still(x + jitter(), y + jitter(), `rock${1 + Math.floor(rand() * 4)}`).setDepth(y);
-        if ((t === Terrain.Steppe || t === Terrain.Plain) && rand() < 0.03 && localOwnerAt(m, c, r) === Owner.Own)
-          this.add(this.scene.add.sprite(x, y, 'sheep').setScale(0.6).setDepth(y).play({ key: 'sheep', startFrame: Math.floor(rand() * 6) }));
+        // Đồng bằng, thảo nguyên, vùng khô để trống làm mặt bằng xây dựng; chỉ lác đác vài viên đá ở vùng khô.
+        if (t === Terrain.Dry && rand() < 0.03) this.still(x + jitter(), y + jitter(), `rock${1 + Math.floor(rand() * 4)}`).setDepth(y);
       }
+    this.addHerds(rand);
+  }
+
+  /** Vài đàn cừu thả trên đồng cỏ, cách xa thành. */
+  private addHerds(rand: () => number): void {
+    const m = this.map;
+    const cap = m.capital;
+    const spots: Array<{ c: number; r: number }> = [];
+    for (let r = 1; r < m.rows - 1; r++)
+      for (let c = 1; c < m.cols - 1; c++) {
+        const i = r * m.cols + c;
+        const t = m.terrain[i];
+        if (this.used.has(i) || (t !== Terrain.Plain && t !== Terrain.Steppe) || !localBuildable(m, c, r)) continue;
+        if (Math.hypot(c - cap.col, r - cap.row) < 6) continue;
+        spots.push({ c, r });
+      }
+    const herds: Array<{ c: number; r: number }> = [];
+    for (let tries = 0; tries < 200 && herds.length < 4 && spots.length; tries++) {
+      const s = spots[Math.floor(rand() * spots.length)];
+      if (herds.some((h) => Math.hypot(h.c - s.c, h.r - s.r) < 6)) continue;
+      herds.push(s);
+    }
+    for (const h of herds) {
+      const { x, y } = this.tileXY(h.c, h.r);
+      const n = 3 + Math.floor(rand() * 3);
+      for (let k = 0; k < n; k++) {
+        const sx = x + (rand() - 0.5) * 90;
+        const sy = y + (rand() - 0.5) * 60;
+        this.add(this.scene.add.sprite(sx, sy, 'sheep').setScale(0.6).setFlipX(rand() < 0.5).setDepth(sy).play({ key: 'sheep', startFrame: Math.floor(rand() * 6) }));
+      }
+    }
   }
 
   /** Vài người dân đi chặt gỗ ở khu rừng gần thành rồi mang về. */
