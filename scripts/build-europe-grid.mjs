@@ -1,5 +1,7 @@
 // Dựng lưới bản đồ châu Âu từ dữ liệu thật Natural Earth (public domain, https://www.naturalearthdata.com):
-// biên giới các nước, sông, hồ, dãy núi, thảo nguyên. Rừng và vùng khô suy ra theo vĩ độ, vùng địa lý và nhiễu.
+// biên giới các nước, sông, hồ. Núi, rừng, thảo nguyên, vùng khô lấy từ scripts/data/overview-cover.json
+// (ESA WorldCover + độ cao AWS Terrain Tiles, dựng bằng scripts/build_overview_cover.py); thiếu file đó thì suy ra
+// theo vùng địa lý Natural Earth và nhiễu như trước.
 // Kết quả ghi vào src/data/europe-grid.json (được commit), game không cần tải dữ liệu lúc chạy.
 //
 // Dùng:  node scripts/build-europe-grid.mjs [thư-mục-geojson] [--print]
@@ -236,10 +238,19 @@ for (const f of regionsGeo.features) {
   }
 }
 
+const coverPath = join(root, 'scripts/data/overview-cover.json');
+const cover = existsSync(coverPath) ? JSON.parse(readFileSync(coverPath, 'utf8')) : null;
+if (cover && (cover.cols !== cols || cover.rows !== rows)) throw new Error('overview-cover.json không khớp kích thước lưới, chạy lại build_overview_cover.py');
+const treeRows = cover ? cover.trees : null;
 for (let r = 0; r < rows; r++) {
   for (let c = 0; c < cols; c++) {
     const i = r * cols + c;
     if (!isEuropeLand(i)) continue;
+    if (cover) {
+      const ch = cover.cover[r][c];
+      terrain[i] = ch === 'f' ? T.forest : ch === 'm' ? T.mountain : ch === 'd' ? T.dry : ch === 's' ? T.steppe : T.plain;
+      continue;
+    }
     const lon = tileLon(c);
     const lat = tileLat(r);
     const n = fbm(c / 6, r / 6, SEED);
@@ -391,7 +402,8 @@ const bridgeList = [...bridges.entries()].map(([i, d]) => [i % cols, Math.floor(
 
 const out = {
   source:
-    'Natural Earth 1:10m (public domain), naturalearthdata.com: admin_0_countries, lakes, rivers_lake_centerlines, geography_regions_polys',
+    'Natural Earth 1:10m (public domain), naturalearthdata.com: admin_0_countries, lakes, rivers_lake_centerlines, geography_regions_polys' +
+    (cover ? '; ESA WorldCover 2021 v200 (CC BY 4.0); AWS Terrain Tiles (SRTM, GMTED, ETOPO1)' : ''),
   generatedBy: 'scripts/build-europe-grid.mjs',
   lonMin: LON_MIN,
   latMax: LAT_MAX,
@@ -405,6 +417,8 @@ const out = {
   country: countryRows,
   terrain: terrainRows,
   bridges: bridgeList,
+  /** Mật độ cây 0-9 mỗi ô (tỉ lệ rừng thật), để rải cây dày thưa theo thực tế. */
+  trees: treeRows ?? terrainRows.map((l) => l.replace(/./g, (ch) => (ch === T.forest ? '7' : '1'))),
 };
 writeFileSync(join(root, 'src', 'data', 'europe-grid.json'), JSON.stringify(out) + '\n');
 

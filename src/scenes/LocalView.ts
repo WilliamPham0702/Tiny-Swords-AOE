@@ -1,0 +1,370 @@
+// Bản đồ riêng của một nước trong trận: vùng lãnh thổ thật quanh thủ đô, có thành chính, nhà cửa,
+// công trình, rừng, mỏ vàng, cừu, và vài người dân đi khai thác gỗ.
+
+import Phaser from 'phaser';
+import { BUILDINGS, TILE, buildingKey, castleKey, houseKey, unitKey, type UnitType } from '../assets';
+import { TEAM_TINT, type TeamColor } from '../game/config';
+import { mulberry32 } from '../game/rng';
+import { Terrain } from '../map/europe';
+import {
+  Owner,
+  getLocalMap,
+  localBuildable,
+  localIsGround,
+  localOwnerAt,
+  localTerrainAt,
+  localWalkable,
+  type LocalMap,
+} from '../map/local';
+import { drawTerrainGrid, edgeBits } from './terrain';
+
+type Obj = Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Visible;
+
+/** Kích thước chân công trình (ô) để không đặt chồng lên nhau. */
+const FOOTPRINT: Record<string, [number, number]> = {
+  castle: [5, 3],
+  house: [2, 2],
+  Barracks: [3, 2],
+  Archery: [3, 2],
+  Tower: [2, 2],
+  Monastery: [3, 3],
+};
+
+export interface LocalViewOptions {
+  code: string;
+  name: string;
+  color: TeamColor;
+  speed: number;
+  viewer: boolean;
+  /** Góc trên trái của bản đồ này trong thế giới (px). */
+  ox: number;
+  oy: number;
+  /**
+   * Ảnh dùng chung để vẽ sẵn cây, đá, bụi tĩnh của bản đồ đang xem (chỉ một bản đồ hiện một lúc).
+   * Vẽ sẵn thành một ảnh thì mỗi khung hình chỉ vẽ một lần thay cho hơn nghìn cây, nhẹ cho iPhone.
+   */
+  staticLayer: Phaser.GameObjects.RenderTexture;
+}
+
+export class LocalView {
+  readonly map: LocalMap;
+  readonly ox: number;
+  readonly oy: number;
+  readonly code: string;
+  private objects: Obj[] = [];
+  /** Cây, đá, bụi tĩnh (không nằm trong danh sách vẽ, được vẽ sẵn vào staticLayer). */
+  private statics: Phaser.GameObjects.Image[] = [];
+  private castle!: Phaser.GameObjects.Image;
+  private label!: Phaser.GameObjects.Text;
+  private used = new Set<number>();
+  private visible = true;
+
+  constructor(
+    private readonly scene: Phaser.Scene,
+    private readonly opts: LocalViewOptions,
+  ) {
+    this.code = opts.code;
+    this.map = getLocalMap(opts.code);
+    this.ox = opts.ox;
+    this.oy = opts.oy;
+    const seed = [...opts.code].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7);
+    this.drawGround(seed);
+    this.drawTown(mulberry32(seed + 1));
+    this.drawNature(mulberry32(seed + 2));
+    this.addWorkers(mulberry32(seed + 3));
+    this.setVisible(false);
+  }
+
+  get width(): number {
+    return this.map.cols * TILE;
+  }
+
+  get height(): number {
+    return this.map.rows * TILE;
+  }
+
+  get center(): { x: number; y: number } {
+    return { x: this.ox + this.width / 2, y: this.oy + this.height / 2 };
+  }
+
+  /** Chân thành chính (px thế giới). */
+  get castlePos(): { x: number; y: number } {
+    return { x: this.castle.x, y: this.castle.y };
+  }
+
+  private tileXY(c: number, r: number): { x: number; y: number } {
+    return { x: this.ox + c * TILE + TILE / 2, y: this.oy + r * TILE + TILE / 2 };
+  }
+
+  private add<T extends Obj>(o: T): T {
+    this.objects.push(o);
+    return o;
+  }
+
+  /** Ảnh tĩnh: không thêm vào danh sách vẽ, chỉ vẽ sẵn vào staticLayer khi bản đồ hiện ra. */
+  private still(x: number, y: number, key: string, frame?: number): Phaser.GameObjects.Image {
+    // Tọa độ trong ảnh vẽ sẵn (tính từ góc bản đồ), vì RenderTexture.draw không cộng độ lệch cho game object.
+    const img = this.scene.make.image({ x: x - this.ox, y: y - this.oy, key, frame }, false);
+    this.statics.push(img);
+    return img;
+  }
+
+  // ---------------- Mặt đất, biên giới ----------------
+
+  private drawGround(seed: number): void {
+    const m = this.map;
+    const drawn = drawTerrainGrid(
+      this.scene,
+      {
+        cols: m.cols,
+        rows: m.rows,
+        terrainAt: (c, r) => localTerrainAt(m, c, r),
+        ground: (c, r) => localIsGround(m, c, r),
+        bridges: m.bridges,
+      },
+      this.ox,
+      this.oy,
+      seed,
+    );
+    for (const l of drawn.layers) this.add(l);
+    for (const f of drawn.foam) this.add(f.sprite);
+    for (const b of drawn.bridges) this.add(b);
+
+    // Đất nước khác: phủ tối. Viền nước mình theo màu đội.
+    const tm = this.scene.make.tilemap({ tileWidth: TILE, tileHeight: TILE, width: m.cols, height: m.rows });
+    const solid = tm.addTilesetImage('solid', 'solid', TILE, TILE, 0, 0)!;
+    const edges = tm.addTilesetImage('edges', 'edges', TILE, TILE, 0, 0)!;
+    const shade = this.add(tm.createBlankLayer('shade', solid, this.ox, this.oy)!.setDepth(-14).setAlpha(0.45));
+    const border = this.add(tm.createBlankLayer('border', edges, this.ox, this.oy)!.setDepth(-12.5));
+    const tint = TEAM_TINT[this.opts.color];
+    const own = (c: number, r: number) => localOwnerAt(m, c, r) === Owner.Own;
+    for (let r = 0; r < m.rows; r++)
+      for (let c = 0; c < m.cols; c++) {
+        if (!localIsGround(m, c, r)) continue;
+        if (!own(c, r)) {
+          shade.putTileAt(solid.firstgid, c, r).tint = 0x18222b;
+          continue;
+        }
+        const bits = edgeBits(c, r, (x, y) => localIsGround(m, x, y) && !own(x, y));
+        if (bits) border.putTileAt(edges.firstgid + bits, c, r).tint = tint;
+      }
+  }
+
+  // ---------------- Thành và công trình ----------------
+
+  private fits(col: number, row: number, w: number, h: number): boolean {
+    // (col, row) là ô giữa hàng dưới cùng của chân công trình.
+    const c0 = col - Math.floor(w / 2);
+    for (let r = row - h + 1; r <= row; r++)
+      for (let c = c0; c < c0 + w; c++) {
+        if (!localBuildable(this.map, c, r) || this.map.bridgeAt.has(r * this.map.cols + c)) return false;
+        if (localTerrainAt(this.map, c, r) === Terrain.River) return false;
+        if (this.used.has(r * this.map.cols + c)) return false;
+      }
+    return true;
+  }
+
+  private claim(col: number, row: number, w: number, h: number, pad = 0): void {
+    const c0 = col - Math.floor(w / 2);
+    for (let r = row - h + 1 - pad; r <= row + pad; r++)
+      for (let c = c0 - pad; c < c0 + w + pad; c++) this.used.add(r * this.map.cols + c);
+  }
+
+  /** Chỗ trống gần thành nhất cho chân công trình w x h. */
+  private findSpot(w: number, h: number, rand: () => number): { col: number; row: number } | null {
+    const cap = this.map.capital;
+    let best: { col: number; row: number; d: number } | null = null;
+    for (let row = cap.row - 7; row <= cap.row + 8; row++)
+      for (let col = cap.col - 8; col <= cap.col + 8; col++) {
+        if (!this.fits(col, row, w, h)) continue;
+        const d = Math.hypot(col - cap.col, (row - cap.row) * 1.2) + rand() * 1.5;
+        if (!best || d < best.d) best = { col, row, d };
+      }
+    return best;
+  }
+
+  private drawTown(rand: () => number): void {
+    const { color } = this.opts;
+    const cap = this.map.capital;
+    const at = (col: number, row: number) => ({ x: this.ox + col * TILE + TILE / 2, y: this.oy + (row + 1) * TILE });
+
+    const [cw, ch] = FOOTPRINT.castle;
+    this.claim(cap.col, cap.row, cw, ch, 1);
+    const p = at(cap.col, cap.row);
+    this.castle = this.add(this.scene.add.image(p.x, p.y, castleKey(color)).setOrigin(0.5, 0.9).setDepth(p.y));
+
+    const plan: Array<{ key: string; fp: [number, number] }> = [
+      { key: houseKey(color, 1), fp: FOOTPRINT.house },
+      { key: buildingKey(color, 'Barracks'), fp: FOOTPRINT.Barracks },
+      { key: houseKey(color, 2), fp: FOOTPRINT.house },
+      { key: buildingKey(color, 'Archery'), fp: FOOTPRINT.Archery },
+      { key: houseKey(color, 3), fp: FOOTPRINT.house },
+      { key: buildingKey(color, 'Tower'), fp: FOOTPRINT.Tower },
+      { key: buildingKey(color, 'Monastery'), fp: FOOTPRINT.Monastery },
+      { key: houseKey(color, 1), fp: FOOTPRINT.house },
+      { key: houseKey(color, 2), fp: FOOTPRINT.house },
+    ];
+    void BUILDINGS;
+    for (const b of plan) {
+      const spot = this.findSpot(b.fp[0], b.fp[1], rand);
+      if (!spot) continue;
+      this.claim(spot.col, spot.row, b.fp[0], b.fp[1], 1);
+      const q = at(spot.col, spot.row);
+      this.add(this.scene.add.image(q.x, q.y, b.key).setOrigin(0.5, 0.92).setDepth(q.y));
+    }
+
+    // Lính gác trước thành.
+    const guards: UnitType[] = ['Warrior', 'Archer', 'Lancer', 'Warrior', 'Monk'];
+    guards.forEach((u, i) => {
+      const x = p.x - 160 + i * 80;
+      const y = p.y + 50 + (i % 2) * 24;
+      const key = unitKey(color, u, 'idle');
+      this.add(this.scene.add.sprite(x, y, key).setScale(u === 'Lancer' ? 0.55 : 0.9).setDepth(y).play({ key, startFrame: i }));
+    });
+
+    const star = this.opts.viewer ? '★ ' : '';
+    this.label = this.add(
+      this.scene.add
+        .text(p.x, p.y - 230, `${star}${this.opts.name}  ${this.opts.speed}%`, {
+          fontFamily: 'sans-serif',
+          fontStyle: 'bold',
+          fontSize: '44px',
+          color: this.opts.viewer ? '#ffe066' : '#ffffff',
+          stroke: '#1b1b1b',
+          strokeThickness: 8,
+        })
+        .setOrigin(0.5, 1)
+        .setDepth(9e5),
+    );
+  }
+
+  // ---------------- Thiên nhiên và tài nguyên (theo dữ liệu thật) ----------------
+
+  private drawNature(rand: () => number): void {
+    const m = this.map;
+    const tree = (x: number, y: number, scale: number) => {
+      const i = 1 + Math.floor(rand() * 4);
+      const frame = Math.floor(rand() * 6);
+      // Một phần cây đung đưa, còn lại là ảnh tĩnh để nhẹ máy.
+      // Một ít cây đung đưa, còn lại là ảnh tĩnh vẽ sẵn để nhẹ máy.
+      if (rand() < 0.08)
+        this.add(this.scene.add.sprite(x, y, `tree${i}`).play({ key: `tree${i}`, startFrame: frame }).setOrigin(0.5, 0.9).setScale(scale).setDepth(y));
+      else this.still(x, y, `tree${i}`, frame).setOrigin(0.5, 0.9).setScale(scale).setDepth(y);
+    };
+    for (let r = 0; r < m.rows; r++)
+      for (let c = 0; c < m.cols; c++) {
+        const i = r * m.cols + c;
+        if (this.used.has(i) || m.bridgeAt.has(i)) continue;
+        const t = m.terrain[i];
+        if (t === Terrain.Sea || t === Terrain.Lake || t === Terrain.River || t === Terrain.Foreign) continue;
+        const { x, y } = this.tileXY(c, r);
+        const jitter = () => (rand() - 0.5) * 44;
+        const density = m.trees[i];
+        if (t === Terrain.Forest) {
+          const n = 1 + Math.round(density / 3);
+          for (let k = 0; k < n; k++) tree(x + jitter(), y + jitter(), 0.5 + rand() * 0.15);
+          continue;
+        }
+        if (t === Terrain.Mountain) {
+          const roll = rand();
+          if (roll < 0.12) this.still(x, y, `gold${1 + Math.floor(rand() * 6)}`).setScale(0.55).setDepth(y + 10);
+          else if (roll < 0.45) this.still(x + jitter(), y + jitter(), `rock${1 + Math.floor(rand() * 4)}`).setDepth(y);
+          if (rand() < density / 12) tree(x + jitter(), y + jitter(), 0.45);
+          continue;
+        }
+        // Đồng bằng, thảo nguyên, vùng khô: cây lẻ, bụi, cừu, đá theo mật độ thật.
+        if (rand() < density / 10) tree(x + jitter(), y + jitter(), 0.5);
+        if (rand() < m.bushes[i] / 25) this.still(x + jitter(), y + jitter(), `bush${1 + Math.floor(rand() * 4)}`).setScale(0.45).setDepth(y);
+        if (t === Terrain.Dry && rand() < 0.12) this.still(x + jitter(), y + jitter(), `rock${1 + Math.floor(rand() * 4)}`).setDepth(y);
+        if ((t === Terrain.Steppe || t === Terrain.Plain) && rand() < 0.03 && localOwnerAt(m, c, r) === Owner.Own)
+          this.add(this.scene.add.sprite(x, y, 'sheep').setScale(0.6).setDepth(y).play({ key: 'sheep', startFrame: Math.floor(rand() * 6) }));
+      }
+  }
+
+  /** Vài người dân đi chặt gỗ ở khu rừng gần thành rồi mang về. */
+  private addWorkers(rand: () => number): void {
+    const m = this.map;
+    const cap = this.map.capital;
+    const forests: Array<{ c: number; r: number; d: number }> = [];
+    for (let r = 0; r < m.rows; r++)
+      for (let c = 0; c < m.cols; c++)
+        if (m.trees[r * m.cols + c] >= 4 && localOwnerAt(m, c, r) === Owner.Own && localWalkable(m, c, r))
+          forests.push({ c, r, d: Math.hypot(c - cap.col, r - cap.row) });
+    forests.sort((a, b) => a.d - b.d);
+    const home = this.castlePos;
+    for (let k = 0; k < 4 && forests.length; k++) {
+      const f = forests[Math.min(forests.length - 1, k * 2)];
+      const site = this.tileXY(f.c, f.r);
+      const key = unitKey(this.opts.color, 'Pawn', 'run');
+      const pawn = this.add(this.scene.add.sprite(home.x, home.y + 30, key).setScale(0.8).play({ key, startFrame: k }));
+      const go = (toSite: boolean) => {
+        if (!pawn.scene) return;
+        const to = toSite ? { x: site.x + (rand() - 0.5) * 40, y: site.y + 30 } : { x: home.x + (rand() - 0.5) * 120, y: home.y + 40 };
+        pawn.setFlipX(to.x < pawn.x).play({ key, startFrame: 0 });
+        const dist = Phaser.Math.Distance.Between(pawn.x, pawn.y, to.x, to.y);
+        this.scene.tweens.add({
+          targets: pawn,
+          x: to.x,
+          y: to.y,
+          duration: Math.max(600, (dist / 110) * 1000),
+          onUpdate: () => pawn.setDepth(pawn.y),
+          onComplete: () => {
+            if (!pawn.scene) return;
+            pawn.play({ key: unitKey(this.opts.color, 'Pawn', 'idle'), startFrame: 0 });
+            this.scene.time.delayedCall(1200 + rand() * 1500, () => go(!toSite));
+          },
+        });
+      };
+      this.scene.time.delayedCall(k * 900, () => go(true));
+    }
+  }
+
+  // ---------------- Trận đánh ----------------
+
+  /** Chỗ quân địch tiến vào: mép bản đồ theo hướng tới nước đánh mình, trên đất đi được. */
+  entryPoint(dirX: number, dirY: number): { x: number; y: number } {
+    const m = this.map;
+    const len = Math.hypot(dirX, dirY) || 1;
+    const dx = dirX / len;
+    const dy = dirY / len;
+    const cap = m.capital;
+    let best = { c: cap.col, r: cap.row };
+    for (let s = 0; s < 60; s += 0.5) {
+      const c = Math.round(cap.col + dx * s);
+      const r = Math.round(cap.row + dy * s);
+      if (c < 0 || r < 0 || c >= m.cols || r >= m.rows) break;
+      if (localWalkable(m, c, r)) best = { c, r };
+    }
+    return this.tileXY(best.c, best.r);
+  }
+
+  eliminate(): void {
+    this.castle.setTint(0x666666);
+    this.label.setText(`✗ ${this.opts.name} · Bị loại`).setColor('#b0b0b0');
+  }
+
+  setVisible(v: boolean): void {
+    if (this.visible === v) return;
+    this.visible = v;
+    for (const o of this.objects) {
+      o.setVisible(v);
+      o.setActive(v);
+    }
+    if (v) {
+      const rt = this.opts.staticLayer;
+      this.statics.sort((a, b) => a.depth - b.depth);
+      rt.setPosition(this.ox, this.oy).clear();
+      rt.draw(this.statics);
+    }
+  }
+
+  destroy(): void {
+    for (const o of this.objects) {
+      this.scene.tweens.killTweensOf(o);
+      o.destroy();
+    }
+    for (const o of this.statics) o.destroy();
+    this.objects = [];
+    this.statics = [];
+  }
+}

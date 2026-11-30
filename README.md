@@ -56,8 +56,13 @@ Nút dưới màn hình: **Ván mới** (bốc 5 nước, xáo Tốc độ, đ�
 | Đường dẫn | Nội dung |
 |---|---|
 | `src/map/europe.ts` | Đọc lưới bản đồ, danh sách nước chơi được, thủ đô, hàm tra địa hình |
-| `src/data/europe-grid.json` | Lưới châu Âu dựng sẵn từ Natural Earth (public domain) |
-| `scripts/build-europe-grid.mjs` | Dựng lại lưới (biên giới, sông, hồ, núi): `node scripts/build-europe-grid.mjs` (cần mạng để tải dữ liệu Natural Earth) |
+| `src/data/europe-grid.json` | Lưới châu Âu toàn cảnh (127x145 ô, mỗi ô 1/4 độ) |
+| `scripts/build-europe-grid.mjs` | Dựng lại lưới toàn cảnh (biên giới, sông, hồ): `node scripts/build-europe-grid.mjs` (cần mạng) |
+| `scripts/build_overview_cover.py` | Lấy rừng, núi, đồng cỏ, đất khô thật cho lưới toàn cảnh → `scripts/data/overview-cover.json` (chạy trước script trên) |
+| `src/map/local.ts`, `src/data/local-maps.json` | Bản đồ riêng phóng to của 15 nước (24x32 ô, mỗi ô khoảng 5 km quanh thủ đô) |
+| `scripts/build_local_maps.py` | Dựng lại bản đồ riêng: `python3 scripts/build_local_maps.py` (cần `pip install rasterio numpy pillow` và mạng) |
+| `src/scenes/LocalView.ts` | Vẽ bản đồ riêng: thành, nhà, công trình, rừng, mỏ, cừu, người dân đi chặt gỗ |
+| `src/scenes/terrain.ts` | Vẽ mặt đất theo lưới (dùng chung cho toàn cảnh và bản đồ riêng) |
 | `src/game/config.ts` | Thông số trận (Tốc độ, thời lượng, gói donate, màu 5 nước) |
 | `src/game/match.ts` | Xáo Tốc độ, chọn nước người xem |
 | `src/game/flow.ts` | Diễn biến trận: chuẩn bị, lần lượt từng lượt đánh, thắng thua, tăng tốc 20 lần |
@@ -66,6 +71,12 @@ Nút dưới màn hình: **Ván mới** (bốc 5 nước, xáo Tốc độ, đ�
 | `src/scenes/` | Boot (nạp asset), Map (bản đồ), UI (bảng 5 nước, FPS, nút) |
 | `scripts/extract-assets.mjs` | Giải nén asset |
 | `tests/` | Kiểm thử Vitest |
+
+## Nguồn dữ liệu bản đồ (cần ghi công khi phát hành)
+
+- Biên giới, sông, hồ: [Natural Earth](https://www.naturalearthdata.com) 1:10m, public domain.
+- Rừng, đồng cỏ, cây bụi, đất trống, mặt nước: © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium. Giấy phép [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): **bắt buộc ghi dòng này trong game hoặc trang giới thiệu khi phát hành**.
+- Độ cao (núi, đồi): [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (SRTM, GMTED, ETOPO1 và các nguồn khác, xem trang đó để ghi công đầy đủ).
 
 ## Lộ trình
 

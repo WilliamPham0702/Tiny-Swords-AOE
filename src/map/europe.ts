@@ -18,7 +18,7 @@ export const Terrain = {
 } as const;
 export type TerrainId = (typeof Terrain)[keyof typeof Terrain];
 
-const TERRAIN_CHAR: Record<string, TerrainId> = {
+export const TERRAIN_CHAR: Record<string, TerrainId> = {
   '.': Terrain.Sea,
   x: Terrain.Foreign,
   l: Terrain.Lake,
@@ -84,6 +84,8 @@ export interface GameMap {
   /** Chỉ số nước trong `codes`, -1 = không thuộc nước châu Âu nào. */
   country: Int16Array;
   terrain: Uint8Array;
+  /** Mật độ rừng thật 0-9 mỗi ô (ESA WorldCover). */
+  trees: Uint8Array;
   bridges: Bridge[];
   bridgeAt: Map<number, Bridge>;
   playable: CountryInfo[];
@@ -104,6 +106,7 @@ interface GridFile {
   codes: string[];
   country: string[];
   terrain: string[];
+  trees: string[];
   bridges: Array<[number, number, string]>;
 }
 
@@ -116,13 +119,16 @@ export function buildEuropeMap(): GameMap {
   const { cols, rows } = DATA;
   const country = new Int16Array(cols * rows).fill(-1);
   const terrain = new Uint8Array(cols * rows);
+  const trees = new Uint8Array(cols * rows);
   for (let r = 0; r < rows; r++) {
     const cl = DATA.country[r];
     const tl = DATA.terrain[r];
+    const tr = DATA.trees[r];
     for (let c = 0; c < cols; c++) {
       const i = r * cols + c;
       if (cl[c] !== '.') country[i] = DATA.alphabet.indexOf(cl[c]);
       terrain[i] = TERRAIN_CHAR[tl[c]] ?? Terrain.Sea;
+      trees[i] = Number(tr[c]);
     }
   }
   const bridges: Bridge[] = DATA.bridges.map(([col, row, dir]) => ({ col, row, dir: dir === 'v' ? 'v' : 'h' }));
@@ -134,6 +140,7 @@ export function buildEuropeMap(): GameMap {
     codes: DATA.codes,
     country,
     terrain,
+    trees,
     bridges,
     bridgeAt,
     playable: [],

@@ -28,6 +28,9 @@ export const unitKey = (color: TeamColor, unit: UnitType, anim: 'idle' | 'run') 
   `${color}-${unit}-${anim}`;
 export const castleKey = (color: TeamColor) => `${color}-Castle`;
 export const houseKey = (color: TeamColor, n: 1 | 2 | 3) => `${color}-House${n}`;
+export const BUILDINGS = ['Barracks', 'Archery', 'Tower', 'Monastery'] as const;
+export type BuildingType = (typeof BUILDINGS)[number];
+export const buildingKey = (color: TeamColor, b: BuildingType) => `${color}-${b}`;
 
 export function preloadAll(load: Phaser.Loader.LoaderPlugin): void {
   // Địa hình
@@ -71,6 +74,7 @@ export function preloadAll(load: Phaser.Loader.LoaderPlugin): void {
     const b = `${FREE}/Buildings/${color} Buildings`;
     load.image(castleKey(color), url(`${b}/Castle.png`));
     for (const n of [1, 2, 3] as const) load.image(houseKey(color, n), url(`${b}/House${n}.png`));
+    for (const k of BUILDINGS) load.image(buildingKey(color, k), url(`${b}/${k}.png`));
     for (const [unit, s] of Object.entries(UNIT_SHEETS) as [UnitType, (typeof UNIT_SHEETS)[UnitType]][]) {
       const u = `${FREE}/Units/${color} Units/${s.dir}`;
       const fc = { frameWidth: s.frame, frameHeight: s.frame };

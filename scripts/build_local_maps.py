@@ -1,0 +1,342 @@
+"""Dựng bản đồ riêng (phóng to) cho từng nước chơi được: một vùng lãnh thổ thật quanh thủ đô,
+vừa một màn hình điện thoại, đủ chỗ đặt nhà chính, công trình và tài nguyên.
+
+Dữ liệu thật:
+- Biên giới, sông, hồ: Natural Earth 1:10m (public domain).
+- Rừng, cỏ, cây bụi, đất trống, mặt nước: ESA WorldCover 2021 v200, 10 m (CC BY 4.0).
+- Độ cao (núi, đồi): AWS Terrain Tiles (SRTM, GMTED, ETOPO1).
+
+Kết quả: src/data/local-maps.json (được commit, game không cần mạng lúc chạy).
+
+Dùng:  python3 scripts/build_local_maps.py [--only FRA,DEU] [--print]
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import re
+import sys
+import urllib.request
+from collections import deque
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).parent))
+from geodata import CACHE, WC_BARE, WC_BUILT, WC_GRASS, WC_SHRUB, WC_SNOW, WC_TREE, WC_WETLAND, elevation, worldcover  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+NE_BASE = 'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson'
+
+# ---- Kích thước bản đồ riêng ----
+COLS = 24
+ROWS = 32
+#: Độ vĩ mỗi ô (khoảng 5 km). 32 ô dọc là khoảng 160 km.
+DLAT = 0.045
+#: Được dời khung tối đa bấy nhiêu ô để lấy nhiều đất của nước mình hơn.
+SHIFT_X = 8
+SHIFT_Y = 10
+#: Thủ đô cách mép khung ít nhất bấy nhiêu ô.
+EDGE = 6
+#: Mẫu lớp phủ mỗi cạnh ô, mẫu độ cao mỗi cạnh ô, mức zoom độ cao.
+S = 8
+E = 3
+ELEV_Z = 10
+#: Bán kính (ô) quanh thủ đô được dọn trống để xây thành.
+TOWN_RADIUS = 3
+MAX_BRIDGE = 4
+
+EUROPE = set(
+    ('PRT ESP AND FRA MCO BEL NLD LUX GBR IRL IMN JEY GGY NOR SWE FIN DNK ALD DEU POL CZE AUT CHE LIE SVK HUN '
+     'RUS BLR UKR LTU LVA EST MDA ITA SMR VAT MLT SVN HRV BIH SRB KOS MNE ALB MKD GRC BGR ROU TUR').split())
+
+
+def load_ne(name: str) -> dict:
+    path = CACHE.parent / 'ne' / f'{name}.geojson'
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        print('[ne] tải', name)
+        with urllib.request.urlopen(f'{NE_BASE}/{name}.geojson', timeout=120) as res:
+            path.write_bytes(res.read())
+    return json.loads(path.read_text())
+
+
+def playable() -> list[dict]:
+    src = (ROOT / 'src/map/europe.ts').read_text()
+    out = []
+    for m in re.finditer(r"code: '(\w+)', name: '([^']+)', capital: \[([-\d.]+), ([-\d.]+)\]", src):
+        out.append({'code': m[1], 'name': m[2], 'lon': float(m[3]), 'lat': float(m[4])})
+    return out
+
+
+def bbox_of(coords) -> tuple[float, float, float, float]:
+    xs, ys = [], []
+
+    def walk(c):
+        if not c:
+            return
+        if isinstance(c[0], (int, float)):
+            xs.append(c[0])
+            ys.append(c[1])
+        else:
+            for k in c:
+                walk(k)
+
+    walk(coords)
+    if not xs:
+        return (1e9, 1e9, 1e9, 1e9)
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def rasterize(features, lon0, lat1, dlon, dlat, w, h, all_touched=False):
+    from rasterio.features import rasterize as rz
+    from rasterio.transform import from_origin
+
+    shapes = [(g, v) for g, v in features]
+    if not shapes:
+        return np.zeros((h, w), dtype=np.int32)
+    return rz(shapes, out_shape=(h, w), transform=from_origin(lon0, lat1, dlon, dlat), fill=0, all_touched=all_touched, dtype='int32')
+
+
+def build(country: dict, ne: dict) -> dict:
+    code = country['code']
+    dlon = DLAT / math.cos(math.radians(country['lat']))
+    W, H = COLS + 2 * SHIFT_X, ROWS + 2 * SHIFT_Y
+    big_lon0 = country['lon'] - W / 2 * dlon
+    big_lat1 = country['lat'] + H / 2 * DLAT
+    win = (big_lon0, big_lat1 - H * DLAT, big_lon0 + W * dlon, big_lat1)
+
+    def touches(bb):
+        return not (bb[2] < win[0] or bb[0] > win[2] or bb[3] < win[1] or bb[1] > win[3])
+
+    # Nước: 1 = nước mình, 2 = nước châu Âu khác, 3 = đất ngoài châu Âu.
+    feats = []
+    for f in ne['countries']['features']:
+        if not f['geometry'] or not touches(bbox_of(f['geometry']['coordinates'])):
+            continue
+        c = f['properties']['ADM0_A3']
+        feats.append((f['geometry'], 1 if c == code else 2 if c in EUROPE else 3))
+    nation_big = rasterize(feats, big_lon0, big_lat1, dlon, DLAT, W, H)
+
+    # Chọn khung: nhiều đất nước mình nhất, thủ đô không sát mép.
+    cap_c, cap_r = W // 2, H // 2
+    own = (nation_big == 1).astype(int)
+    best = None
+    for oy in range(0, 2 * SHIFT_Y + 1):
+        for ox in range(0, 2 * SHIFT_X + 1):
+            cc, cr = cap_c - ox, cap_r - oy
+            if not (EDGE <= cc < COLS - EDGE and EDGE <= cr < ROWS - EDGE):
+                continue
+            score = own[oy:oy + ROWS, ox:ox + COLS].sum() - 0.5 * ((ox - SHIFT_X) ** 2 + (oy - SHIFT_Y) ** 2) ** 0.5
+            if best is None or score > best[0]:
+                best = (score, ox, oy)
+    _, ox, oy = best
+    lon0 = big_lon0 + ox * dlon
+    lat1 = big_lat1 - oy * DLAT
+    lon1 = lon0 + COLS * dlon
+    lat0 = lat1 - ROWS * DLAT
+    nation = nation_big[oy:oy + ROWS, ox:ox + COLS]
+
+    # Lớp phủ đất và độ cao thật.
+    wc = worldcover(lon0, lat1, lon1, lat0, COLS * S, ROWS * S)
+    wc = wc.reshape(ROWS, S, COLS, S).transpose(0, 2, 1, 3).reshape(ROWS, COLS, S * S)
+
+    def frac(*codes):
+        return np.isin(wc, codes).mean(axis=2)
+
+    water = frac(0, 80)
+    land = np.maximum(1 - water, 1e-6)
+    tree = frac(WC_TREE) / land
+    shrub = frac(WC_SHRUB) / land
+    bare = frac(WC_BARE, WC_SNOW) / land
+    grass = frac(WC_GRASS, WC_WETLAND) / land
+    built = frac(WC_BUILT) / land
+
+    cc, rr = np.meshgrid((np.arange(COLS * E) + 0.5) / E, (np.arange(ROWS * E) + 0.5) / E)
+    el = elevation(lon0 + cc * dlon, lat1 - rr * DLAT, ELEV_Z)
+    el = np.maximum(el, 0).reshape(ROWS, E, COLS, E).transpose(0, 2, 1, 3).reshape(ROWS, COLS, E * E)
+    mean = el.mean(axis=2)
+    relief = el.max(axis=2) - el.min(axis=2)
+
+    # Hồ (Natural Earth) và sông.
+    lake_feats = []
+    for name in ('lakes', 'lakes_europe'):
+        for f in ne[name]['features']:
+            if f['geometry'] and touches(bbox_of(f['geometry']['coordinates'])):
+                lake_feats.append((f['geometry'], 1))
+    lakes = rasterize(lake_feats, lon0, lat1, dlon, DLAT, COLS, ROWS) > 0
+
+    river = np.zeros((ROWS, COLS), dtype=bool)
+
+    def mark(c, r):
+        if 0 <= c < COLS and 0 <= r < ROWS:
+            river[r, c] = True
+
+    for name, max_rank in (('rivers', 9),):
+        for f in ne[name]['features']:
+            g = f['geometry']
+            if not g or (f['properties'].get('scalerank') or 10) > max_rank:
+                continue
+            if not touches(bbox_of(g['coordinates'])):
+                continue
+            lines = [g['coordinates']] if g['type'] == 'LineString' else g['coordinates']
+            for line in lines:
+                prev = None
+                for lon, lat in line:
+                    p = (math.floor((lon - lon0) / dlon), math.floor((lat1 - lat) / DLAT))
+                    if prev:
+                        c, r = prev
+                        guard = 0
+                        while (c, r) != p and guard < 400:
+                            mark(c, r)
+                            dx, dy = p[0] - c, p[1] - r
+                            if abs(dx) >= abs(dy):
+                                c += (dx > 0) - (dx < 0)
+                            else:
+                                r += (dy > 0) - (dy < 0)
+                            guard += 1
+                        mark(*p)
+                    prev = p
+
+    # Phân loại ô.
+    lat_c = (lat0 + lat1) / 2
+    lon_c = (lon0 + lon1) / 2
+    terrain = np.full((ROWS, COLS), 'p')
+    # Núi: vùng cao hoặc dốc thật (cao nguyên bằng phẳng như Madrid không tính là núi).
+    mountain = (mean > 1100) | ((mean > 600) & (relief > 450)) | (relief > 650)
+    terrain[tree > 0.45] = 'f'
+    terrain[(bare + shrub > 0.45) | ((grass > 0.5) & (lat_c < 44))] = 'd'
+    crop = frac(40) / land
+    # Thảo nguyên: bồn địa Pannonia, thảo nguyên Pontic (giống bản đồ toàn cảnh).
+    terrain[(grass + shrub + crop > 0.6) & (tree < 0.2) & (lat_c < 48.3) & (lon_c > 19) & (terrain == 'p')] = 's'
+    terrain[mountain] = 'm'
+    is_land = nation > 0
+    inland_water = is_land & ((water > 0.55) | lakes)
+    terrain[inland_water] = 'l'
+    terrain[is_land & river & ~inland_water] = 'r'
+    terrain[~is_land] = '.'
+    terrain[nation == 3] = 'x'
+
+    # Ô thủ đô: gần thủ đô thật, quanh đó nhiều đất bằng để xây thành.
+    def buildable(c, r):
+        return 0 <= c < COLS and 0 <= r < ROWS and nation[r, c] == 1 and terrain[r, c] in 'pfds'
+
+    target_c = (country['lon'] - lon0) / dlon
+    target_r = (lat1 - country['lat']) / DLAT
+    best = None
+    for r in range(ROWS):
+        for c in range(COLS):
+            if not buildable(c, r) or not (6 <= c < COLS - 6 and 8 <= r < ROWS - 7):
+                continue
+            room = sum(buildable(c + dc, r + dr) for dr in range(-3, 5) for dc in range(-4, 5))
+            score = (c + 0.5 - target_c) ** 2 + (r + 0.5 - target_r) ** 2 + (72 - room) * 3
+            if best is None or score < best[0]:
+                best = (score, c, r)
+    _, cap_col, cap_row = best
+
+    # Dọn rừng quanh thành để có chỗ xây nhà, công trình.
+    for r in range(cap_row - TOWN_RADIUS, cap_row + TOWN_RADIUS + 2):
+        for c in range(cap_col - TOWN_RADIUS - 1, cap_col + TOWN_RADIUS + 2):
+            if buildable(c, r) and terrain[r, c] == 'f':
+                terrain[r, c] = 'p'
+                tree[r, c] = min(tree[r, c], 0.1)
+
+    # Cầu: nối mọi vùng đất của nước mình về thành chính.
+    def solid(c, r):
+        return 0 <= c < COLS and 0 <= r < ROWS and nation[r, c] == 1 and terrain[r, c] not in 'lr.x'  # noqa: E501
+
+    bridges: dict[tuple[int, int], str] = {}
+
+    def walk(c, r):
+        return solid(c, r) or (c, r) in bridges
+
+    for _ in range(40):
+        seen = np.zeros((ROWS, COLS), dtype=bool)
+        q = deque([(cap_col, cap_row)])
+        seen[cap_row, cap_col] = True
+        while q:
+            c, r = q.popleft()
+            for dc, dr in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                n = (c + dc, r + dr)
+                if 0 <= n[0] < COLS and 0 <= n[1] < ROWS and not seen[n[1], n[0]] and walk(*n):
+                    seen[n[1], n[0]] = True
+                    q.append(n)
+        best = None
+        for r in range(ROWS):
+            for c in range(COLS):
+                if not seen[r, c] or not solid(c, r):
+                    continue
+                for dc, dr, d in ((1, 0, 'h'), (-1, 0, 'h'), (0, 1, 'v'), (0, -1, 'v')):
+                    path = []
+                    x, y = c + dc, r + dr
+                    while 0 <= x < COLS and 0 <= y < ROWS and len(path) <= MAX_BRIDGE:
+                        if solid(x, y):
+                            if not seen[y, x] and path and (best is None or len(path) < len(best[0])):
+                                best = (path, d)
+                            break
+                        # Bắc cầu qua sông, hồ của nước mình, hoặc qua eo biển hẹp ra đảo.
+                        if terrain[y, x] not in 'lr.' or nation[y, x] not in (0, 1):
+                            break
+                        path.append((x, y))
+                        x += dc
+                        y += dr
+        if not best:
+            break
+        for p in best[0]:
+            bridges[p] = best[1]
+
+    own_chars = {0: '.', 1: 'o', 2: 'n', 3: 'x'}
+    return {
+        'code': code,
+        'lon0': round(lon0, 4),
+        'lat1': round(lat1, 4),
+        'dlon': round(dlon, 6),
+        'dlat': DLAT,
+        'cols': COLS,
+        'rows': ROWS,
+        'capital': [cap_col, cap_row],
+        'owner': [''.join(own_chars[int(v)] for v in row) for row in nation],
+        'terrain': [''.join(row) for row in terrain],
+        'trees': [''.join(str(int(v)) for v in row) for row in np.clip(np.round(tree * 9), 0, 9)],
+        'bushes': [''.join(str(int(v)) for v in row) for row in np.clip(np.round((shrub + grass * 0.3) * 9), 0, 9)],
+        'built': [''.join(str(int(v)) for v in row) for row in np.clip(np.round(built * 9), 0, 9)],
+        'bridges': [[c, r, d] for (c, r), d in sorted(bridges.items())],
+    }
+
+
+def main():
+    only = None
+    for a in sys.argv[1:]:
+        if a.startswith('--only'):
+            only = set(a.split('=', 1)[1].split(','))
+    ne = {
+        'countries': load_ne('ne_10m_admin_0_countries'),
+        'lakes': load_ne('ne_10m_lakes'),
+        'lakes_europe': load_ne('ne_10m_lakes_europe'),
+        'rivers': load_ne('ne_10m_rivers_lake_centerlines'),
+        'rivers_europe': load_ne('ne_10m_rivers_europe'),
+    }
+    out_path = ROOT / 'src/data/local-maps.json'
+    data = json.loads(out_path.read_text()) if out_path.exists() and only else {'maps': {}}
+    data.update({
+        'source': 'Natural Earth 1:10m (public domain); ESA WorldCover 2021 v200 (CC BY 4.0); AWS Terrain Tiles (SRTM, GMTED, ETOPO1)',
+        'generatedBy': 'scripts/build_local_maps.py',
+        'legend': {'p': 'đồng bằng', 'f': 'rừng', 'm': 'núi', 'd': 'khô', 's': 'thảo nguyên', 'l': 'hồ', 'r': 'sông', '.': 'biển', 'x': 'đất ngoài châu Âu'},
+    })
+    for c in playable():
+        if only and c['code'] not in only:
+            continue
+        m = build(c, ne)
+        data['maps'][c['code']] = m
+        counts = {ch: sum(row.count(ch) for row in m['terrain']) for ch in 'pfmdslr.x'}
+        own = sum(row.count('o') for row in m['owner'])
+        print(f"[local] {c['code']} {c['name']}: đất nước mình {own}/{COLS*ROWS}, {counts}, cầu {len(m['bridges'])}")
+        if '--print' in sys.argv:
+            for t, o in zip(m['terrain'], m['owner']):
+                print('   ', ''.join(ch if oc == 'o' else ch.upper() if ch.isalpha() else ch for ch, oc in zip(t, o)))
+    out_path.write_text(json.dumps(data, ensure_ascii=False, separators=(',', ':')))
+
+
+if __name__ == '__main__':
+    main()

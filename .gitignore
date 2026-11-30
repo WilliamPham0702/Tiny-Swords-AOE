@@ -3,3 +3,4 @@ dist/
 public/assets/
 .DS_Store
 __MACOSX/
+scripts/__pycache__
