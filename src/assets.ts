@@ -4,7 +4,13 @@ import { TEAM_COLORS, type TeamColor } from './game/config';
 // Đường dẫn asset sau khi chạy scripts/extract-assets.mjs (public/assets/...).
 const FREE = 'assets/free';
 
-const url = (p: string) => encodeURI(`${import.meta.env.BASE_URL}${p}`);
+/** Giống safeName trong scripts/extract-assets.mjs: tên file không có khoảng trắng, ngoặc. */
+const safe = (p: string) =>
+  p
+    .split('/')
+    .map((s) => s.replace(/[()]/g, '').trim().replace(/\s+/g, '_'))
+    .join('/');
+const url = (p: string) => `${import.meta.env.BASE_URL}${safe(p)}`;
 
 export const TILE = 64;
 
@@ -25,7 +31,7 @@ export const houseKey = (color: TeamColor, n: 1 | 2 | 3) => `${color}-House${n}`
 
 export function preloadAll(load: Phaser.Loader.LoaderPlugin): void {
   // Địa hình
-  load.image('land', url(`${FREE}/Terrain/Tileset/Tilemap_color1.png`));
+  for (let i = 1; i <= 5; i++) load.image(`land${i}`, url(`${FREE}/Terrain/Tileset/Tilemap_color${i}.png`));
   load.image('water', url(`${FREE}/Terrain/Tileset/Water Background color.png`));
   load.spritesheet('foam', url(`${FREE}/Terrain/Tileset/Water Foam.png`), {
     frameWidth: 192,

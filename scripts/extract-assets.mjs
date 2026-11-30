@@ -17,6 +17,11 @@ const PACKS = [
 
 const force = process.argv.includes('--force');
 
+/** Tên file an toàn cho web: bỏ dấu ngoặc, thay khoảng trắng bằng '_' (giống src/assets.ts). */
+export function safeName(segment) {
+  return segment.replace(/[()]/g, '').trim().replace(/\s+/g, '_');
+}
+
 function fingerprint(path) {
   const s = statSync(path);
   return createHash('sha1').update(`${s.size}:${s.mtimeMs}`).digest('hex');
@@ -31,7 +36,7 @@ for (const pack of PACKS) {
   const dest = join(outRoot, pack.out);
   const marker = join(dest, '.extracted');
   const fp = fingerprint(zipPath);
-  if (!force && existsSync(marker) && readFileSync(marker, 'utf8') === fp) {
+  if (!force && existsSync(marker) && readFileSync(marker, 'utf8') === `v2:${fp}`) {
     console.log(`[assets] ${pack.out}: đã có, bỏ qua`);
     continue;
   }
@@ -45,13 +50,13 @@ for (const pack of PACKS) {
     if (name.startsWith('__MACOSX/') || name.split('/').includes('__MACOSX')) continue;
     if (name.endsWith('.DS_Store')) continue;
     // Bỏ thư mục gốc, ví dụ "Tiny Swords (Free Pack)/Units/..." -> "Units/..."
-    const rel = name.split('/').slice(1).join('/');
+    const rel = name.split('/').slice(1).map(safeName).join('/');
     if (!rel || rel.includes('..')) continue;
     const target = join(dest, rel);
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, entry.getData());
     count++;
   }
-  writeFileSync(marker, fp);
+  writeFileSync(marker, `v2:${fp}`);
   console.log(`[assets] ${pack.out}: giải nén ${count} file`);
 }

@@ -67,8 +67,9 @@ Hai file zip nằm trong thư mục `Resources/`. Khi dựng M0 cần giải né
 ## 6. Lộ trình
 
 - **M0 – Nền tảng:** khung web, giải nén và nạp asset, bản đồ lục địa có 5 nước. Thử chạy trên iPhone thật trước, rồi iPad.
-  - Đã làm (nhánh `m0-foundation`): Vite + TypeScript + Phaser; script giải nén asset; bản đồ châu Âu theo dữ liệu thật Natural Earth chia 5 vùng (Tây, Bắc, Trung, Đông, Nam Âu), đảo nối bằng cầu có lâu đài và lính mẫu theo màu; bảng 5 nước với Tốc độ xáo ngẫu nhiên và nước của người xem; đồng hồ 10 phút; FPS và nút thả lính để đo tải; PWA; workflow GitHub Pages; 13 bài kiểm thử.
+  - Đã làm (nhánh `m0-foundation`): Vite + TypeScript + Phaser; script giải nén asset; bản đồ châu Âu thật (Natural Earth) với 40 nước, núi, rừng, sông, hồ, thảo nguyên; 10 nước chơi được, mỗi trận 5 nước; camera theo từng nước, bản đồ nhỏ có lâu đài và lính mẫu theo màu; bảng 5 nước với Tốc độ xáo ngẫu nhiên và nước của người xem; đồng hồ 10 phút; FPS và nút thả lính để đo tải; PWA; workflow GitHub Pages; 15 bài kiểm thử.
   - Thứ tự thiết bị (chốt 30/11/2026): **làm và thử trên iPhone trước**, iPhone ổn rồi mới tới iPad, cuối cùng là PC.
+  - Cách thử trên iPhone (chốt 30/11/2026): **mở bằng artifact riêng tư trên claude.ai** (bản build tĩnh kèm asset cần dùng). Không chia sẻ công khai vì license asset.
   - Còn lại: mở trên Safari iPhone, cài PWA vào màn hình chính, ghi FPS với 0, 300, 500 lính. Sau đó lặp lại trên iPad.
 - **M1 – Vòng chơi tự động:** 5 nước tự thu thập, xây, xuất lính và đánh nhau với Tốc độ khác nhau. Reset giữa các ván.
 - **M2 – Tương tác:** like, gói tài nguyên, donate lính, qua backend nhận sự kiện TikTok LIVE.
@@ -80,7 +81,12 @@ Hai file zip nằm trong thư mục `Resources/`. Khi dựng M0 cần giải né
 2. Thư viện đọc sự kiện TikTok LIVE nào, và có đủ ổn định không.
 3. Bảng quà TikTok hiện hành để gán giá gói.
 4. Số liệu cân bằng thật (0,1%, 500, 10 đơn vị, tần suất).
-5. Bản đồ châu Âu: **đã chốt dùng dữ liệu thật** Natural Earth 1:50m (public domain). Script `scripts/build-europe-grid.mjs` chuyển đường biên sang lưới 46x59 ô (kinh độ -11 đến 35, vĩ độ 35 đến 71,5) và gom các nước thật thành 5 vùng: Tây (Bồ Đào Nha, Tây Ban Nha, Pháp, Benelux, Anh, Ireland), Bắc (Na Uy, Thụy Điển, Phần Lan, Đan Mạch), Trung (Đức, Ba Lan, Séc, Áo, Thụy Sĩ, Slovakia, Litva, Latvia), Đông (Nga phần phía tây, Belarus, Ukraine, Estonia, Moldova), Nam (Ý, Balkan, Hy Lạp, Hungary, Romania, Bulgaria, phần châu Âu của Thổ Nhĩ Kỳ). Diện tích: 277 / 322 / 217 / 325 / 189 ô. Đảo nhỏ hơn 6 ô bị bỏ; đảo còn lại nối vào đất liền bằng cầu (đang chờ chốt cách xử lý đảo). Chưa có Iceland.
+5. Bản đồ châu Âu (yêu cầu chốt 30/11/2026): một lục địa châu Âu lớn gồm các **nước thật, biên giới giống bản đồ thật**, ít nhất 5 nước (gợi ý 10), **mỗi nước vừa một màn hình iPhone**, địa hình giống thật (núi, rừng, sông, hồ, thảo nguyên, vùng khô). Đã dựng ở M0:
+   - Dữ liệu Natural Earth 1:10m (public domain): biên giới, sông lớn, hồ, dãy núi, thảo nguyên. Script `scripts/build-europe-grid.mjs` chuyển sang lưới 127x145 ô (4 ô mỗi độ vĩ), 40 nước thật.
+   - Rừng và vùng khô **chưa có dữ liệu thật**, đang suy ra theo vĩ độ, vùng địa lý (Iberia) và nhiễu. Có thể thay bằng dữ liệu lớp phủ đất sau.
+   - Sông rộng 1 ô, cứ khoảng 10 ô có một cầu; đảo nối vào đất liền bằng cầu.
+   - Đề xuất đang chờ chốt: 10 nước chơi được (Pháp, Tây Ban Nha, Anh, Đức, Ý, Ba Lan, Thụy Điển, Ukraina, Romania, Hy Lạp), mỗi trận bốc 5 nước khớp 5 màu Tiny Swords, các nước còn lại là đất trung lập; camera vừa khung nước người xem, bấm thẻ nước để lướt tới, có nút Toàn cảnh và bản đồ nhỏ.
+   - Chưa có Iceland. Phần Bắc Phi và Tiểu Á hiện mờ, không đi được.
 6. Thời gian lính donate tồn tại và giới hạn số đơn vị tối đa mỗi trận (chưa quyết định).
 
 ## 8. Prompt để tiếp tục ở phiên khác

@@ -1,63 +1,54 @@
 import { describe, expect, it } from 'vitest';
-import { buildEuropeMap, isWalkable, landCounts, ownerAt } from '../src/map/europe';
+import { LAYOUT_PORTRAIT_MAP } from './helpers';
+import { buildEuropeMap, countryAt, isBuildable, isWalkable, PLAYABLE, Terrain } from '../src/map/europe';
 
-describe('bản đồ châu Âu', () => {
+describe('bản đồ châu Âu (Natural Earth)', () => {
   const map = buildEuropeMap();
 
-  it('có đủ 5 nước, nước nào cũng có đất', () => {
-    const counts = landCounts(map);
-    expect(counts).toHaveLength(5);
-    for (const n of counts) expect(n).toBeGreaterThan(100);
+  it('có đủ 10 nước chơi được, nước nào cũng có đất và thủ đô xây được', () => {
+    expect(map.playable).toHaveLength(PLAYABLE.length);
+    for (const c of map.playable) {
+      expect(c.tiles).toBeGreaterThan(80);
+      expect(countryAt(map, c.capitalTile.col, c.capitalTile.row)).toBe(c.index);
+      expect(isBuildable(map, c.capitalTile.col, c.capitalTile.row)).toBe(true);
+    }
   });
 
-  it('có Anh và Ireland nối vào đất liền bằng cầu', () => {
-    expect(map.bridges.length).toBeGreaterThan(0);
-    for (const b of map.bridges) expect(ownerAt(map, b.col, b.row)).toBe(-1);
+  it('có đủ các loại địa hình', () => {
+    const seen = new Set(map.terrain);
+    for (const t of [Terrain.Plain, Terrain.Forest, Terrain.Mountain, Terrain.River, Terrain.Lake, Terrain.Steppe, Terrain.Dry])
+      expect(seen.has(t)).toBe(true);
   });
 
-  it('nước lớn nhất không quá 2,5 lần nước nhỏ nhất', () => {
-    const counts = landCounts(map);
-    expect(Math.max(...counts) / Math.min(...counts)).toBeLessThan(2.5);
-  });
-
-  it('thủ đô nằm trên đất của chính nước đó', () => {
-    for (const c of map.countries) expect(ownerAt(map, c.capital.col, c.capital.row)).toBe(c.id);
-  });
-
-  it('mọi ô đất nối liền nhau qua đất hoặc cầu (lính đi bộ tới được mọi nơi)', () => {
-    const start = map.countries[0].capital;
-    const seen = new Set<number>([start.row * map.cols + start.col]);
+  it('mọi ô đi được nối liền nhau qua đất hoặc cầu', () => {
+    const start = map.playable[0].capitalTile;
+    const seen = new Uint8Array(map.cols * map.rows);
     const stack = [start];
+    seen[start.row * map.cols + start.col] = 1;
+    let count = 1;
     while (stack.length) {
       const { col, row } = stack.pop()!;
       for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const c = col + dc;
         const r = row + dr;
-        const k = r * map.cols + c;
-        if (isWalkable(map, c, r) && !seen.has(k)) {
-          seen.add(k);
-          stack.push({ col: c, row: r });
-        }
+        if (!isWalkable(map, c, r) || seen[r * map.cols + c]) continue;
+        seen[r * map.cols + c] = 1;
+        count++;
+        stack.push({ col: c, row: r });
       }
     }
-    const total = landCounts(map).reduce((a, b) => a + b, 0) + map.bridges.length;
-    expect(seen.size).toBe(total);
+    let total = 0;
+    for (let r = 0; r < map.rows; r++) for (let c = 0; c < map.cols; c++) if (isWalkable(map, c, r)) total++;
+    expect(count).toBe(total);
   });
 
-  it('mỗi nước giáp ít nhất một nước khác', () => {
-    const neighbours = map.countries.map(() => new Set<number>());
-    for (let r = 0; r < map.rows; r++)
-      for (let c = 0; c < map.cols; c++) {
-        const o = ownerAt(map, c, r);
-        if (o < 0) continue;
-        for (const [nc, nr] of [[c + 1, r], [c, r + 1]]) {
-          const n = ownerAt(map, nc, nr);
-          if (n >= 0 && n !== o) {
-            neighbours[o].add(n);
-            neighbours[n].add(o);
-          }
-        }
-      }
-    for (const s of neighbours) expect(s.size).toBeGreaterThan(0);
+  it('mỗi nước chơi được vừa một màn hình iPhone mà lính vẫn đủ lớn', () => {
+    for (const c of map.playable) {
+      const w = (c.bounds.col1 - c.bounds.col0 + 3) * 64;
+      const h = (c.bounds.row1 - c.bounds.row0 + 3) * 64;
+      const zoom = Math.min(LAYOUT_PORTRAIT_MAP.w / w, LAYOUT_PORTRAIT_MAP.h / h);
+      // Khung lính 192px; ở zoom 0,15 thân lính còn khoảng 10px trên màn 720px.
+      expect(zoom, c.code).toBeGreaterThan(0.15);
+    }
   });
 });

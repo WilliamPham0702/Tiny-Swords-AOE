@@ -49,15 +49,15 @@ Tham số URL để thử:
 | `?stress=300` | Thả 300 lính chạy ngẫu nhiên để đo FPS |
 | `?layout=landscape` | Xem bố cục ngang 16:9 (mặc định dọc 9:16) |
 
-Nút dưới màn hình: **Ván mới** (xáo Tốc độ, đổi nước người xem), **+100 lính**, **Xóa lính**. Dòng trên cùng của thanh dưới hiện FPS, số lính thử, WebGL/Canvas và kích thước màn hình.
+Nút dưới màn hình: **Ván mới** (bốc 5 nước, xáo Tốc độ, đổi nước người xem), **Toàn cảnh**, **+100 lính**, **Xóa lính**. Chạm thẻ nước ở trên để camera lướt tới nước đó; kéo để xem chỗ khác. Dòng trên cùng của thanh dưới hiện FPS, số lính thử, WebGL/Canvas và kích thước màn hình.
 
 ## Cấu trúc code
 
 | Đường dẫn | Nội dung |
 |---|---|
-| `src/map/europe.ts` | Đọc lưới bản đồ, chọn thủ đô, hàm tra ô đất/cầu |
+| `src/map/europe.ts` | Đọc lưới bản đồ, danh sách nước chơi được, thủ đô, hàm tra địa hình |
 | `src/data/europe-grid.json` | Lưới châu Âu dựng sẵn từ Natural Earth (public domain) |
-| `scripts/build-europe-grid.mjs` | Dựng lại lưới: `node scripts/build-europe-grid.mjs --print` (cần mạng để tải dữ liệu) |
+| `scripts/build-europe-grid.mjs` | Dựng lại lưới (biên giới, sông, hồ, núi): `node scripts/build-europe-grid.mjs` (cần mạng để tải dữ liệu Natural Earth) |
 | `src/game/config.ts` | Thông số trận (Tốc độ, thời lượng, gói donate, màu 5 nước) |
 | `src/game/match.ts` | Xáo Tốc độ, chọn nước người xem |
 | `src/assets.ts` | Danh sách asset và animation |

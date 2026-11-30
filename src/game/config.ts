@@ -1,5 +1,8 @@
 // Thông số trận lấy từ docs/PLAN.md mục 3 và 4. Đây là giá trị khởi đầu để thử nghiệm.
 
+/** Số nước tham gia mỗi trận (bốc từ danh sách chơi được trong src/map/europe.ts). Chờ chốt. */
+export const MATCH_COUNTRIES = 5;
+
 /** Các mức Tốc độ (%), mỗi trận gán ngẫu nhiên cho 5 nước. */
 export const SPEED_LEVELS = [90, 95, 100, 105, 110] as const;
 

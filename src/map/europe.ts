@@ -1,33 +1,91 @@
-// Bản đồ châu Âu trên lưới ô, dựng từ dữ liệu thật Natural Earth (public domain).
-// Lưới được tạo sẵn bởi scripts/build-europe-grid.mjs và lưu ở src/data/europe-grid.json.
+// Bản đồ châu Âu trên lưới ô, dựng từ dữ liệu thật Natural Earth (public domain):
+// biên giới các nước, sông, hồ, dãy núi, thảo nguyên. Lưới được tạo sẵn bởi
+// scripts/build-europe-grid.mjs và lưu ở src/data/europe-grid.json.
 // Không phụ thuộc Phaser để kiểm thử được bằng Vitest.
 
 import gridData from '../data/europe-grid.json';
 
-export type CountryId = 0 | 1 | 2 | 3 | 4;
+export const Terrain = {
+  Sea: 0,
+  Foreign: 1,
+  Lake: 2,
+  River: 3,
+  Plain: 4,
+  Forest: 5,
+  Mountain: 6,
+  Steppe: 7,
+  Dry: 8,
+} as const;
+export type TerrainId = (typeof Terrain)[keyof typeof Terrain];
 
-export interface Country {
-  id: CountryId;
-  key: string;
+const TERRAIN_CHAR: Record<string, TerrainId> = {
+  '.': Terrain.Sea,
+  x: Terrain.Foreign,
+  l: Terrain.Lake,
+  r: Terrain.River,
+  p: Terrain.Plain,
+  f: Terrain.Forest,
+  m: Terrain.Mountain,
+  s: Terrain.Steppe,
+  d: Terrain.Dry,
+};
+
+/** Nước chơi được: mã ADM0_A3, tên tiếng Việt, tọa độ thủ đô thật. */
+export interface PlayableDef {
+  code: string;
   name: string;
-  /** Ô thủ đô (cột, hàng), luôn nằm trên đất của nước đó. */
-  capital: { col: number; row: number };
+  capital: [lon: number, lat: number];
 }
+
+/**
+ * Danh sách nước chơi được (đề xuất, chờ chốt). Các nước châu Âu khác là đất trung lập.
+ * Đổi danh sách ở đây, không cần dựng lại lưới.
+ */
+export const PLAYABLE: PlayableDef[] = [
+  { code: 'FRA', name: 'Pháp', capital: [2.35, 48.86] },
+  { code: 'ESP', name: 'Tây Ban Nha', capital: [-3.7, 40.42] },
+  { code: 'GBR', name: 'Anh', capital: [-0.13, 51.5] },
+  { code: 'DEU', name: 'Đức', capital: [13.4, 52.52] },
+  { code: 'ITA', name: 'Ý', capital: [12.5, 41.9] },
+  { code: 'POL', name: 'Ba Lan', capital: [21.01, 52.23] },
+  { code: 'SWE', name: 'Thụy Điển', capital: [18.07, 59.33] },
+  { code: 'UKR', name: 'Ukraina', capital: [30.52, 50.45] },
+  { code: 'ROU', name: 'Romania', capital: [26.1, 44.43] },
+  { code: 'GRC', name: 'Hy Lạp', capital: [23.73, 37.98] },
+];
 
 export interface Bridge {
   col: number;
   row: number;
+  /** 'h' = đi ngang qua cầu (cầu nằm ngang), 'v' = đi dọc. */
   dir: 'h' | 'v';
+}
+
+export interface CountryInfo extends PlayableDef {
+  /** Chỉ số trong map.codes. */
+  index: number;
+  /** Ô thủ đô (đất đi được, gần thủ đô thật nhất). */
+  capitalTile: { col: number; row: number };
+  /** Khung bao các ô đất của nước (để camera vừa một màn hình). */
+  bounds: { col0: number; row0: number; col1: number; row1: number };
+  tiles: number;
 }
 
 export interface GameMap {
   cols: number;
   rows: number;
-  /** -1 = biển, 0..4 = id nước. Chỉ số = row * cols + col. */
-  owner: Int8Array;
-  /** Ô cầu nối đảo vào đất liền (nằm trên biển, đi bộ qua được). */
+  /** Mã ADM0_A3 của mọi nước châu Âu có trên lưới. */
+  codes: string[];
+  /** Chỉ số nước trong `codes`, -1 = không thuộc nước châu Âu nào. */
+  country: Int16Array;
+  terrain: Uint8Array;
   bridges: Bridge[];
-  countries: Country[];
+  bridgeAt: Map<number, Bridge>;
+  playable: CountryInfo[];
+  lonMin: number;
+  latMax: number;
+  tilesPerDeg: number;
+  lonScale: number;
 }
 
 interface GridFile {
@@ -37,109 +95,147 @@ interface GridFile {
   lonScale: number;
   cols: number;
   rows: number;
-  grid: string[];
+  alphabet: string;
+  codes: string[];
+  country: string[];
+  terrain: string[];
   bridges: Array<[number, number, string]>;
 }
 
 const DATA = gridData as unknown as GridFile;
 
-/** 5 vùng gom từ các nước thật. Thủ đô đặt gần thành phố tiêu biểu của vùng. */
-export const COUNTRY_DEFS: Array<Omit<Country, 'capital'> & { capitalLonLat: [number, number] }> = [
-  { id: 0, key: 'west', name: 'Tây Âu', capitalLonLat: [2.35, 48.86] }, // Paris
-  { id: 1, key: 'north', name: 'Bắc Âu', capitalLonLat: [15, 61] }, // giữa Thụy Điển
-  { id: 2, key: 'central', name: 'Trung Âu', capitalLonLat: [13.4, 52.5] }, // Berlin
-  { id: 3, key: 'east', name: 'Đông Âu', capitalLonLat: [27.56, 53.9] }, // Minsk
-  { id: 4, key: 'south', name: 'Nam Âu', capitalLonLat: [20.46, 44.8] }, // Belgrade
-];
+let cached: GameMap | null = null;
 
-export function lonLatToTile(lon: number, lat: number): { col: number; row: number } {
+export function buildEuropeMap(): GameMap {
+  if (cached) return cached;
+  const { cols, rows } = DATA;
+  const country = new Int16Array(cols * rows).fill(-1);
+  const terrain = new Uint8Array(cols * rows);
+  for (let r = 0; r < rows; r++) {
+    const cl = DATA.country[r];
+    const tl = DATA.terrain[r];
+    for (let c = 0; c < cols; c++) {
+      const i = r * cols + c;
+      if (cl[c] !== '.') country[i] = DATA.alphabet.indexOf(cl[c]);
+      terrain[i] = TERRAIN_CHAR[tl[c]] ?? Terrain.Sea;
+    }
+  }
+  const bridges: Bridge[] = DATA.bridges.map(([col, row, dir]) => ({ col, row, dir: dir === 'v' ? 'v' : 'h' }));
+  const bridgeAt = new Map(bridges.map((b) => [b.row * cols + b.col, b]));
+
+  const map: GameMap = {
+    cols,
+    rows,
+    codes: DATA.codes,
+    country,
+    terrain,
+    bridges,
+    bridgeAt,
+    playable: [],
+    lonMin: DATA.lonMin,
+    latMax: DATA.latMax,
+    tilesPerDeg: DATA.tilesPerDeg,
+    lonScale: DATA.lonScale,
+  };
+  map.playable = PLAYABLE.map((def) => describeCountry(map, def));
+  cached = map;
+  return map;
+}
+
+export function lonLatToTile(map: GameMap, lon: number, lat: number): { col: number; row: number } {
   return {
-    col: Math.floor((lon - DATA.lonMin) * DATA.tilesPerDeg * DATA.lonScale),
-    row: Math.floor((DATA.latMax - lat) * DATA.tilesPerDeg),
+    col: Math.floor((lon - map.lonMin) * map.tilesPerDeg * map.lonScale),
+    row: Math.floor((map.latMax - lat) * map.tilesPerDeg),
   };
 }
 
-export function buildEuropeMap(): GameMap {
-  const { cols, rows } = DATA;
-  const owner = new Int8Array(cols * rows).fill(-1);
-  DATA.grid.forEach((line, r) => {
-    for (let c = 0; c < cols; c++) {
-      const ch = line[c];
-      if (ch >= '0' && ch <= '4') owner[r * cols + c] = Number(ch);
-    }
-  });
-  const bridges: Bridge[] = DATA.bridges.map(([col, row, dir]) => ({ col, row, dir: dir === 'v' ? 'v' : 'h' }));
-  const countries: Country[] = COUNTRY_DEFS.map((d) => ({
-    id: d.id,
-    key: d.key,
-    name: d.name,
-    capital: nearestOwnedTile(owner, cols, rows, d.id, lonLatToTile(...d.capitalLonLat)),
-  }));
-  return { cols, rows, owner, bridges, countries };
-}
-
-function nearestOwnedTile(
-  owner: Int8Array,
-  cols: number,
-  rows: number,
-  id: CountryId,
-  from: { col: number; row: number },
-): { col: number; row: number } {
+function describeCountry(map: GameMap, def: PlayableDef): CountryInfo {
+  const index = map.codes.indexOf(def.code);
+  if (index < 0) throw new Error(`Không có nước ${def.code} trên lưới`);
+  const target = lonLatToTile(map, ...def.capital);
+  let col0 = Infinity;
+  let row0 = Infinity;
+  let col1 = -Infinity;
+  let row1 = -Infinity;
+  let tiles = 0;
   let best = { col: -1, row: -1 };
   let bestScore = Infinity;
-  for (let r = 1; r < rows - 1; r++) {
-    for (let c = 1; c < cols - 1; c++) {
-      if (owner[r * cols + c] !== id) continue;
-      // Ưu tiên ô có cả 8 ô xung quanh cùng nước để đặt lâu đài.
-      let interior = 0;
-      for (let dr = -1; dr <= 1; dr++)
-        for (let dc = -1; dc <= 1; dc++) if (owner[(r + dr) * cols + c + dc] === id) interior++;
-      const d = (c - from.col) ** 2 + (r - from.row) ** 2;
-      const score = d + (9 - interior) * 50;
+  for (let r = 0; r < map.rows; r++) {
+    for (let c = 0; c < map.cols; c++) {
+      const i = r * map.cols + c;
+      if (map.country[i] !== index) continue;
+      tiles++;
+      col0 = Math.min(col0, c);
+      row0 = Math.min(row0, r);
+      col1 = Math.max(col1, c);
+      row1 = Math.max(row1, r);
+      if (!isBuildable(map, c, r)) continue;
+      // Ưu tiên ô có nhiều ô xây được xung quanh để đặt lâu đài.
+      let open = 0;
+      for (let dr = -2; dr <= 2; dr++)
+        for (let dc = -2; dc <= 2; dc++)
+          if (isBuildable(map, c + dc, r + dr) && countryAt(map, c + dc, r + dr) === index) open++;
+      const score = (c - target.col) ** 2 + (r - target.row) ** 2 + (25 - open) * 4;
       if (score < bestScore) {
         bestScore = score;
         best = { col: c, row: r };
       }
     }
   }
-  return best;
+  return { ...def, index, capitalTile: best, bounds: { col0, row0, col1, row1 }, tiles };
 }
 
-/** Ô (col,row) có phải đất không. */
-export function isLand(map: GameMap, col: number, row: number): boolean {
-  return ownerAt(map, col, row) >= 0;
+const inside = (map: GameMap, c: number, r: number) => c >= 0 && r >= 0 && c < map.cols && r < map.rows;
+
+export function terrainAt(map: GameMap, col: number, row: number): TerrainId {
+  return inside(map, col, row) ? (map.terrain[row * map.cols + col] as TerrainId) : Terrain.Sea;
 }
 
-export function isBridge(map: GameMap, col: number, row: number): boolean {
-  return map.bridges.some((b) => b.col === col && b.row === row);
+export function countryAt(map: GameMap, col: number, row: number): number {
+  return inside(map, col, row) ? map.country[row * map.cols + col] : -1;
 }
 
-/** Lính đi bộ qua được: đất hoặc cầu. */
+/** Nước (sông, hồ, biển) hoặc đất ngoài châu Âu. */
+export function isWaterTerrain(t: number): boolean {
+  return t === Terrain.Sea || t === Terrain.Lake || t === Terrain.River;
+}
+
+/** Ô có mặt đất (kể cả đất ngoài bản đồ), dùng để vẽ bờ biển. */
+export function isGround(map: GameMap, col: number, row: number): boolean {
+  return !isWaterTerrain(terrainAt(map, col, row));
+}
+
+/** Đất châu Âu không phải núi, sông, hồ: xây và đi lại dễ. */
+export function isBuildable(map: GameMap, col: number, row: number): boolean {
+  const t = terrainAt(map, col, row);
+  return countryAt(map, col, row) >= 0 && t !== Terrain.Mountain && !isWaterTerrain(t) && t !== Terrain.Foreign;
+}
+
+/** Lính đi bộ qua được: đất châu Âu không phải nước, hoặc cầu. */
 export function isWalkable(map: GameMap, col: number, row: number): boolean {
-  return isLand(map, col, row) || isBridge(map, col, row);
-}
-
-export function ownerAt(map: GameMap, col: number, row: number): number {
-  if (col < 0 || row < 0 || col >= map.cols || row >= map.rows) return -1;
-  return map.owner[row * map.cols + col];
-}
-
-/** Đếm số ô đất của từng nước. */
-export function landCounts(map: GameMap): number[] {
-  const counts = [0, 0, 0, 0, 0];
-  for (const o of map.owner) if (o >= 0) counts[o]++;
-  return counts;
+  if (!inside(map, col, row)) return false;
+  const i = row * map.cols + col;
+  if (map.bridgeAt.has(i)) return true;
+  const t = map.terrain[i];
+  return map.country[i] >= 0 && !isWaterTerrain(t) && t !== Terrain.Foreign;
 }
 
 /** Số cột của Tilemap_colorN.png (576 / 64). */
-const TILESET_COLS = 9;
+export const TILESET_COLS = 9;
 
 /**
  * Chọn ô trong Tilemap_colorN.png theo 4 ô kề (trên, phải, dưới, trái).
  * Khối 3x3 ở góc trái trên, dải dọc ở cột 3, dải ngang ở hàng 3, ô lẻ ở (3,3).
+ * `elevated` dùng nửa phải (cột 5-8) là mặt đất cao có vách đá.
  */
-export function landTileIndex(n: boolean, e: boolean, s: boolean, w: boolean): number {
+export function landTileIndex(n: boolean, e: boolean, s: boolean, w: boolean, elevated = false): number {
   const tx = w && e ? 1 : e ? 0 : w ? 2 : 3;
   const ty = n && s ? 1 : s ? 0 : n ? 2 : 3;
-  return ty * TILESET_COLS + tx;
+  return ty * TILESET_COLS + tx + (elevated ? 5 : 0);
+}
+
+/** Ô vách đá (hàng 4, cột 5-8) đặt dưới mép dưới của vùng núi. */
+export function cliffTileIndex(e: boolean, w: boolean): number {
+  const tx = w && e ? 1 : e ? 0 : w ? 2 : 3;
+  return 4 * TILESET_COLS + 5 + tx;
 }
