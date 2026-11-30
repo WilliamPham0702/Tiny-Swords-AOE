@@ -250,7 +250,7 @@ export class LocalView {
     const star = this.opts.viewer ? '★ ' : '';
     this.label = this.add(
       this.scene.add
-        .text(p.x, p.y - 230, `${star}${this.opts.name}  ${this.opts.speed}%`, {
+        .text(p.x, p.y - 230, `${star}${this.opts.name}`, {
           fontFamily: 'sans-serif',
           fontStyle: 'bold',
           fontSize: '44px',
@@ -340,6 +340,8 @@ export class LocalView {
         if (this.used.has(i) || !localBuildable(m, c, r) || m.terrain[i] === Terrain.Forest) continue;
         const d = Math.hypot(c - cap.col, r - cap.row);
         if (d < 7 || d > 13) continue;
+        // Không đặt trại giữa màn hình mặc định (phần đất trống để xây).
+        if (Math.abs(c - cap.col) <= 5 && r - cap.row >= -6 && r - cap.row <= 8) continue;
         let forest = 0;
         for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) if (localTerrainAt(m, c + dc, r + dr) === Terrain.Forest) forest++;
         spots.push({ c, r, score: forest + rand() * 3 });

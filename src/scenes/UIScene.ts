@@ -53,8 +53,9 @@ export class UIScene extends Phaser.Scene {
   create(): void {
     this.map = buildEuropeMap();
     const { hud, footer } = LAYOUT;
-    this.add.rectangle(hud.x, hud.y, hud.w, hud.h, 0x14232e, 0.94).setOrigin(0);
-    this.add.rectangle(footer.x, footer.y, footer.w, footer.h, 0x14232e, 0.94).setOrigin(0);
+    // Bản đồ phủ toàn màn hình; bảng thông số trong mờ đè lên trên.
+    this.add.rectangle(hud.x, hud.y, hud.w, hud.h, 0x0b151b, 0.55).setOrigin(0);
+    this.add.rectangle(footer.x, footer.y, footer.w, footer.h, 0x0b151b, 0.45).setOrigin(0);
 
     const nb = playableNeighbors(this.map);
     const cap = new Map(this.map.playable.map((p) => [p.code, p.capitalTile]));
@@ -165,7 +166,8 @@ export class UIScene extends Phaser.Scene {
     const e = flow.economy[code];
     const alive = flow.alive.includes(code);
     const star = code === this.match.viewer ? '★ ' : '';
-    const tail = alive ? `💪 ${Math.round(flow.strength[code])} · Tốc độ ${mc.speed}%` : 'Bị loại';
+    // Tốc độ là chỉ số ẩn, không hiện ra màn hình.
+    const tail = alive ? `💪 ${Math.round(flow.strength[code])}` : 'Bị loại';
     this.panel.flag.setFillStyle(TEAM_TINT[mc.color]);
     this.panel.name.setText(`${star}${this.name(code)}  ${tail}`).setColor(alive ? (star ? '#ffe066' : '#ffffff') : '#ff8a80');
     const vals = [e.wood, e.meat, e.gold, e.workers, e.houses, e.soldiers];
@@ -244,7 +246,7 @@ export class UIScene extends Phaser.Scene {
 
   /** Thông báo ngắn giữa màn hình bản đồ. */
   private flash(text: string): void {
-    const { map: area } = LAYOUT;
+    const { play: area } = LAYOUT;
     this.flashes = this.flashes.filter((f) => f.active);
     const t = this.add
       .text(area.x + area.w / 2, area.y + area.h * 0.3 + this.flashes.length * 64, text, {
@@ -264,7 +266,7 @@ export class UIScene extends Phaser.Scene {
   }
 
   private createBanners(): void {
-    const { map: area } = LAYOUT;
+    const { play: area } = LAYOUT;
     const bg = this.add.rectangle(area.x + 10, area.y + 10, 10, 10, 0x14232e, 0.85).setOrigin(0);
     this.statusText = this.add
       .text(area.x + 24, area.y + 16, ' ', { fontFamily: FONT, fontStyle: 'bold', fontSize: '20px', color: '#ffffff', wordWrap: { width: area.w - 270 } })
@@ -296,7 +298,7 @@ export class UIScene extends Phaser.Scene {
     for (const c of this.rows) c.destroy();
     this.rows = [];
     this.rowInfo.clear();
-    const { map: area } = LAYOUT;
+    const { play: area } = LAYOUT;
     const w = 230;
     const h = 34;
     const x = area.x + area.w - w - 10;
@@ -317,7 +319,7 @@ export class UIScene extends Phaser.Scene {
   // ---------------- Bản đồ nhỏ ----------------
 
   private createMinimap(): void {
-    const { map: area } = LAYOUT;
+    const { play: area } = LAYOUT;
     const m = this.map;
     const scale = 1.2;
     const w = Math.round(m.cols * scale);

@@ -127,8 +127,34 @@ def _components(mask: np.ndarray) -> list[list[tuple[int, int]]]:
     return out
 
 
-def rebalance(terrain: np.ndarray, nation: np.ndarray, tree: np.ndarray, height: np.ndarray) -> None:
-    """Giới hạn rừng, núi, sông hồ theo ngân sách; phần dư thành đồng bằng. Tính riêng đất nước mình và đất láng giềng."""
+# Màn hình mặc định quanh thành (camera rộng 13 ô, cao khoảng 23 ô, tâm ở ô ngay dưới thành).
+# Lõi: phần giữa màn hình không bị bảng che, để trống làm đất xây. Viền: phần còn lại của màn hình,
+# ưu tiên đặt rừng, núi làm tiểu cảnh.
+CORE = (-5, 5, -6, 8)  # cột trái, phải, hàng trên, dưới (tính từ ô thành)
+VIEW = (-7, 7, -10, 12)
+
+
+def screen_masks(cap: tuple[int, int]) -> tuple[np.ndarray, np.ndarray]:
+    cc, cr = cap
+    core = np.zeros((ROWS, COLS), dtype=bool)
+    view = np.zeros((ROWS, COLS), dtype=bool)
+    core[max(0, cr + CORE[2]):cr + CORE[3] + 1, max(0, cc + CORE[0]):cc + CORE[1] + 1] = True
+    view[max(0, cr + VIEW[2]):cr + VIEW[3] + 1, max(0, cc + VIEW[0]):cc + VIEW[1] + 1] = True
+    return core, view & ~core
+
+
+def rebalance(terrain: np.ndarray, nation: np.ndarray, tree: np.ndarray, height: np.ndarray, cap: tuple[int, int]) -> None:
+    """Giới hạn rừng, núi, sông hồ theo ngân sách; phần dư thành đồng bằng. Tính riêng đất nước mình và đất láng giềng.
+    Lõi màn hình mặc định để trống; rừng, núi ưu tiên nằm ở viền màn hình."""
+    core, frame = screen_masks(cap)
+    terrain[core & np.isin(terrain, ['f', 'm'])] = 'p'
+    # Sông, hồ chạy qua lõi màn hình thì bỏ cả dòng (sông hồ chỉ làm cảnh ở viền).
+    for comp in _components(np.isin(terrain, ['l', 'r'])):
+        if any(core[rc] for rc in comp):
+            for rc in comp:
+                terrain[rc] = 'p'
+    hmax = max(float(height.max()), 1.0)
+    scores = {'m': height / hmax + 0.6 * frame, 'f': tree + 0.6 * frame}
     for group in (nation == 1, nation == 2):
         n = int(group.sum())
         if n == 0:
@@ -143,7 +169,8 @@ def rebalance(terrain: np.ndarray, nation: np.ndarray, tree: np.ndarray, height:
             for rc in comp:
                 terrain[rc] = 'p'
         # Núi: giữ những ô cao, dốc nhất.
-        for kind, score, share in (('m', height, MOUNTAIN_SHARE), ('f', tree, FOREST_SHARE)):
+        for kind, share in (('m', MOUNTAIN_SHARE), ('f', FOREST_SHARE)):
+            score = scores[kind]
             cells = group & (terrain == kind)
             idx = np.argwhere(cells)
             if len(idx) <= share * n:
@@ -176,7 +203,7 @@ def heights(terrain: np.ndarray, nation: np.ndarray, elev: np.ndarray, cap: tupl
     high &= ~near2
     # Khu thành chính và hai đầu cầu luôn ở đất thấp.
     cc, cr = cap
-    high[max(0, cr - 5):cr + 4, max(0, cc - 6):cc + 7] = False
+    high[max(0, cr + CORE[2] - 1):cr + CORE[3] + 2, max(0, cc + CORE[0] - 1):cc + CORE[1] + 2] = False
     for (c, r) in bridges:
         high[max(0, r - 1):r + 2, max(0, c - 1):c + 2] = False
     # Hàng dưới cùng cần chỗ cho vách đá; ô cao phải có đất thấp đi được bên dưới vách.
@@ -391,7 +418,6 @@ def build(country: dict, ne: dict) -> dict:
     terrain[is_land & river & ~inland_water] = 'r'
     terrain[~is_land] = '.'
     terrain[nation == 3] = 'x'
-    rebalance(terrain, nation, tree, mean + relief)
 
     # Ô thủ đô: gần thủ đô thật, quanh đó nhiều đất bằng để xây thành.
     def buildable(c, r):
@@ -400,15 +426,18 @@ def build(country: dict, ne: dict) -> dict:
     target_c = (country['lon'] - lon0) / dlon
     target_r = (lat1 - country['lat']) / DLAT
     best = None
-    for r in range(ROWS):
-        for c in range(COLS):
-            if not buildable(c, r) or not (6 <= c < COLS - 6 and 8 <= r < ROWS - 7):
+    for r in range(-VIEW[2], ROWS - VIEW[3]):
+        for c in range(-VIEW[0], COLS - VIEW[1]):
+            if not buildable(c, r):
                 continue
-            room = sum(buildable(c + dc, r + dr) for dr in range(-3, 5) for dc in range(-4, 5))
-            score = (c + 0.5 - target_c) ** 2 + (r + 0.5 - target_r) ** 2 + (72 - room) * 3
+            # Lõi màn hình mặc định càng ít nước, đất nước khác càng tốt.
+            core, _ = screen_masks((c, r))
+            bad = int((core & ((nation != 1) | np.isin(terrain, ['l', 'r', '.', 'x']))).sum())
+            score = 0.5 * ((c + 0.5 - target_c) ** 2 + (r + 0.5 - target_r) ** 2) + 8 * bad
             if best is None or score < best[0]:
                 best = (score, c, r)
     _, cap_col, cap_row = best
+    rebalance(terrain, nation, tree, mean + relief, (cap_col, cap_row))
 
     # Dọn rừng quanh thành để có chỗ xây nhà, công trình.
     for r in range(cap_row - TOWN_RADIUS, cap_row + TOWN_RADIUS + 2):

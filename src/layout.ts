@@ -12,8 +12,10 @@ export interface Layout {
   name: 'portrait' | 'landscape';
   width: number;
   height: number;
-  /** Vùng hiển thị bản đồ. */
+  /** Vùng hiển thị bản đồ: toàn màn hình, các bảng thông số nằm đè lên trên. */
   map: Rect;
+  /** Phần bản đồ không bị bảng che (để đặt danh sách nước, bản đồ nhỏ, thông báo). */
+  play: Rect;
   /** Vùng bảng 5 nước. */
   hud: Rect;
   /** Vùng thanh dưới (FPS, nút thử). */
@@ -25,7 +27,8 @@ const PORTRAIT: Layout = {
   width: 720,
   height: 1280,
   hud: { x: 0, y: 0, w: 720, h: 190 },
-  map: { x: 0, y: 190, w: 720, h: 940 },
+  map: { x: 0, y: 0, w: 720, h: 1280 },
+  play: { x: 0, y: 190, w: 720, h: 940 },
   footer: { x: 0, y: 1130, w: 720, h: 150 },
 };
 
@@ -34,13 +37,33 @@ const LANDSCAPE: Layout = {
   width: 1280,
   height: 720,
   hud: { x: 0, y: 0, w: 1280, h: 170 },
-  map: { x: 0, y: 170, w: 1280, h: 420 },
+  map: { x: 0, y: 0, w: 1280, h: 720 },
+  play: { x: 0, y: 170, w: 1280, h: 420 },
   footer: { x: 0, y: 590, w: 1280, h: 130 },
 };
 
+/**
+ * Bản dọc kéo cao theo tỉ lệ màn hình máy (ví dụ iPhone dài hơn 9:16) để bản đồ phủ kín màn hình,
+ * không còn dải đen trên dưới. Màn hình 9:16 (TikTok LIVE) giữ nguyên 720x1280.
+ */
+export function stretchPortrait(base: Layout, screenW: number, screenH: number): Layout {
+  if (screenW <= 0 || screenH <= screenW) return base;
+  const height = Math.round(Math.min(1800, Math.max(base.height, (base.width * screenH) / screenW)));
+  const extra = height - base.height;
+  return {
+    ...base,
+    height,
+    map: { ...base.map, h: height },
+    play: { ...base.play, h: base.play.h + extra },
+    footer: { ...base.footer, y: base.footer.y + extra },
+  };
+}
+
 export function pickLayout(search = typeof location !== 'undefined' ? location.search : ''): Layout {
   const p = new URLSearchParams(search);
-  return p.get('layout') === 'landscape' ? LANDSCAPE : PORTRAIT;
+  if (p.get('layout') === 'landscape') return LANDSCAPE;
+  if (typeof window === 'undefined') return PORTRAIT;
+  return stretchPortrait(PORTRAIT, window.innerWidth, window.innerHeight);
 }
 
 export const LAYOUT = pickLayout();

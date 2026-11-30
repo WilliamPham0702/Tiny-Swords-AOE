@@ -67,7 +67,7 @@ describe('bản đồ riêng từng nước', () => {
           if (h === Height.Stairs) stairs++;
           if (h === Height.Cliff || h === Height.Stairs) expect(m.height[(r - 1) * m.cols + c], `${p.code} ${c},${r}`).toBe(Height.High);
         }
-      expect(high, p.code).toBeGreaterThan(15);
+      expect(high, p.code).toBeGreaterThan(8);
       expect(stairs, p.code).toBeGreaterThan(0);
     }
   });
@@ -98,6 +98,25 @@ describe('bản đồ riêng từng nước', () => {
           }
       // Đảo nhỏ ngoài biển được phép tách riêng.
       expect(reached / own, p.code).toBeGreaterThan(0.85);
+    }
+  });
+});
+
+describe('màn hình mặc định của bản đồ nước', () => {
+  it('giữa màn hình (quanh thành) là đất trống để xây: không rừng, núi, cao nguyên', () => {
+    for (const p of PLAYABLE) {
+      const m = getLocalMap(p.code);
+      const { col, row } = m.capital;
+      let bad = 0;
+      let total = 0;
+      for (let r = row - 6; r <= row + 8; r++)
+        for (let c = col - 5; c <= col + 5; c++) {
+          total++;
+          const t = m.terrain[r * m.cols + c];
+          if (t === Terrain.Forest || t === Terrain.Mountain || m.height[r * m.cols + c] !== Height.Low) bad++;
+        }
+      expect(bad, p.code).toBe(0);
+      expect(total).toBe(165);
     }
   });
 });

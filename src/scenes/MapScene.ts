@@ -483,7 +483,7 @@ export class MapScene extends Phaser.Scene {
       this.castles.set(mc.code, castle);
       this.matchObjects.push(castle);
       const star = match.viewer === mc.code ? '★ ' : '';
-      const name = label(cx, cy - 250, `${star}${info.name}\n${mc.speed}%`, 72, '#ffffff').setOrigin(0.5, 1);
+      const name = label(cx, cy - 250, `${star}${info.name}`, 72, '#ffffff').setOrigin(0.5, 1);
       this.names.set(mc.code, name);
       this.matchObjects.push(name);
       if (hasLocalMap(mc.code))

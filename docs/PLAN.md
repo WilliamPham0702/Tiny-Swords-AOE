@@ -108,6 +108,10 @@ Hai file zip nằm trong thư mục `Resources/`. Khi dựng M0 cần giải né
      - Mỗi trận chọn 5 nước gần nhau: bắt đầu từ một nước ngẫu nhiên, thêm dần nước giáp biên giới (kể cả qua eo biển hẹp); hết nước giáp thì lấy nước gần nhất.
      - Thú (cừu) đi lang thang, không đánh ai. Quái (goblin cầm đuốc) ở 2 trại xa thành, thấy lính thì đánh, chết thì hồi sinh sau một lúc.
      - Lính tuần tra khắp lãnh thổ, không đi sang nước khác. Thấy quái thì bật chế độ chiến đấu (PK, dấu ✕ vàng trên đầu), lúc đó được đuổi qua biên giới nhưng không quá xa thành. Có chiến tranh thì tập hợp trước thành. Số lính tăng theo sức mạnh (5 tới 16).
+   - Yêu cầu 30/11/2026 tối (bản thử, chờ duyệt):
+     - Bản đồ phủ toàn màn hình; bảng thông số (HUD trên, nút dưới) trong mờ nằm đè lên. Bản dọc kéo cao theo tỉ lệ màn hình máy (iPhone) để không còn dải đen; màn 9:16 giữ 720x1280.
+     - Tốc độ (%) là chỉ số ẩn: không hiện trên HUD, danh sách nước, tên nước trên bản đồ.
+     - Màn hình mặc định quanh thành: lõi giữa (11x15 ô quanh thành) luôn là đất trống để xây, không rừng, núi, cao nguyên, sông hồ; rừng, núi ưu tiên nằm ở viền màn hình làm tiểu cảnh. Sông hồ chạy qua lõi bị bỏ cả dòng. Có kiểm thử cho cả 15 nước.
    - Camera: xem nước nào thì vào bản đồ riêng của nước đó; nút Toàn cảnh ra bản đồ châu Âu. Quân hành quân trên bản đồ châu Âu, tới nơi thì giao chiến trên bản đồ riêng của nước bị đánh.
 7. Thời gian lính donate tồn tại và giới hạn số đơn vị tối đa mỗi trận (chưa quyết định).
 
