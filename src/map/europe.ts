@@ -38,7 +38,7 @@ export interface PlayableDef {
 }
 
 /**
- * Danh sách nước chơi được (đề xuất, chờ chốt). Các nước châu Âu khác là đất trung lập.
+ * 15 nước lớn chơi được; mỗi trận bốc ngẫu nhiên 5 nước. Các nước châu Âu khác là đất trung lập.
  * Đổi danh sách ở đây, không cần dựng lại lưới.
  */
 export const PLAYABLE: PlayableDef[] = [
@@ -52,6 +52,11 @@ export const PLAYABLE: PlayableDef[] = [
   { code: 'UKR', name: 'Ukraina', capital: [30.52, 50.45] },
   { code: 'ROU', name: 'Romania', capital: [26.1, 44.43] },
   { code: 'GRC', name: 'Hy Lạp', capital: [23.73, 37.98] },
+  { code: 'NOR', name: 'Na Uy', capital: [10.75, 59.91] },
+  { code: 'FIN', name: 'Phần Lan', capital: [24.94, 60.17] },
+  { code: 'BLR', name: 'Belarus', capital: [27.56, 53.9] },
+  { code: 'BGR', name: 'Bulgaria', capital: [23.32, 42.7] },
+  { code: 'HUN', name: 'Hungary', capital: [19.04, 47.5] },
 ];
 
 export interface Bridge {
@@ -238,4 +243,43 @@ export function landTileIndex(n: boolean, e: boolean, s: boolean, w: boolean, el
 export function cliffTileIndex(e: boolean, w: boolean): number {
   const tx = w && e ? 1 : e ? 0 : w ? 2 : 3;
   return 4 * TILESET_COLS + 5 + tx;
+}
+
+/**
+ * Đường đi ngắn nhất (BFS 4 hướng) qua các ô đi được, kể cả cầu. Trả về danh sách ô từ `from`
+ * tới `to` (gồm cả hai đầu), hoặc null nếu không tới được.
+ */
+export function findPath(
+  map: GameMap,
+  from: { col: number; row: number },
+  to: { col: number; row: number },
+): Array<{ col: number; row: number }> | null {
+  const { cols } = map;
+  const start = from.row * cols + from.col;
+  const goal = to.row * cols + to.col;
+  const prev = new Int32Array(cols * map.rows).fill(-2);
+  prev[start] = -1;
+  const queue = new Int32Array(cols * map.rows);
+  let head = 0;
+  let tail = 0;
+  queue[tail++] = start;
+  while (head < tail) {
+    const i = queue[head++];
+    if (i === goal) break;
+    const c = i % cols;
+    const r = (i - c) / cols;
+    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const nc = c + dc;
+      const nr = r + dr;
+      if (!isWalkable(map, nc, nr)) continue;
+      const n = nr * cols + nc;
+      if (prev[n] !== -2) continue;
+      prev[n] = i;
+      queue[tail++] = n;
+    }
+  }
+  if (prev[goal] === -2) return null;
+  const path: Array<{ col: number; row: number }> = [];
+  for (let i = goal; i !== -1; i = prev[i]) path.push({ col: i % cols, row: Math.floor(i / cols) });
+  return path.reverse();
 }

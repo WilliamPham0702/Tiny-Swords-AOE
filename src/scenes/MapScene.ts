@@ -1,6 +1,8 @@
 import Phaser from 'phaser';
 import { TILE, castleKey, houseKey, unitKey, type UnitType } from '../assets';
 import { TEAM_TINT } from '../game/config';
+import { CameraDirector, type CameraTarget } from '../game/director';
+import { MatchFlow, type Battle, type FlowEvent } from '../game/flow';
 import type { MatchSetup } from '../game/match';
 import { mulberry32 } from '../game/rng';
 import { LAYOUT } from '../layout';
@@ -9,6 +11,7 @@ import {
   buildEuropeMap,
   cliffTileIndex,
   countryAt,
+  findPath,
   isBuildable,
   isGround,
   isWalkable,
@@ -23,6 +26,22 @@ const MAP_SEED = 20261130;
 const CHUNK = 12;
 /** Bảng màu tileset cho từng loại địa hình. */
 const LAND = { plain: 'land1', forest: 'land3', mountain: 'land2', dry: 'land4', foreign: 'land5' } as const;
+
+type Tile = { col: number; row: number };
+
+/** Quân của một lượt đánh. */
+interface Army {
+  battle: Battle;
+  path: Tile[];
+  attackers: Phaser.GameObjects.Sprite[];
+  defenders: Phaser.GameObjects.Sprite[];
+  clash: Phaser.GameObjects.Text;
+}
+
+/** Số lính mỗi bên hiển thị trong một lượt đánh. */
+const ARMY_SIZE = 12;
+const DEFENDER_SIZE = 10;
+const ARMY_TYPES: UnitType[] = ['Warrior', 'Lancer', 'Archer'];
 
 interface Walker {
   sprite: Phaser.GameObjects.Sprite;
@@ -45,6 +64,13 @@ export class MapScene extends Phaser.Scene {
   private edgeGid = 0;
   private dragStart: { x: number; y: number; sx: number; sy: number } | null = null;
   private ownTilesCache = new Map<string, Array<{ col: number; row: number }>>();
+  private pathCache = new Map<string, Tile[]>();
+  private flow: MatchFlow | null = null;
+  private director = new CameraDirector();
+  private army: Army | null = null;
+  private castles = new Map<string, Phaser.GameObjects.Image>();
+  private names = new Map<string, Phaser.GameObjects.Text>();
+  private snapCamera = true;
 
   constructor() {
     super('map');
@@ -57,7 +83,6 @@ export class MapScene extends Phaser.Scene {
 
     this.makeOverlayTextures();
     this.setupCamera(worldW, worldH);
-    this.add.tileSprite(-TILE * 10, -TILE * 10, worldW + TILE * 20, worldH + TILE * 20, 'water').setOrigin(0).setDepth(-30);
     this.drawTerrain();
     this.drawBridges();
     this.drawCountryOverlays();
@@ -86,7 +111,15 @@ export class MapScene extends Phaser.Scene {
     this.registry.set('walkers', this.walkers.length);
   }
 
-  update(): void {
+  update(_time: number, delta: number): void {
+    const dt = Math.min(delta, 100) / 1000;
+    if (this.flow) {
+      const fast = (this.registry.get('fast') as number | undefined) ?? 1;
+      for (const e of this.flow.advance(dt * fast)) this.onFlowEvent(e);
+      this.updateArmy();
+      const target = this.director.update(dt, this.flow);
+      if (target) this.steerCamera(target, dt);
+    }
     this.cullChunks();
     const v = this.cameras.main.worldView;
     this.registry.set('view', { x: v.x / TILE, y: v.y / TILE, w: v.width / TILE, h: v.height / TILE });
@@ -108,6 +141,7 @@ export class MapScene extends Phaser.Scene {
     });
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
       if (!this.dragStart || !p.isDown) return;
+      if (Math.abs(p.x - this.dragStart.x) + Math.abs(p.y - this.dragStart.y) > 8) this.director.takeManual(null);
       cam.setScroll(
         this.dragStart.sx - (p.x - this.dragStart.x) / cam.zoom,
         this.dragStart.sy - (p.y - this.dragStart.y) / cam.zoom,
@@ -117,38 +151,49 @@ export class MapScene extends Phaser.Scene {
   }
 
   private onFocus(code: string): void {
-    this.focusCountry(code, false);
-  }
-
-  /** Lướt camera tới khung vừa một nước. */
-  private focusCountry(code: string, instant: boolean): void {
-    const info = this.map.playable.find((c) => c.code === code);
-    if (!info) return;
-    this.registry.set('focus', code);
-    const { col0, row0, col1, row1 } = info.bounds;
-    const pad = 1.5;
-    const w = (col1 - col0 + 1 + pad * 2) * TILE;
-    const h = (row1 - row0 + 1 + pad * 2) * TILE;
-    this.flyTo(((col0 + col1 + 1) / 2) * TILE, ((row0 + row1 + 1) / 2) * TILE, w, h, instant);
+    this.director.takeManual({ kind: 'country', code });
   }
 
   private showOverview(): void {
-    this.registry.set('focus', null);
-    const w = this.map.cols * TILE;
-    const h = this.map.rows * TILE;
-    this.flyTo(w / 2, h / 2, w, h, false);
+    this.director.takeManual({ kind: 'overview' });
   }
 
-  private flyTo(cx: number, cy: number, w: number, h: number, instant: boolean): void {
-    const cam = this.cameras.main;
-    const zoom = Math.min(cam.width / w, cam.height / h);
-    if (instant) {
-      cam.setZoom(zoom);
-      cam.centerOn(cx, cy);
-      return;
+  /** Tâm và mức zoom (theo pixel thế giới) cho một chỗ cần nhìn. */
+  private frameFor(target: CameraTarget): { cx: number; cy: number; w: number; h: number } | null {
+    if (target.kind === 'overview') {
+      const w = this.map.cols * TILE;
+      const h = this.map.rows * TILE;
+      return { cx: w / 2, cy: h / 2, w, h };
     }
-    cam.pan(cx, cy, 900, 'Sine.easeInOut', true);
-    cam.zoomTo(zoom, 900, 'Sine.easeInOut', true);
+    if (target.kind === 'battle') {
+      const p = this.armyFocus();
+      return p ? { cx: p.x, cy: p.y, w: 22 * TILE, h: 28 * TILE } : null;
+    }
+    const info = this.map.playable.find((c) => c.code === target.code);
+    if (!info) return null;
+    const { col0, row0, col1, row1 } = info.bounds;
+    const pad = 1.5;
+    return {
+      cx: ((col0 + col1 + 1) / 2) * TILE,
+      cy: ((row0 + row1 + 1) / 2) * TILE,
+      w: (col1 - col0 + 1 + pad * 2) * TILE,
+      h: (row1 - row0 + 1 + pad * 2) * TILE,
+    };
+  }
+
+  /** Lướt camera mượt về phía chỗ cần nhìn (gọi mỗi khung hình). */
+  private steerCamera(target: CameraTarget, dt: number): void {
+    const f = this.frameFor(target);
+    if (!f) return;
+    this.registry.set('focus', target.kind === 'country' ? target.code : null);
+    const cam = this.cameras.main;
+    const zoom = Math.min(cam.width / f.w, cam.height / f.h);
+    const k = this.snapCamera ? 1 : 1 - Math.exp(-dt * 2.2);
+    this.snapCamera = false;
+    const z = Math.exp(Math.log(cam.zoom) + (Math.log(zoom) - Math.log(cam.zoom)) * k);
+    const mid = cam.midPoint;
+    cam.setZoom(z);
+    cam.centerOn(mid.x + (f.cx - mid.x) * k, mid.y + (f.cy - mid.y) * k);
   }
 
   // ---------------- Địa hình ----------------
@@ -417,8 +462,11 @@ export class MapScene extends Phaser.Scene {
 
   /** Tô màu các nước tham gia, đặt lâu đài, nhà, lính mẫu và tên; camera theo nước người xem. */
   private applyMatch(match: MatchSetup): void {
+    this.clearArmy();
     for (const o of this.matchObjects) o.destroy();
     this.matchObjects = [];
+    this.castles.clear();
+    this.names.clear();
     for (const info of this.map.playable) this.colorCountry(info, null);
     const label = (x: number, y: number, text: string, size: number, color: string) =>
       this.add
@@ -439,7 +487,9 @@ export class MapScene extends Phaser.Scene {
       const cx = info.capitalTile.col * TILE + TILE / 2;
       const cy = info.capitalTile.row * TILE + TILE;
       const objs = this.matchObjects;
-      objs.push(this.add.image(cx, cy, castleKey(mc.color)).setOrigin(0.5, 0.85).setDepth(cy));
+      const castle = this.add.image(cx, cy, castleKey(mc.color)).setOrigin(0.5, 0.85).setDepth(cy);
+      this.castles.set(mc.code, castle);
+      objs.push(castle);
       objs.push(this.add.image(cx - 190, cy + 40, houseKey(mc.color, 1)).setOrigin(0.5, 0.85).setScale(0.8).setDepth(cy + 40));
       objs.push(this.add.image(cx + 190, cy + 50, houseKey(mc.color, 2)).setOrigin(0.5, 0.85).setScale(0.8).setDepth(cy + 50));
       const units: UnitType[] = ['Pawn', 'Warrior', 'Archer', 'Lancer', 'Monk'];
@@ -455,7 +505,9 @@ export class MapScene extends Phaser.Scene {
         );
       });
       const star = match.viewer === mc.code ? '★ ' : '';
-      objs.push(label(cx, cy - 250, `${star}${info.name}\n${mc.speed}%`, 72, '#ffffff').setOrigin(0.5, 1));
+      const name = label(cx, cy - 250, `${star}${info.name}\n${mc.speed}%`, 72, '#ffffff').setOrigin(0.5, 1);
+      this.names.set(mc.code, name);
+      objs.push(name);
     }
 
     // Nước chơi được nhưng không tham gia trận này: chỉ hiện tên mờ.
@@ -467,7 +519,154 @@ export class MapScene extends Phaser.Scene {
     }
 
     this.outlineCountry(this.map.playable.find((p) => p.code === match.viewer) ?? null);
-    this.focusCountry(match.viewer, this.time.now < 3000);
+
+    this.flow = new MatchFlow(match, (a, b) => this.pathBetween(a, b).length, mulberry32(match.seed ^ 0x5eed));
+    this.registry.set('flow', this.flow);
+    this.director = new CameraDirector();
+    this.snapCamera = this.time.now < 3000;
+  }
+
+  // ---------------- Diễn biến trận và quân đánh nhau ----------------
+
+  private info(code: string): CountryInfo {
+    return this.map.playable.find((p) => p.code === code)!;
+  }
+
+  /** Đường bộ giữa thủ đô hai nước (đã tính thì lấy lại). */
+  private pathBetween(a: string, b: string): Tile[] {
+    const key = `${a}>${b}`;
+    let path = this.pathCache.get(key);
+    if (!path) {
+      path = findPath(this.map, this.info(a).capitalTile, this.info(b).capitalTile) ?? [this.info(a).capitalTile, this.info(b).capitalTile];
+      this.pathCache.set(key, path);
+    }
+    return path;
+  }
+
+  private onFlowEvent(e: FlowEvent): void {
+    const match = this.flow!.setup;
+    if (e.type === 'battle') {
+      this.spawnArmy(e.battle);
+      this.director.onBattle();
+    } else if (e.type === 'battle-end') {
+      this.endArmy(e.winner, e.loser);
+      const info = this.info(e.loser);
+      this.colorCountry(info, 0x2a2a2a);
+      this.castles.get(e.loser)?.setTint(0x666666).setAlpha(0.8);
+      const name = this.names.get(e.loser);
+      if (name) name.setText(`✗ ${info.name}\nBị loại`).setColor('#b0b0b0');
+      if (e.loser === match.viewer) this.outlineCountry(null);
+    } else if (e.type === 'over') {
+      this.clearArmy();
+    }
+    this.game.events.emit('flow:event', e);
+  }
+
+  private colorOf(code: string) {
+    return this.flow!.setup.countries.find((c) => c.code === code)!.color;
+  }
+
+  private spawnArmy(battle: Battle): void {
+    this.clearArmy();
+    const path = this.pathBetween(battle.attacker, battle.defender);
+    const att = this.colorOf(battle.attacker);
+    const def = this.colorOf(battle.defender);
+    const unit = (color: typeof att, type: UnitType, x: number, y: number, anim: 'idle' | 'run') => {
+      const key = unitKey(color, type, anim);
+      const frames = this.anims.get(key)?.frames.length ?? 1;
+      return this.add
+        .sprite(x, y, key)
+        .setScale(type === 'Lancer' ? 0.6 : 1)
+        .play({ key, startFrame: Math.floor(Math.random() * frames) });
+    };
+    const start = this.tileCenter(path[0]);
+    const attackers = Array.from({ length: ARMY_SIZE }, (_, i) => unit(att, ARMY_TYPES[i % 3], start.x, start.y, 'run'));
+    const home = this.tileCenter(path[path.length - 1]);
+    const defenders = Array.from({ length: DEFENDER_SIZE }, (_, i) => {
+      const a = (i / DEFENDER_SIZE) * Math.PI * 2;
+      return unit(def, ARMY_TYPES[i % 3], home.x + Math.cos(a) * 150, home.y + 120 + Math.sin(a) * 90, 'idle');
+    });
+    const clash = this.add
+      .text(home.x, home.y - 120, '⚔', { fontFamily: 'sans-serif', fontSize: '120px', color: '#ffffff', stroke: '#1b1b1b', strokeThickness: 10 })
+      .setOrigin(0.5)
+      .setDepth(9.5e5)
+      .setVisible(false);
+    this.army = { battle, path, attackers, defenders, clash };
+  }
+
+  private tileCenter(t: Tile): { x: number; y: number } {
+    return { x: t.col * TILE + TILE / 2, y: t.row * TILE + TILE / 2 };
+  }
+
+  /** Điểm trên đường đi, `d` tính theo số ô từ đầu đường. */
+  private pointOnPath(path: Tile[], d: number): { x: number; y: number } {
+    const clamped = Math.max(0, Math.min(path.length - 1, d));
+    const i = Math.floor(clamped);
+    const a = this.tileCenter(path[i]);
+    const b = this.tileCenter(path[Math.min(i + 1, path.length - 1)]);
+    const f = clamped - i;
+    return { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f };
+  }
+
+  /** Chỗ camera nhìn khi theo trận đánh: đầu đoàn quân, hoặc chiến trường khi đã tới. */
+  private armyFocus(): { x: number; y: number } | null {
+    const a = this.army;
+    if (!a || !a.attackers.length) return null;
+    const lead = a.attackers[0];
+    return { x: lead.x, y: lead.y };
+  }
+
+  /** Đặt vị trí lính theo tiến độ lượt đánh trong MatchFlow (tự nhanh lên khi game tăng tốc). */
+  private updateArmy(): void {
+    const a = this.army;
+    if (!a || !a.attackers[0]?.scene) return;
+    const b = a.battle;
+    const last = a.path.length - 1;
+    const march = Math.min(1, b.elapsed / Math.max(b.marchSeconds, 0.001));
+    const lead = march * last;
+    const fighting = b.elapsed >= b.marchSeconds && this.flow?.battle === b;
+    const t = this.time.now / 1000;
+    const home = this.tileCenter(a.path[last]);
+    a.attackers.forEach((s, i) => {
+      let { x, y } = this.pointOnPath(a.path, lead - (i % 6) * 0.45);
+      const side = (Math.floor(i / 6) - 0.5) * 50;
+      y += side;
+      if (fighting) {
+        const ang = (i / a.attackers.length) * Math.PI * 2 + t * 0.6;
+        x = home.x + Math.cos(ang) * (110 + 30 * Math.sin(t * 5 + i));
+        y = home.y + 110 + Math.sin(ang) * 70;
+      }
+      s.setFlipX(x < s.x).setPosition(x, y).setDepth(y);
+    });
+    a.defenders.forEach((s, i) => {
+      if (!fighting) return;
+      const ang = (i / a.defenders.length) * Math.PI * 2 - t * 0.6;
+      const x = home.x + Math.cos(ang) * (80 + 25 * Math.sin(t * 6 + i));
+      const y = home.y + 110 + Math.sin(ang) * 50;
+      if (s.anims.currentAnim?.key.endsWith('idle')) s.play(s.anims.currentAnim.key.replace('idle', 'run'));
+      s.setFlipX(x < s.x).setPosition(x, y).setDepth(y);
+    });
+    a.clash.setVisible(fighting).setScale(1 + 0.15 * Math.sin(t * 8));
+  }
+
+  /** Bên thua mờ dần rồi biến mất; bên thắng ở lại chốc lát. */
+  private endArmy(winner: string, loser: string): void {
+    const a = this.army;
+    if (!a) return;
+    this.army = null;
+    const loserUnits = a.battle.attacker === loser ? a.attackers : a.defenders;
+    const winnerUnits = a.battle.attacker === winner ? a.attackers : a.defenders;
+    a.clash.destroy();
+    this.tweens.add({ targets: loserUnits, alpha: 0, angle: 90, duration: 900, onComplete: () => loserUnits.forEach((u) => u.destroy()) });
+    this.tweens.add({ targets: winnerUnits, alpha: 0, delay: 1800, duration: 700, onComplete: () => winnerUnits.forEach((u) => u.destroy()) });
+  }
+
+  private clearArmy(): void {
+    const a = this.army;
+    if (!a) return;
+    this.army = null;
+    for (const u of [...a.attackers, ...a.defenders]) u.destroy();
+    a.clash.destroy();
   }
 
   // ---------------- Thử tải: lính chạy ngẫu nhiên trong nước mình ----------------

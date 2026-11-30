@@ -16,12 +16,19 @@ Game chiến thuật kiểu Age of Empires trên bản đồ lục địa, chơi
 
 ## 3. Cơ cấu một trận
 
-- Mỗi trận có **5 nước**, tất cả tự chơi (AI).
+- Bản đồ có **15 nước lớn chơi được** (chốt 30/11/2026): Pháp, Tây Ban Nha, Anh, Đức, Ý, Ba Lan, Thụy Điển, Ukraina, Romania, Hy Lạp, Na Uy, Phần Lan, Belarus, Bulgaria, Hungary. Các nước châu Âu khác là đất trung lập. Nước lớn hay nhỏ chỉ khác tên, vì nước nào cũng hiện trọn một màn hình điện thoại.
+- Mỗi trận **bốc ngẫu nhiên 5 nước** trong 15 nước, tất cả tự chơi (AI).
 - Game chọn ngẫu nhiên **1 nước** làm nước nhận tương tác của người xem. 4 nước còn lại chỉ do AI điều khiển.
 - Thông số duy nhất khác nhau giữa các nước là **Tốc độ**. Mốc chuẩn là 100%, các nước lệch nhau 5%: **90%, 95%, 100%, 105%, 110%**. Mỗi trận, game gán ngẫu nhiên 5 mức này cho 5 nước.
 - **Tốc độ** ảnh hưởng đến: tốc độ xây dựng, tốc độ thu thập tài nguyên, tốc độ xuất lính và tốc độ đánh.
 - Hết trận, chuyển sang nước khác và **reset toàn bộ** (tài nguyên, lính, công trình, tốc độ). Lượt sau quay lại mức Tốc độ ngẫu nhiên.
-- Thời lượng một trận: **10 phút**.
+- Thời lượng một trận: **10 phút**, gồm (chốt 30/11/2026):
+  - **5 phút chuẩn bị:** các nước gom tài nguyên, xây dựng, chưa đánh nhau.
+  - **Chiến tranh:** hết 5 phút, game bốc ngẫu nhiên 1 nước còn sống đi đánh 1 nước còn sống khác. Quân hành quân tới thủ đô bên kia rồi giao chiến, bên thua bị loại. Xong lượt này mới tới lượt tiếp theo.
+  - **Thắng:** khi nước của người xem là nước cuối cùng còn lại.
+  - **Thua:** khi nước của người xem bị loại, game **tăng tốc 20 lần** để các nước còn lại đánh nhanh, kết thúc sớm.
+  - Hết 10 phút mà còn nhiều nước thì nước mạnh nhất thắng (giả định tạm, chờ chốt).
+- **Camera khi live** (chốt 30/11/2026): tập trung vào nước của người xem để người xem tương tác; lâu lâu lướt sang 4 nước còn lại rồi quay về nước chính. Khi nước người xem đánh hoặc bị đánh, camera theo trận đánh.
 - Không giới hạn số người xem trong mỗi phe.
 
 ## 4. Tương tác của người xem
@@ -67,7 +74,9 @@ Hai file zip nằm trong thư mục `Resources/`. Khi dựng M0 cần giải né
 ## 6. Lộ trình
 
 - **M0 – Nền tảng:** khung web, giải nén và nạp asset, bản đồ lục địa có 5 nước. Thử chạy trên iPhone thật trước, rồi iPad.
-  - Đã làm (nhánh `m0-foundation`): Vite + TypeScript + Phaser; script giải nén asset; bản đồ châu Âu thật (Natural Earth) với 40 nước, núi, rừng, sông, hồ, thảo nguyên; 10 nước chơi được, mỗi trận 5 nước; camera theo từng nước, bản đồ nhỏ có lâu đài và lính mẫu theo màu; bảng 5 nước với Tốc độ xáo ngẫu nhiên và nước của người xem; đồng hồ 10 phút; FPS và nút thả lính để đo tải; PWA; workflow GitHub Pages; 13 bài kiểm thử.
+  - Đã làm (nhánh `m0-foundation`): Vite + TypeScript + Phaser; script giải nén asset; bản đồ châu Âu thật (Natural Earth) với 40 nước, núi, rừng, sông, hồ, thảo nguyên; camera theo từng nước, bản đồ nhỏ có lâu đài và lính mẫu theo màu; bảng 5 nước với Tốc độ xáo ngẫu nhiên và nước của người xem; FPS và nút thả lính để đo tải; PWA; workflow GitHub Pages.
+  - Đã làm thêm: 15 nước chơi được; diễn biến trận theo mục 3 (`src/game/flow.ts`: chuẩn bị 5 phút, lần lượt từng lượt đánh, quân tìm đường bộ qua cầu tới thủ đô bên kia, thắng/thua, tăng tốc 20 lần); camera tự động (`src/game/director.ts`); bảng nước hiện sức mạnh và nước bị loại; bảng kết quả rồi tự sang ván mới; nút Tua x1/x10/x30 để thử nhanh; 20 bài kiểm thử.
+  - Sức mạnh ở M0 là con số tạm (tăng theo Tốc độ trong lúc chuẩn bị, thắng thua theo tỉ lệ sức mạnh). M1 thay bằng tài nguyên, công trình và lính thật.
   - Thứ tự thiết bị (chốt 30/11/2026): **làm và thử trên iPhone trước**, iPhone ổn rồi mới tới iPad, cuối cùng là PC.
   - Cách thử trên iPhone (chốt 30/11/2026): **mở bằng artifact riêng tư trên claude.ai** (bản build tĩnh kèm asset cần dùng). Không chia sẻ công khai vì license asset.
   - Còn lại: mở trên Safari iPhone, cài PWA vào màn hình chính, ghi FPS với 0, 300, 500 lính. Sau đó lặp lại trên iPad.
@@ -85,9 +94,10 @@ Hai file zip nằm trong thư mục `Resources/`. Khi dựng M0 cần giải né
    - Dữ liệu Natural Earth 1:10m (public domain): biên giới, sông lớn, hồ, dãy núi, thảo nguyên. Script `scripts/build-europe-grid.mjs` chuyển sang lưới 127x145 ô (4 ô mỗi độ vĩ), 40 nước thật.
    - Rừng và vùng khô **chưa có dữ liệu thật**, đang suy ra theo vĩ độ, vùng địa lý (Iberia) và nhiễu. Có thể thay bằng dữ liệu lớp phủ đất sau.
    - Sông rộng 1 ô, cứ khoảng 10 ô có một cầu; đảo nối vào đất liền bằng cầu.
-   - Đề xuất đang chờ chốt: 10 nước chơi được (Pháp, Tây Ban Nha, Anh, Đức, Ý, Ba Lan, Thụy Điển, Ukraina, Romania, Hy Lạp), mỗi trận bốc 5 nước khớp 5 màu Tiny Swords, các nước còn lại là đất trung lập; camera vừa khung nước người xem, bấm thẻ nước để lướt tới, có nút Toàn cảnh và bản đồ nhỏ.
+   - Đã chốt: 15 nước chơi được, mỗi trận bốc 5 nước khớp 5 màu Tiny Swords, các nước còn lại là đất trung lập (xem mục 3). Chạm thẻ nước để lướt tới, có nút Toàn cảnh và bản đồ nhỏ.
    - Chưa có Iceland. Phần Bắc Phi và Tiểu Á hiện mờ, không đi được.
-6. Thời gian lính donate tồn tại và giới hạn số đơn vị tối đa mỗi trận (chưa quyết định).
+6. Hết 10 phút mà vẫn còn nhiều nước thì xử lý thế nào (đang tạm cho nước mạnh nhất thắng).
+7. Thời gian lính donate tồn tại và giới hạn số đơn vị tối đa mỗi trận (chưa quyết định).
 
 ## 8. Prompt để tiếp tục ở phiên khác
 

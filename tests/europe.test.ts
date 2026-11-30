@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { LAYOUT_PORTRAIT_MAP } from './helpers';
-import { buildEuropeMap, countryAt, isBuildable, isWalkable, PLAYABLE, Terrain } from '../src/map/europe';
+import { buildEuropeMap, countryAt, findPath, isBuildable, isWalkable, PLAYABLE, Terrain } from '../src/map/europe';
 
 describe('bản đồ châu Âu (Natural Earth)', () => {
   const map = buildEuropeMap();
 
-  it('có đủ 10 nước chơi được, nước nào cũng có đất và thủ đô xây được', () => {
+  it('có 10 đến 15 nước chơi được, nước nào cũng có đất và thủ đô xây được', () => {
     expect(map.playable).toHaveLength(PLAYABLE.length);
     for (const c of map.playable) {
       expect(c.tiles).toBeGreaterThan(80);
@@ -50,5 +50,18 @@ describe('bản đồ châu Âu (Natural Earth)', () => {
       // Khung lính 192px; ở zoom 0,15 thân lính còn khoảng 10px trên màn 720px.
       expect(zoom, c.code).toBeGreaterThan(0.15);
     }
+  });
+});
+
+describe('tìm đường', () => {
+  const map = buildEuropeMap();
+  it('quân đi bộ được giữa thủ đô mọi cặp nước chơi được', () => {
+    const caps = map.playable;
+    for (let i = 0; i < caps.length; i++)
+      for (let j = i + 1; j < caps.length; j++) {
+        const path = findPath(map, caps[i].capitalTile, caps[j].capitalTile);
+        expect(path, `${caps[i].code}-${caps[j].code}`).not.toBeNull();
+        for (const t of path!) expect(isWalkable(map, t.col, t.row)).toBe(true);
+      }
   });
 });

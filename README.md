@@ -4,7 +4,7 @@ Game chiến thuật kiểu Age of Empires trên bản đồ lục địa, ngư�
 
 ## Cơ cấu một trận
 
-- Mỗi trận có **5 nước**, chơi tự động hoàn toàn.
+- Mỗi trận bốc ngẫu nhiên **5 trong 15 nước** châu Âu, chơi tự động hoàn toàn: 5 phút chuẩn bị rồi lần lượt đánh nhau tới khi còn 1 nước.
 - Game chọn ngẫu nhiên **1 nước** làm nước nhận donate. 4 nước còn lại do AI điều khiển.
 - Thông số duy nhất khác nhau giữa các nước là **Tốc độ**. Mốc chuẩn là 100%, các nước lệch nhau 5%: 90%, 95%, 100%, 105%, 110%. Mỗi trận game gán ngẫu nhiên 5 mức này cho 5 nước.
 - **Tốc độ** ảnh hưởng đến: tốc độ xây dựng, tốc độ thu thập tài nguyên, tốc độ xuất lính và tốc độ đánh.
@@ -60,6 +60,8 @@ Nút dưới màn hình: **Ván mới** (bốc 5 nước, xáo Tốc độ, đ�
 | `scripts/build-europe-grid.mjs` | Dựng lại lưới (biên giới, sông, hồ, núi): `node scripts/build-europe-grid.mjs` (cần mạng để tải dữ liệu Natural Earth) |
 | `src/game/config.ts` | Thông số trận (Tốc độ, thời lượng, gói donate, màu 5 nước) |
 | `src/game/match.ts` | Xáo Tốc độ, chọn nước người xem |
+| `src/game/flow.ts` | Diễn biến trận: chuẩn bị, lần lượt từng lượt đánh, thắng thua, tăng tốc 20 lần |
+| `src/game/director.ts` | Camera tự động: bám nước người xem, lâu lâu lướt sang nước khác |
 | `src/assets.ts` | Danh sách asset và animation |
 | `src/scenes/` | Boot (nạp asset), Map (bản đồ), UI (bảng 5 nước, FPS, nút) |
 | `scripts/extract-assets.mjs` | Giải nén asset |
