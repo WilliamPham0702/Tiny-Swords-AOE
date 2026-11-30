@@ -1,0 +1,36 @@
+# Dự án Xcode tạo bằng XcodeGen: `xcodegen generate` (chạy trong thư mục ios/).
+name: TinySwordsAOE
+options:
+  bundleIdPrefix: com.williampham
+  deploymentTarget:
+    iOS: "17.0"
+packages:
+  GameCore:
+    path: GameCore
+targets:
+  TinySwordsAOE:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+      # Ảnh Tiny Swords giải nén lúc build (scripts/prepare.sh), không đưa lên git.
+      - path: Assets
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - package: GameCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.williampham.tinyswordsaoe
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Tiny Swords AOE
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIRequiresFullScreen: YES
+        INFOPLIST_KEY_UIStatusBarHidden: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
