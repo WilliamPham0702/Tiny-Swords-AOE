@@ -129,6 +129,7 @@ export class MapScene extends Phaser.Scene {
       for (const [code, lv] of this.locals) {
         const b = flow.battle;
         lv.setSoldiers(flow.economy[code]?.soldiers ?? 0);
+        lv.setStrength(flow.strength[code] ?? 0);
         lv.update(simDt, !!b && (b.attacker === code || b.defender === code));
       }
       const target = this.director.update(dt, this.flow);

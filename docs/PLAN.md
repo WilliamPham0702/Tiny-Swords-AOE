@@ -117,6 +117,10 @@ Hai file zip nằm trong thư mục `Resources/`. Khi dựng M0 cần giải né
      - Bỏ thu phóng (chụm, lăn chuột, nút 🔍). Camera chỉ kéo một ngón; chạm lên bảng, nút, bản đồ nhỏ không kéo bản đồ; khung nhìn không lớn hơn bản đồ nước nên không trôi, rung ở mép. Khi có trận đánh camera ở luôn trên bản đồ riêng của nước bị đánh (không nhảy qua lại với bản đồ châu Âu).
      - Thành chính vẽ còn 50% (chân 3x2 ô), nhà dân 62%, công trình khác 55%. Quanh thành có quầng sáng màu đội nhấp nháy, hạt lấp lánh bay lên, hai đuốc lửa ở cổng. Mỗi nhà dân có khu bếp bên phải: bếp lửa, đống thịt hoặc gỗ, bí ngô, khói bốc từ mái.
      - Đủ tài nguyên và thú trên bản đồ: 2 mỏ vàng (kèm đá vàng, túi vàng), gốc cây và đống gỗ ở bìa rừng, đống thịt ở đồng cỏ, ruộng bí có bù nhìn, biển chỉ đường, nấm, bụi, đá nhỏ; trại quái có biển đầu lâu và xương. 5 đàn cừu (một đàn luôn trong khung nhìn), ba kiểu cừu: cừu trắng, cừu vui nhảy, cừu gặm cỏ. Tài nguyên lớn không đặt trong vùng giữa để xây.
+   - Yêu cầu 30/11/2026 20:00 (bản thử, chờ duyệt):
+     - Mọi công trình khác luôn nhỏ hơn hoặc bằng thành chính: công trình quân sự tối đa 90% chiều cao thành, nhà dân 80% (tính theo phần có hình của ảnh).
+     - Hai đuốc lửa gắn sát hai bên cổng thành. Sân trước cổng (7x3 ô) để trống.
+     - Mỗi nước có một **Vua**: chọn ngẫu nhiên Warrior, Archer hoặc Lancer, vẽ to gấp đôi, vương miện vàng xoay tròn trên đầu, thanh máu vàng luôn hiện. Máu = sức mạnh nước x 10, mỗi đòn = sức mạnh x 0,3 (cập nhật liên tục theo nước). Vua đi dạo trong khoảng 3 ô quanh cổng, khoảng 1/3 số lần lên đứng trên tường thành (đi qua cổng), đánh quái tới gần thành. Chiến tranh thì đứng trước cổng. Lính thường đi cách Vua dưới 2,5 ô thì theo hộ tống (tối đa 6 lính, mỗi lượt 25 giây, nghỉ 20 giây mới hộ tống lại); Vua trên tường thì lính gác ở cổng. Nước bị loại thì mất Vua.
    - Camera: xem nước nào thì vào bản đồ riêng của nước đó; nút Toàn cảnh ra bản đồ châu Âu. Trận đánh xem trên bản đồ riêng của nước bị đánh.
 7. Thời gian lính donate tồn tại và giới hạn số đơn vị tối đa mỗi trận (chưa quyết định).
 

@@ -172,6 +172,48 @@ function makeEffectTextures(scene: Phaser.Scene): void {
     ctx.fillRect(0, 0, 256, 256);
     t.refresh();
   }
+  if (!tx.exists('crown')) {
+    // Vương miện vàng 3 mũi có ngọc đỏ, xanh (tự vẽ, không có sẵn trong bộ Tiny Swords).
+    const t = tx.createCanvas('crown', 44, 34)!;
+    const ctx = t.getContext();
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(4, 30);
+    ctx.lineTo(4, 10);
+    ctx.lineTo(13, 18);
+    ctx.lineTo(22, 4);
+    ctx.lineTo(31, 18);
+    ctx.lineTo(40, 10);
+    ctx.lineTo(40, 30);
+    ctx.closePath();
+    const g = ctx.createLinearGradient(0, 4, 0, 30);
+    g.addColorStop(0, '#fff3a0');
+    g.addColorStop(0.5, '#ffd23f');
+    g.addColorStop(1, '#c98a12');
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#4a2c0a';
+    ctx.stroke();
+    ctx.fillStyle = '#c98a12';
+    ctx.fillRect(5, 24, 34, 5);
+    for (const [x, y, c] of [
+      [4, 9, '#ffffff'],
+      [22, 4, '#ffffff'],
+      [40, 9, '#ffffff'],
+      [13, 25, '#e2504c'],
+      [22, 25, '#4fa3ff'],
+      [31, 25, '#e2504c'],
+    ] as Array<[number, number, string]>) {
+      ctx.beginPath();
+      ctx.arc(x, y, 3, 0, Math.PI * 2);
+      ctx.fillStyle = c;
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+    t.refresh();
+  }
   if (!tx.exists('spark')) {
     const t = tx.createCanvas('spark', 16, 16)!;
     const ctx = t.getContext();

@@ -66,4 +66,41 @@ describe('lính, quái, thú trên bản đồ riêng', () => {
       expect(Math.hypot(u.x - (castle.col + 0.5), u.y - (castle.row + 2))).toBeLessThan(5);
     }
   });
+
+  it('Vua: máu theo sức mạnh nước, đi quanh thành, có lúc lên tường thành', () => {
+    const sim = new LocalSim(grid, castle, mulberry32(11));
+    const king = sim.addKing('Warrior', 120);
+    expect(king.maxHp).toBe(1200);
+    sim.setKingStrength(200);
+    expect(king.maxHp).toBe(2000);
+    let far = 0;
+    let wall = 0;
+    run(sim, 240, false, () => {
+      if (Math.hypot(king.x - 5.5, king.y - 9.5) > 4.5) far++;
+      if (king.onWall) wall++;
+    });
+    expect(far).toBe(0);
+    expect(wall).toBeGreaterThan(0);
+  });
+
+  it('lính đi gần Vua thì theo hộ tống, chiến tranh thì về tập hợp', () => {
+    const sim = new LocalSim(grid, castle, mulberry32(13));
+    sim.addKing('Archer', 100);
+    for (let i = 0; i < 8; i++) sim.addSoldier('Warrior');
+    let maxEscort = 0;
+    run(sim, 60, false, () => {
+      maxEscort = Math.max(maxEscort, sim.soldiers.filter((u) => u.state === 'escort').length);
+    });
+    expect(maxEscort).toBeGreaterThanOrEqual(2);
+    expect(maxEscort).toBeLessThanOrEqual(6);
+    run(sim, 2, true);
+    expect(sim.soldiers.filter((u) => u.state === 'escort').length).toBe(0);
+  });
+
+  it('nước bị loại thì mất Vua', () => {
+    const sim = new LocalSim(grid, castle, mulberry32(17));
+    sim.addKing('Lancer', 100);
+    sim.removeKing();
+    expect(sim.king).toBeUndefined();
+  });
 });

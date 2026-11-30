@@ -5,11 +5,13 @@
 //   đuổi qua biên giới nhưng không quá xa thành. Hết nguy hiểm thì tắt PK, quay về tuần tra.
 // - Có chiến tranh (nước mình đang đánh hoặc bị đánh) thì tập hợp trước thành chính.
 // - Quái (goblin) quanh trại của nó, thấy lính thì đánh. Thú (cừu) chỉ đi lang thang, không đánh ai.
+// - Mỗi nước có một Vua (một loại lính, vẽ to gấp đôi). Máu và sức mạnh bằng sức mạnh cả nước. Vua đi
+//   quanh thành, có lúc đứng trước cổng, có lúc lên tường thành. Lính thường đi gần Vua thì theo hộ tống.
 // Tọa độ tính theo ô (số thực), ô (c, r) có tâm ở (c + 0.5, r + 0.5).
 
-export type UnitKind = 'soldier' | 'goblin' | 'sheep';
+export type UnitKind = 'soldier' | 'goblin' | 'sheep' | 'king';
 export type SoldierType = 'Warrior' | 'Archer' | 'Lancer';
-export type UnitState = 'patrol' | 'rest' | 'fight' | 'gather' | 'dead';
+export type UnitState = 'patrol' | 'rest' | 'fight' | 'gather' | 'escort' | 'dead';
 
 export interface SimUnit {
   id: number;
@@ -37,6 +39,10 @@ export interface SimUnit {
   moving: boolean;
   /** Nhà: trại quái, chỗ thả cừu, hoặc thành (lính). */
   home: { x: number; y: number };
+  /** Lính: giây còn phải chờ trước khi được hộ tống Vua lần nữa. */
+  escortCd: number;
+  /** Vua: đang đứng trên tường thành (vẽ đè lên thành). */
+  onWall: boolean;
 }
 
 export interface SimGrid {
@@ -70,6 +76,18 @@ export const SIM = {
   regen: 4,
   soldierRespawn: 15,
   goblinRespawn: 25,
+  kingSpeed: 0.7,
+  /** Máu Vua = sức mạnh nước x hệ số này; sát thương mỗi đòn = sức mạnh x kingHitPerStrength. */
+  kingHpPerStrength: 10,
+  kingHitPerStrength: 0.3,
+  /** Vua chỉ đi trong bán kính này quanh cổng thành, đánh quái trong tầm này. */
+  kingRoam: 3,
+  kingSight: 3,
+  /** Lính cách Vua dưới khoảng này thì theo hộ tống, tối đa escortMax lính, mỗi lượt escortFor giây. */
+  escortRange: 2.5,
+  escortMax: 6,
+  escortFor: 25,
+  escortCooldown: 20,
 } as const;
 
 const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -114,6 +132,8 @@ export class LocalSim {
       faceLeft: false,
       moving: false,
       home: { x, y },
+      escortCd: 0,
+      onWall: false,
     };
     this.units.push(u);
     return u;
@@ -130,6 +150,39 @@ export class LocalSim {
   removeSoldier(): void {
     const i = this.units.findIndex((u) => u.kind === 'soldier');
     if (i >= 0) this.units.splice(i, 1);
+  }
+
+  /** Vua hiện tại (null khi chưa có hoặc nước đã bị loại). */
+  get king(): SimUnit | undefined {
+    return this.units.find((u) => u.kind === 'king');
+  }
+
+  /** Cổng thành: ô ngay trước thành. */
+  private get gate(): { x: number; y: number } {
+    return { x: this.castle.col + 0.5, y: this.castle.row + 1.5 };
+  }
+
+  /** Thêm Vua đứng trước cổng thành; máu và sức mạnh theo sức mạnh nước. */
+  addKing(type: SoldierType, strength: number): SimUnit {
+    const g = this.gate;
+    const u = this.make('king', type, g.x, g.y + 0.3, Math.max(1, strength * SIM.kingHpPerStrength));
+    u.home = { x: g.x, y: g.y + 0.3 };
+    return u;
+  }
+
+  /** Cập nhật sức mạnh Vua theo sức mạnh nước (giữ nguyên tỉ lệ máu còn lại). */
+  setKingStrength(strength: number): void {
+    const k = this.king;
+    if (!k) return;
+    const max = Math.max(1, strength * SIM.kingHpPerStrength);
+    k.hp = k.state === 'dead' ? 0 : (k.hp / k.maxHp) * max;
+    k.maxHp = max;
+  }
+
+  /** Nước bị loại: Vua mất. */
+  removeKing(): void {
+    this.units = this.units.filter((u) => u.kind !== 'king');
+    for (const u of this.units) if (u.state === 'escort') u.state = 'rest';
   }
 
   addGoblin(col: number, row: number): SimUnit {
@@ -153,6 +206,7 @@ export class LocalSim {
       }
       if (u.kind === 'sheep') this.stepSheep(u, dt);
       else if (u.kind === 'goblin') this.stepGoblin(u, dt);
+      else if (u.kind === 'king') this.stepKing(u, dt, war);
       else this.stepSoldier(u, dt, war);
     }
   }
@@ -275,6 +329,7 @@ export class LocalSim {
       t.target = null;
       t.path = [];
       t.wait = t.kind === 'goblin' ? SIM.goblinRespawn : SIM.soldierRespawn;
+      t.onWall = false;
       if (t.kind === 'goblin') this.kills++;
       u.target = null;
     }
@@ -284,7 +339,7 @@ export class LocalSim {
     let t = this.byId(u.target);
     if (t && (dist(t, u.home) > SIM.goblinLeash + 2 || dist(u, u.home) > SIM.goblinLeash + 2)) t = undefined;
     if (!t) {
-      const seen = this.nearest(u, 'soldier', SIM.goblinSight);
+      const seen = this.nearest(u, 'soldier', SIM.goblinSight) ?? this.nearest(u, 'king', SIM.goblinSight);
       if (seen && dist(seen, u.home) <= SIM.goblinLeash) t = seen;
     }
     u.target = t?.id ?? null;
@@ -365,6 +420,40 @@ export class LocalSim {
       u.wait = this.rand() * 2;
     }
 
+    // Hộ tống Vua: đi theo, đứng thành vòng quanh Vua (Vua trên tường thì đứng gác ở cổng).
+    u.escortCd = Math.max(0, u.escortCd - dt);
+    const king = this.king;
+    const kingUp = king && king.state !== 'dead';
+    if (u.state === 'escort') {
+      u.wait -= dt;
+      if (!kingUp || u.wait <= 0) {
+        u.state = 'rest';
+        u.wait = 0.5;
+        u.escortCd = SIM.escortCooldown;
+        u.path = [];
+      } else {
+        const guards = this.units.filter((o) => o.state === 'escort');
+        const i = guards.indexOf(u);
+        const a = (i / Math.max(1, guards.length)) * Math.PI * 2 + Math.PI / 2;
+        const base = king!.onWall ? this.gate : king!;
+        const r = king!.onWall ? 1.2 : 1.3;
+        const slot = { x: base.x + Math.cos(a) * r, y: base.y + 0.4 + Math.sin(a) * r * 0.6 };
+        if (dist(u, slot) > 0.15) this.moveTo(u, slot, dist(u, slot) > 2 ? SIM.soldierSpeed * 1.3 : SIM.soldierSpeed, dt, dist(u, base) < 3);
+        else u.faceLeft = king!.faceLeft;
+        return;
+      }
+    } else if (
+      kingUp &&
+      u.escortCd <= 0 &&
+      dist(u, king!.onWall ? this.gate : king!) < SIM.escortRange &&
+      this.units.filter((o) => o.state === 'escort').length < SIM.escortMax
+    ) {
+      u.state = 'escort';
+      u.wait = SIM.escortFor;
+      u.path = [];
+      return;
+    }
+
     // Tuần tra: đi tới một ô ngẫu nhiên trong lãnh thổ, nghỉ chốc lát rồi đi tiếp.
     if (u.state === 'patrol') {
       if (this.followPath(u, SIM.soldierSpeed, dt)) {
@@ -398,5 +487,76 @@ export class LocalSim {
       if (d >= 3 && d <= 9) return p;
     }
     return this.ownCells[Math.floor(this.rand() * this.ownCells.length)];
+  }
+
+  /**
+   * Vua: đánh quái tới gần thành; chiến tranh thì đứng trước cổng chỉ huy; lúc thường đi dạo quanh cổng
+   * hoặc lên tường thành đứng nhìn.
+   */
+  private stepKing(u: SimUnit, dt: number, war: boolean): void {
+    u.hp = Math.min(u.maxHp, u.hp + u.maxHp * 0.01 * dt);
+    const g = this.gate;
+    let t = this.byId(u.target);
+    if (t && dist(t, g) > SIM.kingRoam + 2) t = undefined;
+    if (!t) {
+      const seen = this.nearest(u, 'goblin', SIM.kingSight);
+      if (seen && dist(seen, g) <= SIM.kingRoam + 2) t = seen;
+    }
+    if (t) {
+      u.target = t.id;
+      u.state = 'fight';
+      u.path = [];
+      u.onWall = false;
+      const reach = u.type === 'Archer' ? SIM.archerReach : SIM.reach * 1.5;
+      if (dist(u, t) > reach) this.moveTo(u, t, SIM.kingSpeed * 1.5, dt, true);
+      else this.attack(u, t, (u.maxHp / SIM.kingHpPerStrength) * SIM.kingHitPerStrength);
+      return;
+    }
+    u.target = null;
+    if (u.state === 'fight') {
+      u.state = 'rest';
+      u.wait = 1;
+    }
+    if (war && !u.path.length && (u.onWall || dist(u, g) > 0.8)) u.path = this.kingRoute(u, { x: g.x, y: g.y + 0.4 });
+    if (u.path.length) {
+      u.state = 'patrol';
+      const p = u.path[0];
+      // Bước lên/xuống tường thành đi xuyên qua cổng (không theo ô đất).
+      if (this.moveTo(u, p, SIM.kingSpeed, dt, true)) u.path.shift();
+      u.onWall = u.y < this.castle.row + 0.95 && Math.abs(u.x - g.x) < 1.4;
+      if (!u.path.length) {
+        u.state = 'rest';
+        u.wait = 3 + this.rand() * 5;
+        u.faceLeft = this.rand() < 0.5;
+      }
+      return;
+    }
+    if (war) return;
+    u.wait -= dt;
+    if (u.wait > 0) return;
+    // 1/3 số lần lên tường thành, còn lại đi dạo trước cổng.
+    let goal: { x: number; y: number };
+    if (this.rand() < 0.34) goal = { x: g.x + (this.rand() - 0.5) * 1.8, y: this.castle.row + 0.2 };
+    else {
+      goal = { x: g.x, y: g.y };
+      for (let i = 0; i < 10; i++) {
+        const a = this.rand() * Math.PI;
+        const r = 0.8 + this.rand() * (SIM.kingRoam - 0.8);
+        const p = { x: g.x + Math.cos(a) * r * 1.3, y: g.y + 0.2 + Math.sin(a) * r * 0.7 };
+        if (this.grid.step(cell(p.x), cell(p.y), cell(p.x), cell(p.y))) {
+          goal = p;
+          break;
+        }
+      }
+    }
+    u.path = this.kingRoute(u, goal);
+  }
+
+  /** Đường đi của Vua: lên hay xuống tường thành thì đi qua cổng. */
+  private kingRoute(u: SimUnit, goal: { x: number; y: number }): Array<{ x: number; y: number }> {
+    const g = this.gate;
+    const goalUp = goal.y < this.castle.row + 0.95;
+    if (u.onWall === goalUp) return [goal];
+    return [{ x: g.x, y: g.y - 0.1 }, goal];
   }
 }

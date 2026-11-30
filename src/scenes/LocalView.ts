@@ -36,8 +36,28 @@ const FOOTPRINT: Record<string, [number, number]> = {
 };
 /** Tỉ lệ vẽ: thành chính còn một nửa, các công trình khác nhỏ theo để thành vẫn nổi bật. */
 const CASTLE_SCALE = 0.5;
-const HOUSE_SCALE = 0.62;
-const BUILDING_SCALE = 0.55;
+/** Chiều cao, rộng phần có hình (px ảnh gốc) của từng công trình, để tính cỡ vẽ. */
+const VISIBLE: Record<string, [number, number]> = {
+  Castle: [312, 208],
+  House1: [112, 157],
+  House2: [128, 155],
+  House3: [122, 135],
+  Barracks: [184, 187],
+  Archery: [183, 179],
+  Tower: [120, 184],
+  Monastery: [160, 265],
+};
+/**
+ * Cỡ vẽ của công trình: không bao giờ cao hay rộng hơn thành chính. Công trình quân sự tối đa 90%
+ * chiều cao thành, nhà dân 80%.
+ */
+function buildingScale(key: string): number {
+  const name = key.slice(key.indexOf('-') + 1);
+  const [cw, ch] = VISIBLE.Castle.map((v) => v * CASTLE_SCALE);
+  const [w, h] = VISIBLE[name] ?? [192, 256];
+  const cap = name.startsWith('House') ? 0.8 : 0.9;
+  return Math.min((cap * ch) / h, (cap * cw) / w);
+}
 /** Vùng giữa màn hình mặc định quanh thành (cột ±5, hàng -6..+8) để trống cho xây dựng. */
 const inCore = (dc: number, dr: number) => Math.abs(dc) <= 5 && dr >= -6 && dr <= 8;
 
@@ -74,6 +94,8 @@ export class LocalView {
   private unitSprites = new Map<number, Phaser.GameObjects.Sprite>();
   private hpBars!: Phaser.GameObjects.Graphics;
   private eliminated = false;
+  /** Vương miện xoay tròn trên đầu Vua. */
+  private crown!: Phaser.GameObjects.Image;
 
   constructor(
     private readonly scene: Phaser.Scene,
@@ -101,6 +123,10 @@ export class LocalView {
     this.addWorkers(mulberry32(seed + 3));
     this.addGoblinCamps(mulberry32(seed + 4));
     this.hpBars = this.add(this.scene.add.graphics().setDepth(9.4e5));
+    // Vua: chọn ngẫu nhiên một loại lính chiến, sức mạnh cập nhật theo nước (setStrength).
+    const kingTypes: SoldierType[] = ['Warrior', 'Archer', 'Lancer'];
+    this.sim.addKing(kingTypes[Math.floor(mulberry32(seed + 5)() * kingTypes.length)], 100);
+    this.crown = this.add(this.scene.add.image(0, 0, 'crown').setDepth(9.5e5));
     this.setSoldiers(5);
     this.setVisible(false);
   }
@@ -229,6 +255,8 @@ export class LocalView {
 
     const [cw, ch] = FOOTPRINT.castle;
     this.claim(cap.col, cap.row, cw, ch, 1);
+    // Sân trước cổng thành để trống cho Vua đi dạo và lính hộ tống (rộng 7 ô, sâu 3 ô).
+    for (let r = cap.row + 1; r <= cap.row + 3; r++) for (let c = cap.col - 3; c <= cap.col + 3; c++) this.used.add(r * this.map.cols + c);
     const p = at(cap.col, cap.row);
     this.dropShadow(p.x, p.y, cw);
     this.castleEffects(p.x, p.y);
@@ -258,18 +286,18 @@ export class LocalView {
         // Nhà ở hai ô bên trái, ô bên phải là bếp.
         const hx = q.x - TILE / 2;
         this.dropShadow(hx, q.y, 1.5);
-        this.add(this.scene.add.image(hx, q.y, b.key).setOrigin(0.5, 0.92).setScale(HOUSE_SCALE).setDepth(q.y));
+        this.add(this.scene.add.image(hx, q.y, b.key).setOrigin(0.5, 0.92).setScale(buildingScale(b.key)).setDepth(q.y));
         this.kitchen(hx, q.x + TILE * 0.7, q.y, rand);
         continue;
       }
       this.dropShadow(q.x, q.y, b.fp[0]);
-      this.add(this.scene.add.image(q.x, q.y, b.key).setOrigin(0.5, 0.92).setScale(BUILDING_SCALE).setDepth(q.y));
+      this.add(this.scene.add.image(q.x, q.y, b.key).setOrigin(0.5, 0.92).setScale(buildingScale(b.key)).setDepth(q.y));
     }
 
     const star = this.opts.viewer ? '★ ' : '';
     this.label = this.add(
       this.scene.add
-        .text(p.x, p.y - 128, `${star}${this.opts.name}`, {
+        .text(p.x, p.y - 215, `${star}${this.opts.name}`, {
           fontFamily: 'sans-serif',
           fontStyle: 'bold',
           fontSize: '34px',
@@ -312,15 +340,19 @@ export class LocalView {
     this.add(sparks);
   }
 
-  /** Hai đuốc lửa hai bên cổng thành. */
+  /**
+   * Hai đuốc lửa gắn trên tường sát hai bên cổng thành. Cổng ở giữa ảnh thành, rộng khoảng 60 px ảnh gốc,
+   * chân cổng cách đáy ảnh khoảng 20 px; (x, y) là chân thành (gốc ảnh 0.5, 0.9).
+   */
   private castleTorches(x: number, y: number): void {
-    for (const dx of [-62, 62]) {
+    const s = CASTLE_SCALE;
+    for (const side of [-1, 1]) {
       this.add(
         this.scene.add
-          .sprite(x + dx, y + 4, 'fire')
-          .play({ key: 'fire', startFrame: dx < 0 ? 0 : 3 })
+          .sprite(x + side * 42 * s, y - 14 * s, 'fire')
+          .play({ key: 'fire', startFrame: side < 0 ? 0 : 3 })
           .setOrigin(0.5, 0.9)
-          .setScale(0.32)
+          .setScale(0.2)
           .setDepth(y + 6),
       );
     }
@@ -604,6 +636,11 @@ export class LocalView {
     while (this.sim.soldiers.length > n) this.sim.removeSoldier();
   }
 
+  /** Máu và sức mạnh Vua bằng sức mạnh nước. */
+  setStrength(strength: number): void {
+    this.sim.setKingStrength(strength);
+  }
+
   /** Chạy mô phỏng lính, quái, thú; vẽ lại nếu bản đồ đang hiện. */
   update(dt: number, war: boolean): void {
     this.sim.step(dt, war);
@@ -625,7 +662,34 @@ export class LocalView {
         this.objects = this.objects.filter((o) => o !== sp);
         this.unitSprites.delete(id);
       }
-    if (this.visible) this.drawHpBars();
+    if (this.visible) {
+      this.drawHpBars();
+      this.drawCrown();
+    }
+  }
+
+  /** Tọa độ đỉnh đầu của lính trên màn hình (tính từ tâm sprite) theo loại và cỡ vẽ. */
+  private headOffset(u: SimUnit, scale: number): number {
+    return u.type === 'Lancer' ? -112 * scale : -48 * scale;
+  }
+
+  /** Vương miện trên đầu Vua, xoay tròn (lật theo trục đứng) và nhấp nhô nhẹ. */
+  private drawCrown(): void {
+    const k = this.sim.king;
+    if (!k || k.state === 'dead') {
+      this.crown.setVisible(false);
+      return;
+    }
+    const t = this.scene.time.now / 1000;
+    const scale = k.type === 'Lancer' ? 1.1 : 1.8;
+    const x = this.ox + k.x * TILE;
+    const y = this.oy + k.y * TILE + this.headOffset(k, scale) - 34 + Math.sin(t * 3) * 3;
+    const spin = Math.cos(t * 3.2);
+    this.crown
+      .setVisible(true)
+      .setPosition(x, y)
+      .setScale(Math.max(0.08, Math.abs(spin)) * 1.5, 1.5)
+      .setTint(spin >= 0 ? 0xffffff : 0xd9b54a);
   }
 
   private drawUnit(sp: Phaser.GameObjects.Sprite, u: SimUnit): void {
@@ -648,6 +712,8 @@ export class LocalView {
       const t = u.type!;
       key = u.swing > 0 ? attackKey(color, t) : unitKey(color, t, u.moving ? 'run' : 'idle');
       if (t === 'Lancer') scale = 0.55;
+      // Vua to gấp đôi lính thường.
+      if (u.kind === 'king') scale *= 2;
     }
     const dead = u.state === 'dead';
     sp.setVisible(!dead);
@@ -656,14 +722,25 @@ export class LocalView {
       sp.setData('anim', key);
       sp.play({ key, startFrame: 0 });
     }
-    sp.setScale(scale).setPosition(x, y).setDepth(y).setFlipX(u.faceLeft);
+    // Vua trên tường thành vẽ đè lên thành.
+    const depth = u.onWall ? this.castle.y + 3 : y;
+    sp.setScale(scale).setPosition(x, y).setDepth(depth).setFlipX(u.faceLeft);
   }
 
   /** Thanh máu nhỏ trên đầu lính, quái đang bị thương. */
   private drawHpBars(): void {
     const g = this.hpBars.clear();
+    // Vua: thanh máu vàng luôn hiện, dài hơn.
+    const k = this.sim.king;
+    if (k && k.state !== 'dead') {
+      const s = k.type === 'Lancer' ? 1.1 : 1.8;
+      const x = this.ox + k.x * TILE - 40;
+      const y = this.oy + k.y * TILE + this.headOffset(k, s) - 6;
+      g.fillStyle(0x111111, 0.85).fillRect(x, y, 80, 9);
+      g.fillStyle(0xffd23f, 1).fillRect(x + 1, y + 1, 78 * (k.hp / k.maxHp), 7);
+    }
     for (const u of this.sim.units) {
-      if (u.kind === 'sheep' || u.state === 'dead' || u.hp >= u.maxHp) continue;
+      if (u.kind === 'sheep' || u.kind === 'king' || u.state === 'dead' || u.hp >= u.maxHp) continue;
       const x = this.ox + u.x * TILE - 22;
       const y = this.oy + u.y * TILE - 62;
       g.fillStyle(0x111111, 0.8).fillRect(x, y, 44, 7);
@@ -738,6 +815,7 @@ export class LocalView {
   eliminate(): void {
     this.eliminated = true;
     this.setSoldiers(0);
+    this.sim.removeKing();
     this.castle.setTint(0x666666);
     this.label.setText(`✗ ${this.opts.name} · Bị loại`).setColor('#b0b0b0');
   }
