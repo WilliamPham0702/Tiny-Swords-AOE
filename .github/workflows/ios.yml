@@ -10,6 +10,9 @@ on:
     paths: ['ios/**', 'src/data/**', '.github/workflows/ios.yml']
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 concurrency:
   group: ios-${{ github.ref }}
   cancel-in-progress: true
@@ -65,6 +68,20 @@ jobs:
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/TinySwordsAOE.app Payload/
           zip -qr ../shots/TinySwordsAOE-unsigned.ipa Payload
+      # Ảnh chụp đẩy lên nhánh riêng `ci-screens` (chỉ có ảnh, ghi đè mỗi lần) để xem nhanh không cần tải gói.
+      - name: Đăng ảnh chụp lên nhánh ci-screens
+        if: always() && github.event_name != 'pull_request'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          [ -f shots/iphone.png ] || exit 0
+          mkdir -p /tmp/sc && cp shots/*.png shots/*.txt /tmp/sc/ 2>/dev/null || true
+          cd /tmp/sc
+          echo "Commit ${GITHUB_SHA} · nhánh ${GITHUB_REF_NAME} · $(date -u)" > INFO.txt
+          git init -q && git checkout -q -b ci-screens
+          git -c user.name=github-actions -c user.email=actions@github.com add . 
+          git -c user.name=github-actions -c user.email=actions@github.com commit -qm "Ảnh iOS ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-screens
       - uses: actions/upload-artifact@v4
         if: always()
         with:
