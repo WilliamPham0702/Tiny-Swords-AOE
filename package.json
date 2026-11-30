@@ -1,0 +1,27 @@
+{
+  "name": "tiny-swords-aoe",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "scripts": {
+    "assets": "node scripts/extract-assets.mjs",
+    "predev": "node scripts/extract-assets.mjs",
+    "dev": "vite --host",
+    "prebuild": "node scripts/extract-assets.mjs",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "phaser": "3.90.0"
+  },
+  "devDependencies": {
+    "@types/adm-zip": "0.5.8",
+    "@types/node": "22.20.7",
+    "adm-zip": "0.5.18",
+    "typescript": "5.9.3",
+    "vite": "7.3.8",
+    "vitest": "3.2.7"
+  }
+}
