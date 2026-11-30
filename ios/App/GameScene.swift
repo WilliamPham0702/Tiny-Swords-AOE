@@ -215,11 +215,12 @@ final class GameScene: SKScene {
 
         // Vua (to gấp đôi lính thường) đứng trước cổng, vương miện xoay.
         let warrior = Art.strip("free/Units/Blue_Units/Warrior/Warrior_Idle.png", size: 192)
-        let king = prop(warrior[0], at: CGPoint(x: foot.x, y: foot.y - 70), anchorY: 0.25, scale: 1.8)
+        let king = prop(warrior[0], at: CGPoint(x: foot.x, y: foot.y - 120), anchorY: 0.25, scale: 1.8)
         Art.animate(king, warrior)
         let crown = SKLabelNode(text: "👑")
         crown.fontSize = 22
-        crown.position = CGPoint(x: 0, y: 88 / 1.8)
+        crown.position = CGPoint(x: 0, y: 98)
+        crown.zPosition = 1
         crown.setScale(1 / 1.8)
         king.addChild(crown)
         crown.run(.repeatForever(.sequence([.scaleX(to: -1 / 1.8, duration: 0.6), .scaleX(to: 1 / 1.8, duration: 0.6)])))
@@ -230,7 +231,7 @@ final class GameScene: SKScene {
             let (dir, file, size, scale) = types[i % 3]
             let frames = Art.strip("free/Units/Blue_Units/\(dir)/\(file).png", size: size)
             let a = Double(i) / 6 * .pi * 2
-            let p = CGPoint(x: foot.x + CGFloat(cos(a)) * 150, y: foot.y - 90 + CGFloat(sin(a)) * 60)
+            let p = CGPoint(x: foot.x + CGFloat(cos(a)) * 170, y: foot.y - 140 + CGFloat(sin(a)) * 70)
             let n = prop(frames[0], at: p, anchorY: size == 320 ? 0.3 : 0.25, scale: scale)
             n.xScale *= i % 2 == 0 ? 1 : -1
             Art.animate(n, frames, start: i)
