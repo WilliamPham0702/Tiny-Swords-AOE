@@ -4,3 +4,9 @@ public/assets/
 .DS_Store
 __MACOSX/
 scripts/__pycache__
+ios/Assets/
+ios/GameCore/Sources/GameCore/Resources/
+ios/*.xcodeproj/
+ios/build/
+ios/.build/
+ios/GameCore/.build/
