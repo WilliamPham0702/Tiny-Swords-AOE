@@ -70,7 +70,7 @@ private let gold = Color(rgb: 0xFFE066)
 private let panel = Color(rgb: 0x14232E)
 
 /// Màn hình chính: bản đồ toàn màn hình; trên cùng một dải HUD mỏng trong mờ (5 nước, thông số nước đang xem,
-/// đồng hồ, thanh tiến độ); góc dưới phải bản đồ nhỏ châu Âu; bên trái nó 4 nút nhỏ.
+/// đồng hồ, thanh tiến độ); bản đồ nhỏ châu Âu ở góc trên bên phải; 4 nút nhỏ ở dưới.
 struct GameView: View {
     @StateObject private var model = GameModel()
     @StateObject private var updater = Updater()
@@ -82,17 +82,21 @@ struct GameView: View {
                 .ignoresSafeArea()
             VStack(spacing: 6) {
                 TopHUD(model: model)
-                if !model.hud.status.isEmpty {
-                    Text(model.hud.status)
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(panel.opacity(0.8), in: RoundedRectangle(cornerRadius: 6))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 8)
-                        .allowsHitTesting(false)
+                // Bản đồ nhỏ châu Âu ở góc trên bên phải, ngay dưới dải HUD; dòng trạng thái trận bên trái nó.
+                HStack(alignment: .top, spacing: 6) {
+                    if !model.hud.status.isEmpty {
+                        Text(model.hud.status)
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(panel.opacity(0.8), in: RoundedRectangle(cornerRadius: 6))
+                            .allowsHitTesting(false)
+                    }
+                    Spacer(minLength: 0)
+                    MiniMapView(hud: model.hud) { model.overview() }
                 }
+                .padding(.horizontal, 8)
                 Spacer(minLength: 0)
                 bottomBar
             }
@@ -119,8 +123,7 @@ struct GameView: View {
                     }
             }
             .accessibilityLabel("Cài đặt")
-            Spacer(minLength: 4)
-            MiniMapView(hud: model.hud) { model.overview() }
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, 8)
         .padding(.bottom, 2)
