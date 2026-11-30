@@ -67,7 +67,7 @@ Hai file zip nằm trong thư mục `Resources/`. Khi dựng M0 cần giải né
 ## 6. Lộ trình
 
 - **M0 – Nền tảng:** khung web, giải nén và nạp asset, bản đồ lục địa có 5 nước. Thử chạy trên iPhone thật trước, rồi iPad.
-  - Đã làm (nhánh `m0-foundation`): Vite + TypeScript + Phaser; script giải nén asset; bản đồ châu Âu thật (Natural Earth) với 40 nước, núi, rừng, sông, hồ, thảo nguyên; 10 nước chơi được, mỗi trận 5 nước; camera theo từng nước, bản đồ nhỏ có lâu đài và lính mẫu theo màu; bảng 5 nước với Tốc độ xáo ngẫu nhiên và nước của người xem; đồng hồ 10 phút; FPS và nút thả lính để đo tải; PWA; workflow GitHub Pages; 15 bài kiểm thử.
+  - Đã làm (nhánh `m0-foundation`): Vite + TypeScript + Phaser; script giải nén asset; bản đồ châu Âu thật (Natural Earth) với 40 nước, núi, rừng, sông, hồ, thảo nguyên; 10 nước chơi được, mỗi trận 5 nước; camera theo từng nước, bản đồ nhỏ có lâu đài và lính mẫu theo màu; bảng 5 nước với Tốc độ xáo ngẫu nhiên và nước của người xem; đồng hồ 10 phút; FPS và nút thả lính để đo tải; PWA; workflow GitHub Pages; 13 bài kiểm thử.
   - Thứ tự thiết bị (chốt 30/11/2026): **làm và thử trên iPhone trước**, iPhone ổn rồi mới tới iPad, cuối cùng là PC.
   - Cách thử trên iPhone (chốt 30/11/2026): **mở bằng artifact riêng tư trên claude.ai** (bản build tĩnh kèm asset cần dùng). Không chia sẻ công khai vì license asset.
   - Còn lại: mở trên Safari iPhone, cài PWA vào màn hình chính, ghi FPS với 0, 300, 500 lính. Sau đó lặp lại trên iPad.
