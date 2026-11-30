@@ -1,30 +1,34 @@
 # Tiny-Swords-AOE
 
-Game RTS 2 phe kiểu Age of Empires, người xem tương tác qua TikTok LIVE.
+Game chiến thuật kiểu Age of Empires trên bản đồ lục địa, người xem tương tác qua TikTok LIVE.
 
-## Quyết định đã chốt
+## Cơ cấu một trận
 
-- **Thể loại:** game 2 phe đấu nhau, người xem tham gia qua live TikTok.
-- **Nền tảng:** bản web (HTML5 + TypeScript), chạy trên Safari iPad/iPhone và trình duyệt PC. Có thể cài vào màn hình chính (PWA).
-- **Asset:** Tiny Swords trong `Resources/`. Phe 1 dùng Knights, phe 2 dùng Goblins (Update 010). Tileset và trang trí lấy từ Free Pack.
-- **Tương tác:** chat và quà tặng có mặt ngay từ bản đầu.
-- **Thời lượng trận:** 10 phút.
-- **Số người xem mỗi phe:** không giới hạn.
+- Mỗi trận có **5 nước**, chơi tự động hoàn toàn.
+- Game chọn ngẫu nhiên **1 nước** làm nước nhận donate. 4 nước còn lại do AI điều khiển.
+- Thông số duy nhất khác nhau giữa các nước là **Tốc độ**. Mốc chuẩn là 100%, các nước lệch nhau 5%: 90%, 95%, 100%, 105%, 110%. Mỗi trận game gán ngẫu nhiên 5 mức này cho 5 nước.
+- **Tốc độ** ảnh hưởng đến: tốc độ xây dựng, tốc độ thu thập tài nguyên, tốc độ xuất lính và tốc độ đánh.
+- Hết trận, chuyển sang nước khác và reset toàn bộ (tài nguyên, lính, công trình, tốc độ).
 
-## Kiến trúc đề xuất
+## Tương tác của người xem
 
-- **Frontend:** game web (Phaser hoặc tương đương, TypeScript, Vite).
-- **Backend nhỏ (Node.js):** đọc sự kiện chat và quà từ TikTok LIVE, đẩy sang game qua WebSocket. Trình duyệt không tự kết nối trực tiếp được. Thư viện đọc sự kiện cần kiểm tra lại độ ổn định và điều khoản trước khi dùng.
+| Hành động | Chi phí | Hiệu quả |
+|---|---|---|
+| Like | Miễn phí | Tăng Tốc độ của nước được chọn, mỗi like +0,1%, tối đa +10% |
+| Gói tài nguyên | Trả phí | Cộng 500 vàng, 500 gỗ, 500 thịt cho nước được chọn |
+| Donate lính | Trả phí | Mua 10 đơn vị của một loại lính, mỗi loại có một gói riêng |
+
+**Các loại lính có gói donate:** Warrior, Archer, Lancer, Monk. Các loại lính mới sẽ được thêm vào sau, mỗi loại sẽ có gói riêng.
+
+## Ghi chú
+
+- Các số trên là con số khởi đầu để thử nghiệm, sẽ điều chỉnh sau khi chơi thử.
+- Giá gói và bậc quà phải đối chiếu với bảng quà TikTok hiện hành trước khi triển khai.
+- Gói tài nguyên và donate lính chỉ áp dụng cho nước được chọn.
 
 ## Lộ trình
 
-- **M0 – Nền tảng (3-5 ngày):** khung web, nạp asset, bản đồ có hai căn cứ. Thử chạy trên iPad thật.
-- **M1 – Vòng chơi cơ bản (1-2 tuần):** thu thập tài nguyên, xây nhà, huấn luyện lính, lính tự tìm đường và đánh nhau. Chơi trọn một trận 10 phút không cần TikTok.
-- **M2 – Tương tác chat (1 tuần):** người xem gõ lệnh để chọn phe và ra lệnh. Có giới hạn tần suất lệnh cho mỗi người xem.
-- **M3 – Quà tặng (1 tuần):** ánh xạ quà TikTok thành tài nguyên hoặc lính. Đây là bước rủi ro nhất vì phụ thuộc thư viện và nền tảng.
-- **M4 – Cân bằng và thử live:** chỉnh chỉ số hai phe, thử với tài khoản phụ hoặc bạn bè trước khi live công khai.
-
-## Việc cần xác định thêm
-
-- Cách stream từ iPad/iPhone (phát trực tiếp từ app hay qua thiết bị khác). Nên thử sớm vì ảnh hưởng đến bố cục màn hình.
-- Cách ánh xạ quà thành lợi thế trong trận, tránh để một người xem chi phối cả trận.
+- **M0 – Nền tảng:** khung web, nạp asset Tiny Swords, bản đồ lục địa có 5 nước.
+- **M1 – Vòng chơi tự động:** 5 nước tự thu thập, xây, xuất lính và đánh nhau, có Tốc độ khác nhau.
+- **M2 – Tương tác:** like, gói tài nguyên, donate lính qua backend nhận sự kiện TikTok LIVE.
+- **M3 – Cân bằng và thử live:** chỉnh số liệu, thử với tài khoản phụ trước khi live công khai.
