@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildEuropeMap, isLand, landCounts, ownerAt } from '../src/map/europe';
+import { buildEuropeMap, isWalkable, landCounts, ownerAt } from '../src/map/europe';
 
 describe('bản đồ châu Âu', () => {
   const map = buildEuropeMap();
@@ -8,6 +8,11 @@ describe('bản đồ châu Âu', () => {
     const counts = landCounts(map);
     expect(counts).toHaveLength(5);
     for (const n of counts) expect(n).toBeGreaterThan(100);
+  });
+
+  it('có Anh và Ireland nối vào đất liền bằng cầu', () => {
+    expect(map.bridges.length).toBeGreaterThan(0);
+    for (const b of map.bridges) expect(ownerAt(map, b.col, b.row)).toBe(-1);
   });
 
   it('nước lớn nhất không quá 2,5 lần nước nhỏ nhất', () => {
@@ -19,7 +24,7 @@ describe('bản đồ châu Âu', () => {
     for (const c of map.countries) expect(ownerAt(map, c.capital.col, c.capital.row)).toBe(c.id);
   });
 
-  it('mọi ô đất nối liền nhau (lính đi bộ tới được mọi nước)', () => {
+  it('mọi ô đất nối liền nhau qua đất hoặc cầu (lính đi bộ tới được mọi nơi)', () => {
     const start = map.countries[0].capital;
     const seen = new Set<number>([start.row * map.cols + start.col]);
     const stack = [start];
@@ -29,13 +34,13 @@ describe('bản đồ châu Âu', () => {
         const c = col + dc;
         const r = row + dr;
         const k = r * map.cols + c;
-        if (isLand(map, c, r) && !seen.has(k)) {
+        if (isWalkable(map, c, r) && !seen.has(k)) {
           seen.add(k);
           stack.push({ col: c, row: r });
         }
       }
     }
-    const total = landCounts(map).reduce((a, b) => a + b, 0);
+    const total = landCounts(map).reduce((a, b) => a + b, 0) + map.bridges.length;
     expect(seen.size).toBe(total);
   });
 

@@ -4,7 +4,7 @@ import { TEAM_COLORS, TEAM_TINT } from '../game/config';
 import type { MatchSetup } from '../game/match';
 import { mulberry32 } from '../game/rng';
 import { LAYOUT } from '../layout';
-import { buildEuropeMap, isLand, landTileIndex, ownerAt, type GameMap } from '../map/europe';
+import { buildEuropeMap, isLand, isWalkable, landTileIndex, ownerAt, type GameMap } from '../map/europe';
 
 const MAP_SEED = 20261130;
 
@@ -18,7 +18,8 @@ export class MapScene extends Phaser.Scene {
   private landTiles: Array<{ col: number; row: number; owner: number }> = [];
   private walkers: Walker[] = [];
   private viewerOutline?: Phaser.GameObjects.Graphics;
-  private matchLayer?: Phaser.GameObjects.Container;
+  /** Đối tượng vẽ theo trận (lâu đài, lính mẫu, tên nước); xóa khi sang ván mới. */
+  private matchObjects: Phaser.GameObjects.GameObject[] = [];
 
   constructor() {
     super('map');
@@ -39,6 +40,7 @@ export class MapScene extends Phaser.Scene {
     this.setupCamera(worldW, worldH);
     this.drawWater(worldW, worldH);
     this.drawLand();
+    this.drawBridges();
     this.drawBorders();
     this.drawDecorations();
     this.drawClouds(worldW, worldH);
@@ -95,6 +97,25 @@ export class MapScene extends Phaser.Scene {
           .setDepth(-10)
           .play({ key: 'foam', startFrame: (t.col * 7 + t.row * 3) % 16 });
       }
+    }
+  }
+
+  /** Cầu gỗ nối đảo (Bridge_All.png của Update 010, lưới 3x4 ô 64px). */
+  private drawBridges(): void {
+    for (const b of this.map.bridges) {
+      const x = b.col * TILE + TILE / 2;
+      const y = b.row * TILE + TILE / 2;
+      let frame: number;
+      if (b.dir === 'h') {
+        const left = !isWalkable(this.map, b.col - 1, b.row) || isLand(this.map, b.col - 1, b.row);
+        const right = !isWalkable(this.map, b.col + 1, b.row) || isLand(this.map, b.col + 1, b.row);
+        frame = left && !right ? 0 : right && !left ? 2 : 1;
+      } else {
+        const top = isLand(this.map, b.col, b.row - 1);
+        const bottom = isLand(this.map, b.col, b.row + 1);
+        frame = top && !bottom ? 3 : bottom && !top ? 9 : 6;
+      }
+      this.add.image(x, y, 'bridge', frame).setDepth(-6);
     }
   }
 
@@ -169,16 +190,15 @@ export class MapScene extends Phaser.Scene {
 
   /** Vẽ lâu đài, nhà, lính mẫu và tên nước; làm nổi nước của người xem. */
   private applyMatch(match: MatchSetup): void {
-    this.matchLayer?.destroy();
+    for (const o of this.matchObjects) o.destroy();
+    this.matchObjects = [];
     this.viewerOutline?.destroy();
-    const layer = this.add.container(0, 0);
-    this.matchLayer = layer;
 
     for (const country of this.map.countries) {
       const color = TEAM_COLORS[country.id];
       const cx = country.capital.col * TILE + TILE / 2;
       const cy = country.capital.row * TILE + TILE;
-      const objs: Phaser.GameObjects.GameObject[] = [];
+      const objs = this.matchObjects;
 
       objs.push(this.add.image(cx, cy, castleKey(color)).setOrigin(0.5, 0.85).setDepth(cy));
       objs.push(this.add.image(cx - 190, cy + 40, houseKey(color, 1)).setOrigin(0.5, 0.85).setScale(0.8).setDepth(cy + 40));
@@ -213,7 +233,6 @@ export class MapScene extends Phaser.Scene {
           .setOrigin(0.5, 1)
           .setDepth(90000),
       );
-      layer.add(objs);
     }
 
     this.viewerOutline = this.drawCountryOutline(match.viewerCountry);

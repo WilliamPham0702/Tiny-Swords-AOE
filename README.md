@@ -55,7 +55,9 @@ Nút dưới màn hình: **Ván mới** (xáo Tốc độ, đổi nước ngư�
 
 | Đường dẫn | Nội dung |
 |---|---|
-| `src/map/europe.ts` | Bản đồ châu Âu cách điệu trên lưới ô, chia 5 nước, chọn thủ đô |
+| `src/map/europe.ts` | Đọc lưới bản đồ, chọn thủ đô, hàm tra ô đất/cầu |
+| `src/data/europe-grid.json` | Lưới châu Âu dựng sẵn từ Natural Earth (public domain) |
+| `scripts/build-europe-grid.mjs` | Dựng lại lưới: `node scripts/build-europe-grid.mjs --print` (cần mạng để tải dữ liệu) |
 | `src/game/config.ts` | Thông số trận (Tốc độ, thời lượng, gói donate, màu 5 nước) |
 | `src/game/match.ts` | Xáo Tốc độ, chọn nước người xem |
 | `src/assets.ts` | Danh sách asset và animation |

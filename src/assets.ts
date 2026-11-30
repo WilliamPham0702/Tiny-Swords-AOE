@@ -32,6 +32,11 @@ export function preloadAll(load: Phaser.Loader.LoaderPlugin): void {
     frameHeight: 192,
   });
 
+  load.spritesheet('bridge', url('assets/update010/Terrain/Bridge/Bridge_All.png'), {
+    frameWidth: TILE,
+    frameHeight: TILE,
+  });
+
   // Trang trí và tài nguyên
   for (let i = 1; i <= 4; i++) {
     load.spritesheet(`tree${i}`, url(`${FREE}/Terrain/Resources/Wood/Trees/Tree${i}.png`), {

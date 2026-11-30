@@ -67,7 +67,7 @@ Hai file zip nằm trong thư mục `Resources/`. Khi dựng M0 cần giải né
 ## 6. Lộ trình
 
 - **M0 – Nền tảng:** khung web, giải nén và nạp asset, bản đồ lục địa có 5 nước. Thử chạy trên iPad thật.
-  - Đã làm (nhánh `m0-foundation`): Vite + TypeScript + Phaser; script giải nén asset; bản đồ châu Âu cách điệu chia 5 nước (Tây, Bắc, Trung, Đông, Nam Âu) có lâu đài và lính mẫu theo màu; bảng 5 nước với Tốc độ xáo ngẫu nhiên và nước của người xem; đồng hồ 10 phút; FPS và nút thả lính để đo tải; PWA; workflow GitHub Pages; 12 bài kiểm thử.
+  - Đã làm (nhánh `m0-foundation`): Vite + TypeScript + Phaser; script giải nén asset; bản đồ châu Âu theo dữ liệu thật Natural Earth chia 5 vùng (Tây, Bắc, Trung, Đông, Nam Âu), đảo nối bằng cầu có lâu đài và lính mẫu theo màu; bảng 5 nước với Tốc độ xáo ngẫu nhiên và nước của người xem; đồng hồ 10 phút; FPS và nút thả lính để đo tải; PWA; workflow GitHub Pages; 13 bài kiểm thử.
   - Còn lại: chạy thử trên iPad thật và ghi FPS với 0, 300, 500 lính.
 - **M1 – Vòng chơi tự động:** 5 nước tự thu thập, xây, xuất lính và đánh nhau với Tốc độ khác nhau. Reset giữa các ván.
 - **M2 – Tương tác:** like, gói tài nguyên, donate lính, qua backend nhận sự kiện TikTok LIVE.
@@ -79,7 +79,7 @@ Hai file zip nằm trong thư mục `Resources/`. Khi dựng M0 cần giải né
 2. Thư viện đọc sự kiện TikTok LIVE nào, và có đủ ổn định không.
 3. Bảng quà TikTok hiện hành để gán giá gói.
 4. Số liệu cân bằng thật (0,1%, 500, 10 đơn vị, tần suất).
-5. Bản đồ châu Âu: M0 dùng đa giác bờ biển vẽ tay (không lấy từ nguồn có bản quyền), chuyển sang lưới 49x60 ô, chia 5 nước theo kinh độ và vĩ độ. Chưa có đảo Anh, Ireland, Iceland và các đảo Địa Trung Hải. Diện tích chưa đều: Bắc Âu và Đông Âu khoảng 370 ô, ba nước còn lại khoảng 200 ô. Cần quyết định có cân lại diện tích hay chia đều tài nguyên ở M1.
+5. Bản đồ châu Âu: **đã chốt dùng dữ liệu thật** Natural Earth 1:50m (public domain). Script `scripts/build-europe-grid.mjs` chuyển đường biên sang lưới 46x59 ô (kinh độ -11 đến 35, vĩ độ 35 đến 71,5) và gom các nước thật thành 5 vùng: Tây (Bồ Đào Nha, Tây Ban Nha, Pháp, Benelux, Anh, Ireland), Bắc (Na Uy, Thụy Điển, Phần Lan, Đan Mạch), Trung (Đức, Ba Lan, Séc, Áo, Thụy Sĩ, Slovakia, Litva, Latvia), Đông (Nga phần phía tây, Belarus, Ukraine, Estonia, Moldova), Nam (Ý, Balkan, Hy Lạp, Hungary, Romania, Bulgaria, phần châu Âu của Thổ Nhĩ Kỳ). Diện tích: 277 / 322 / 217 / 325 / 189 ô. Đảo nhỏ hơn 6 ô bị bỏ; đảo còn lại nối vào đất liền bằng cầu (đang chờ chốt cách xử lý đảo). Chưa có Iceland.
 6. Thời gian lính donate tồn tại và giới hạn số đơn vị tối đa mỗi trận (chưa quyết định).
 
 ## 8. Prompt để tiếp tục ở phiên khác
