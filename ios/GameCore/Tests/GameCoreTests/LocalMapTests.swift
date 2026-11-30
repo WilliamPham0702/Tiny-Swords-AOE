@@ -2,7 +2,7 @@ import XCTest
 @testable import GameCore
 
 final class LocalMapTests: XCTestCase {
-    func testAllCountriesLoad() {
+    func testAllCountriesLoad() throws {
         XCTAssertEqual(LocalMaps.all.count, 15)
         for (code, _) in playableCountries {
             let m = try XCTUnwrap(LocalMaps.all[code], code)
