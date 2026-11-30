@@ -18,28 +18,32 @@ export interface Layout {
   play: Rect;
   /** Vùng bảng 5 nước. */
   hud: Rect;
-  /** Vùng thanh dưới (FPS, nút thử). */
+  /** Vùng thanh dưới (FPS, nút thử), bên trái bản đồ nhỏ. */
   footer: Rect;
+  /** Bản đồ toàn châu Âu thu nhỏ, góc dưới bên phải. */
+  mini: Rect;
 }
 
 const PORTRAIT: Layout = {
   name: 'portrait',
   width: 720,
   height: 1280,
-  hud: { x: 0, y: 0, w: 720, h: 190 },
+  hud: { x: 0, y: 0, w: 720, h: 122 },
   map: { x: 0, y: 0, w: 720, h: 1280 },
-  play: { x: 0, y: 190, w: 720, h: 940 },
-  footer: { x: 0, y: 1130, w: 720, h: 150 },
+  play: { x: 0, y: 122, w: 720, h: 1102 },
+  footer: { x: 0, y: 1224, w: 562, h: 56 },
+  mini: { x: 572, y: 1112, w: 140, h: 160 },
 };
 
 const LANDSCAPE: Layout = {
   name: 'landscape',
   width: 1280,
   height: 720,
-  hud: { x: 0, y: 0, w: 1280, h: 170 },
+  hud: { x: 0, y: 0, w: 1280, h: 122 },
   map: { x: 0, y: 0, w: 1280, h: 720 },
-  play: { x: 0, y: 170, w: 1280, h: 420 },
-  footer: { x: 0, y: 590, w: 1280, h: 130 },
+  play: { x: 0, y: 122, w: 1280, h: 542 },
+  footer: { x: 0, y: 664, w: 1122, h: 56 },
+  mini: { x: 1132, y: 552, w: 140, h: 160 },
 };
 
 /**
@@ -56,7 +60,14 @@ export function stretchPortrait(base: Layout, screenW: number, screenH: number):
     map: { ...base.map, h: height },
     play: { ...base.play, h: base.play.h + extra },
     footer: { ...base.footer, y: base.footer.y + extra },
+    mini: { ...base.mini, y: base.mini.y + extra },
   };
+}
+
+/** Điểm (x, y) trên màn hình có nằm trên lớp bảng/nút đè lên bản đồ không. */
+export function overUi(l: Layout, x: number, y: number): boolean {
+  const inside = (r: Rect) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+  return inside(l.hud) || inside(l.footer) || inside(l.mini);
 }
 
 export function pickLayout(search = typeof location !== 'undefined' ? location.search : ''): Layout {

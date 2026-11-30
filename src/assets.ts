@@ -86,6 +86,22 @@ export function preloadAll(load: Phaser.Loader.LoaderPlugin): void {
     frameHeight: 192,
   });
   load.image('goblin-house', url('assets/update010/Factions/Goblins/Buildings/Wood_House/Goblin_House.png'));
+  // Thú: cừu vui (đứng, nhảy) và cừu gặm cỏ.
+  const U = 'assets/update010';
+  load.spritesheet('hsheep-idle', url(`${U}/Resources/Sheep/HappySheep_Idle.png`), { frameWidth: 128, frameHeight: 128 });
+  load.spritesheet('hsheep-bounce', url(`${U}/Resources/Sheep/HappySheep_Bouncing.png`), { frameWidth: 128, frameHeight: 128 });
+  load.spritesheet('sheep-graze', url(`${FREE}/Terrain/Resources/Meat/Sheep/Sheep_Grass.png`), { frameWidth: 128, frameHeight: 128 });
+  // Tài nguyên trên bản đồ: mỏ vàng, đống gỗ / thịt / vàng, gốc cây.
+  load.image('gold-mine', url(`${U}/Resources/Gold_Mine/GoldMine_Active.png`));
+  load.image('pile-wood', url(`${U}/Resources/Resources/W_Idle.png`));
+  load.image('pile-meat', url(`${U}/Resources/Resources/M_Idle.png`));
+  load.image('pile-gold', url(`${U}/Resources/Resources/G_Idle.png`));
+  for (let i = 1; i <= 4; i++) load.image(`stump${i}`, url(`${FREE}/Terrain/Resources/Wood/Trees/Stump ${i}.png`));
+  // Trang trí nhỏ: nấm, đá, bụi, bí ngô, xương, biển báo, bù nhìn (01..18).
+  for (let i = 1; i <= 18; i++) load.image(`deco${i}`, url(`${U}/Deco/${String(i).padStart(2, '0')}.png`));
+  // Hiệu ứng: lửa (đuốc cổng thành, bếp nhà dân), khói bếp.
+  load.spritesheet('fire', url(`${U}/Effects/Fire/Fire.png`), { frameWidth: 128, frameHeight: 128 });
+  load.spritesheet('smoke', url(`${FREE}/Particle_FX/Dust_01.png`), { frameWidth: 64, frameHeight: 64 });
   for (let i = 1; i <= 8; i++)
     load.image(`cloud${i}`, url(`${FREE}/Terrain/Decorations/Clouds/Clouds_0${i}.png`));
 
@@ -120,6 +136,12 @@ export function createAnimations(scene: Phaser.Scene): void {
   a.create({ key: 'goblin-idle', frames: a.generateFrameNumbers('goblin', { start: 0, end: 6 }), frameRate: 8, repeat: -1 });
   a.create({ key: 'goblin-run', frames: a.generateFrameNumbers('goblin', { start: 7, end: 12 }), frameRate: 10, repeat: -1 });
   a.create({ key: 'goblin-attack', frames: a.generateFrameNumbers('goblin', { start: 14, end: 19 }), frameRate: 12, repeat: -1 });
+  a.create({ key: 'hsheep-idle', frames: a.generateFrameNumbers('hsheep-idle'), frameRate: 8, repeat: -1 });
+  a.create({ key: 'hsheep-bounce', frames: a.generateFrameNumbers('hsheep-bounce'), frameRate: 10, repeat: -1 });
+  a.create({ key: 'sheep-graze', frames: a.generateFrameNumbers('sheep-graze'), frameRate: 8, repeat: -1 });
+  a.create({ key: 'fire', frames: a.generateFrameNumbers('fire'), frameRate: 10, repeat: -1 });
+  a.create({ key: 'smoke', frames: a.generateFrameNumbers('smoke'), frameRate: 8, repeat: -1 });
+  makeEffectTextures(scene);
   for (let i = 1; i <= 4; i++)
     a.create({ key: `tree${i}`, frames: a.generateFrameNumbers(`tree${i}`), frameRate: 8, repeat: -1 });
   for (const color of TEAM_COLORS) {
@@ -133,5 +155,32 @@ export function createAnimations(scene: Phaser.Scene): void {
       const key = attackKey(color, unit);
       a.create({ key, frames: a.generateFrameNumbers(key), frameRate: 10, repeat: -1 });
     }
+  }
+}
+
+/** Ảnh tự vẽ cho hiệu ứng: quầng sáng quanh thành (tô màu đội khi dùng) và hạt lấp lánh. */
+function makeEffectTextures(scene: Phaser.Scene): void {
+  const tx = scene.textures;
+  if (!tx.exists('glow')) {
+    const t = tx.createCanvas('glow', 256, 256)!;
+    const ctx = t.getContext();
+    const g = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
+    g.addColorStop(0, 'rgba(255,255,255,0.9)');
+    g.addColorStop(0.45, 'rgba(255,255,255,0.35)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 256, 256);
+    t.refresh();
+  }
+  if (!tx.exists('spark')) {
+    const t = tx.createCanvas('spark', 16, 16)!;
+    const ctx = t.getContext();
+    const g = ctx.createRadialGradient(8, 8, 0, 8, 8, 8);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.4, 'rgba(255,250,210,0.8)');
+    g.addColorStop(1, 'rgba(255,240,180,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 16, 16);
+    t.refresh();
   }
 }

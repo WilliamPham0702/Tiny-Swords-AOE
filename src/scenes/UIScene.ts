@@ -23,13 +23,12 @@ export class UIScene extends Phaser.Scene {
   private match!: MatchSetup;
   private map!: GameMap;
   private geo!: MatchGeo;
-  /** Danh sách nước nhỏ ở góc phải trên bản đồ. */
+  /** Hàng thẻ 5 nước trên cùng. */
   private rows: Phaser.GameObjects.Container[] = [];
-  private rowInfo = new Map<string, { text: Phaser.GameObjects.Text; bg: Phaser.GameObjects.Rectangle }>();
-  /** Bảng nước đang xem: tên, tài nguyên, sức mạnh. */
+  private rowInfo = new Map<string, { name: Phaser.GameObjects.Text; power: Phaser.GameObjects.Text; bg: Phaser.GameObjects.Rectangle }>();
+  /** Hàng thông số của nước đang xem: tài nguyên, dân, nhà, lính. */
   private panel!: {
     flag: Phaser.GameObjects.Rectangle;
-    name: Phaser.GameObjects.Text;
     res: Phaser.GameObjects.Text[];
     bar: Phaser.GameObjects.Rectangle;
     barText: Phaser.GameObjects.Text;
@@ -53,9 +52,8 @@ export class UIScene extends Phaser.Scene {
   create(): void {
     this.map = buildEuropeMap();
     const { hud, footer } = LAYOUT;
-    // Bản đồ phủ toàn màn hình; bảng thông số trong mờ đè lên trên.
-    this.add.rectangle(hud.x, hud.y, hud.w, hud.h, 0x0b151b, 0.55).setOrigin(0);
-    this.add.rectangle(footer.x, footer.y, footer.w, footer.h, 0x0b151b, 0.45).setOrigin(0);
+    // Bản đồ phủ toàn màn hình; chỉ một dải mỏng trong mờ phía trên, phần còn lại để xem game.
+    this.add.rectangle(hud.x, hud.y, hud.w, hud.h, 0x0b151b, 0.5).setOrigin(0);
 
     const nb = playableNeighbors(this.map);
     const cap = new Map(this.map.playable.map((p) => [p.code, p.capitalTile]));
@@ -65,10 +63,13 @@ export class UIScene extends Phaser.Scene {
     };
     this.createPanel();
     this.timerText = this.add
-      .text(hud.x + hud.w - 16, hud.y + 12, '', { fontFamily: FONT, fontStyle: 'bold', fontSize: '26px', color: '#ffffff' })
-      .setOrigin(1, 0);
+      .text(hud.x + hud.w - 12, hud.y + 74, '', { fontFamily: FONT, fontStyle: 'bold', fontSize: '21px', color: '#ffffff' })
+      .setOrigin(1, 0.5);
 
-    this.statsText = this.add.text(footer.x + 16, footer.y + 10, '', { fontFamily: 'monospace', fontSize: '19px', color: '#cfe3ef' });
+    this.statsText = this.add
+      .text(footer.x + 10, footer.y - 2, '', { fontFamily: 'monospace', fontSize: '12px', color: '#cfe3ef' })
+      .setOrigin(0, 1)
+      .setAlpha(0.7);
 
     const fastStart = Number(new URLSearchParams(location.search).get('fast') ?? 1) || 1;
     this.registry.set('fast', fastStart);
@@ -76,14 +77,12 @@ export class UIScene extends Phaser.Scene {
       ['Ván mới', () => this.newMatch()],
       ['Toàn cảnh', () => this.game.events.emit('camera:overview')],
       ['Tua x1', () => this.toggleFast()],
-      ['🔍 +', () => this.game.events.emit('camera:zoom', 1.25)],
-      ['🔍 −', () => this.game.events.emit('camera:zoom', 0.8)],
       ['+100 lính', () => this.game.events.emit('stress:add', 100)],
     ];
-    const gap = 10;
+    const gap = 8;
     const btnW = (footer.w - gap * (labels.length + 1)) / labels.length;
     labels.forEach(([text, fn], i) => {
-      const t = this.makeButton(gap + i * (btnW + gap), footer.y + footer.h - 44, btnW, text, fn);
+      const t = this.makeButton(footer.x + gap + i * (btnW + gap), footer.y + footer.h / 2, btnW, text, fn);
       if (text.startsWith('Tua')) this.fastLabel = t;
     });
     this.updateFastLabel();
@@ -130,28 +129,29 @@ export class UIScene extends Phaser.Scene {
 
   // ---------------- Bảng nước đang xem ----------------
 
+  /** Hàng 2 (thông số nước đang xem) và hàng 3 (thanh tiến độ trận). Hàng 1 là thẻ các nước. */
   private createPanel(): void {
     const { hud } = LAYOUT;
-    const x = hud.x + 16;
-    const flag = this.add.rectangle(x, hud.y + 16, 26, 26, 0xffffff).setOrigin(0).setStrokeStyle(2, 0x0b151b);
-    const name = this.add.text(x + 38, hud.y + 12, ' ', { fontFamily: FONT, fontStyle: 'bold', fontSize: '25px', color: '#ffe066' });
+    const x = hud.x + 10;
+    const iy = hud.y + 74;
+    const flag = this.add.rectangle(x, iy, 8, 30, 0xffffff).setOrigin(0, 0.5);
     const res: Phaser.GameObjects.Text[] = [];
     const icons: Array<string | null> = ['icon-wood', 'icon-meat', 'icon-gold', null, null, null];
     const emoji = ['', '', '', '👷', '🏠', '⚔️'];
-    const step = (hud.w - 32) / icons.length;
+    // Chừa chỗ bên phải cho đồng hồ.
+    const step = (hud.w - 20 - 150) / icons.length;
     icons.forEach((icon, i) => {
-      const ix = x + i * step;
-      const iy = hud.y + 78;
+      const ix = x + 14 + i * step;
       // Ảnh vàng có nhiều khoảng trống quanh viền nên phóng to hơn.
-      if (icon) this.add.image(ix + 18, iy, icon).setDisplaySize(icon === 'icon-gold' ? 150 : 40, icon === 'icon-gold' ? 150 : 40);
-      else this.add.text(ix + 18, iy, emoji[i], { fontFamily: FONT, fontSize: '28px' }).setOrigin(0.5);
-      res.push(this.add.text(ix + 42, iy, '0', { fontFamily: FONT, fontStyle: 'bold', fontSize: '26px', color: '#ffffff' }).setOrigin(0, 0.5));
+      if (icon) this.add.image(ix + 14, iy, icon).setDisplaySize(icon === 'icon-gold' ? 110 : 32, icon === 'icon-gold' ? 110 : 32);
+      else this.add.text(ix + 14, iy, emoji[i], { fontFamily: FONT, fontSize: '22px' }).setOrigin(0.5);
+      res.push(this.add.text(ix + 32, iy, '0', { fontFamily: FONT, fontStyle: 'bold', fontSize: '20px', color: '#ffffff' }).setOrigin(0, 0.5));
     });
-    const barY = hud.y + 128;
-    this.add.rectangle(x, barY, hud.w - 32, 30, 0x0b151b).setOrigin(0).setStrokeStyle(2, 0x2f6f8f);
-    const bar = this.add.rectangle(x + 2, barY + 2, 10, 26, 0x4fc3f7).setOrigin(0);
-    const barText = this.add.text(x + 12, barY + 15, ' ', { fontFamily: FONT, fontStyle: 'bold', fontSize: '19px', color: '#ffffff' }).setOrigin(0, 0.5);
-    this.panel = { flag, name, res, bar, barText };
+    const barY = hud.y + 96;
+    this.add.rectangle(x, barY, hud.w - 20, 20, 0x0b151b, 0.8).setOrigin(0);
+    const bar = this.add.rectangle(x, barY, 10, 20, 0x4fc3f7, 0.85).setOrigin(0);
+    const barText = this.add.text(x + 8, barY + 10, ' ', { fontFamily: FONT, fontStyle: 'bold', fontSize: '14px', color: '#ffffff' }).setOrigin(0, 0.5);
+    this.panel = { flag, res, bar, barText };
   }
 
   /** Nước HUD đang hiện: nước camera đang xem, không thì nước của người xem. */
@@ -165,16 +165,12 @@ export class UIScene extends Phaser.Scene {
     const mc = this.match.countries.find((c) => c.code === code)!;
     const e = flow.economy[code];
     const alive = flow.alive.includes(code);
-    const star = code === this.match.viewer ? '★ ' : '';
-    // Tốc độ là chỉ số ẩn, không hiện ra màn hình.
-    const tail = alive ? `💪 ${Math.round(flow.strength[code])}` : 'Bị loại';
-    this.panel.flag.setFillStyle(TEAM_TINT[mc.color]);
-    this.panel.name.setText(`${star}${this.name(code)}  ${tail}`).setColor(alive ? (star ? '#ffe066' : '#ffffff') : '#ff8a80');
+    this.panel.flag.setFillStyle(TEAM_TINT[mc.color]).setAlpha(alive ? 1 : 0.4);
     const vals = [e.wood, e.meat, e.gold, e.workers, e.houses, e.soldiers];
     vals.forEach((v, i) => this.panel.res[i].setText(String(Math.floor(v))));
     // Thanh tiến độ trận: chuẩn bị, rồi chiến tranh.
     const { hud } = LAYOUT;
-    const full = hud.w - 36;
+    const full = hud.w - 20;
     let frac: number;
     let label: string;
     if (flow.phase === 'prep') {
@@ -187,7 +183,7 @@ export class UIScene extends Phaser.Scene {
       frac = 1;
       label = 'HẾT TRẬN';
     }
-    this.panel.bar.setSize(Math.max(4, full * Math.min(1, frac)), 26).setFillStyle(flow.phase === 'prep' ? 0x4fc3f7 : 0xe2504c);
+    this.panel.bar.setSize(Math.max(4, full * Math.min(1, frac)), 20).setFillStyle(flow.phase === 'prep' ? 0x4fc3f7 : 0xe2504c);
     this.panel.barText.setText(label);
   }
 
@@ -221,9 +217,12 @@ export class UIScene extends Phaser.Scene {
     const focus = this.focusCode;
     for (const [code, ui] of this.rowInfo) {
       const alive = flow.alive.includes(code);
-      const star = code === this.match.viewer ? '★' : ' ';
-      ui.text.setText(`${star} ${this.name(code)}  ${alive ? `💪${Math.round(flow.strength[code])}` : '✗'}`).setAlpha(alive ? 1 : 0.5);
-      ui.bg.setStrokeStyle(code === focus ? 3 : 0, 0xffe066);
+      const star = code === this.match.viewer ? '★' : '';
+      // Tốc độ là chỉ số ẩn, không hiện ra màn hình.
+      ui.name.setText(`${star}${this.name(code)}`).setColor(star ? '#ffe066' : '#ffffff');
+      ui.power.setText(alive ? `💪 ${Math.round(flow.strength[code])}` : 'Bị loại').setColor(alive ? '#d8ecf5' : '#ff8a80');
+      ui.name.parentContainer?.setAlpha(alive ? 1 : 0.55);
+      ui.bg.setStrokeStyle(code === focus ? 3 : 1, code === focus ? 0xffe066 : 0x2f6f8f).setFillStyle(code === focus ? 0x24425a : 0x14232e, 0.85);
     }
     this.refreshPanel(flow);
   }
@@ -267,9 +266,9 @@ export class UIScene extends Phaser.Scene {
 
   private createBanners(): void {
     const { play: area } = LAYOUT;
-    const bg = this.add.rectangle(area.x + 10, area.y + 10, 10, 10, 0x14232e, 0.85).setOrigin(0);
+    const bg = this.add.rectangle(area.x + 8, area.y + 6, 10, 10, 0x14232e, 0.8).setOrigin(0);
     this.statusText = this.add
-      .text(area.x + 24, area.y + 16, ' ', { fontFamily: FONT, fontStyle: 'bold', fontSize: '20px', color: '#ffffff', wordWrap: { width: area.w - 270 } })
+      .text(area.x + 22, area.y + 12, ' ', { fontFamily: FONT, fontStyle: 'bold', fontSize: '17px', color: '#ffffff', wordWrap: { width: area.w - 40 } })
       .setOrigin(0)
       .setData('bg', bg);
 
@@ -293,39 +292,42 @@ export class UIScene extends Phaser.Scene {
     this.fastLabel?.setText(`Tua x${this.registry.get('fast') ?? 1}`);
   }
 
-  /** Danh sách nhỏ các nước trong trận ở góc phải trên bản đồ; chạm để camera lướt tới nước đó. */
+  /** Năm nước trong trận xếp thành một hàng trên cùng; chạm để camera lướt tới nước đó. */
   private drawCards(): void {
     for (const c of this.rows) c.destroy();
     this.rows = [];
     this.rowInfo.clear();
-    const { play: area } = LAYOUT;
-    const w = 230;
-    const h = 34;
-    const x = area.x + area.w - w - 10;
+    const { hud } = LAYOUT;
+    const n = this.match.countries.length;
+    const gap = 5;
+    const w = (hud.w - gap * (n + 1)) / n;
+    const h = 50;
     this.match.countries.forEach((mc, i) => {
-      const y = area.y + 10 + i * (h + 4);
       const bg = this.add
-        .rectangle(0, 0, w, h, 0x14232e, 0.82)
+        .rectangle(0, 0, w, h, 0x14232e, 0.85)
         .setOrigin(0)
         .setInteractive({ useHandCursor: true })
         .on('pointerup', () => this.game.events.emit('camera:focus', mc.code));
-      const dot = this.add.rectangle(10, h / 2, 16, 16, TEAM_TINT[mc.color]).setOrigin(0, 0.5);
-      const text = this.add.text(34, h / 2, ' ', { fontFamily: FONT, fontStyle: 'bold', fontSize: '17px', color: '#ffffff' }).setOrigin(0, 0.5);
-      this.rows.push(this.add.container(x, y, [bg, dot, text]).setDepth(5));
-      this.rowInfo.set(mc.code, { text, bg });
+      const dot = this.add.rectangle(0, 0, 7, h, TEAM_TINT[mc.color]).setOrigin(0);
+      const name = this.add
+        .text(14, 14, ' ', { fontFamily: FONT, fontStyle: 'bold', fontSize: '16px', color: '#ffffff', fixedWidth: w - 18 })
+        .setOrigin(0, 0.5);
+      const power = this.add.text(14, 36, ' ', { fontFamily: FONT, fontSize: '14px', color: '#d8ecf5' }).setOrigin(0, 0.5);
+      this.rows.push(this.add.container(hud.x + gap + i * (w + gap), hud.y + 5, [bg, dot, name, power]).setDepth(5));
+      this.rowInfo.set(mc.code, { name, power, bg });
     });
   }
 
   // ---------------- Bản đồ nhỏ ----------------
 
   private createMinimap(): void {
-    const { play: area } = LAYOUT;
+    const { mini: box } = LAYOUT;
     const m = this.map;
-    const scale = 1.2;
+    const scale = Math.min(box.w / m.cols, box.h / m.rows);
     const w = Math.round(m.cols * scale);
     const h = Math.round(m.rows * scale);
-    const x = area.x + area.w - w - 10;
-    const y = area.y + area.h - h - 10;
+    const x = box.x + box.w - w;
+    const y = box.y + box.h - h;
     this.mini = { x, y, scale };
 
     if (!this.textures.exists('minimap')) {
@@ -339,7 +341,14 @@ export class UIScene extends Phaser.Scene {
       tex.refresh();
     }
     this.add.rectangle(x - 3, y - 3, w + 6, h + 6, 0x0b151b, 0.85).setOrigin(0).setStrokeStyle(2, 0x9fd3ea);
-    this.add.image(x, y, 'minimap').setOrigin(0).setDisplaySize(w, h);
+    // Chạm bản đồ nhỏ để xem toàn cảnh châu Âu.
+    this.add
+      .image(x, y, 'minimap')
+      .setOrigin(0)
+      .setDisplaySize(w, h)
+      .setAlpha(0.92)
+      .setInteractive({ useHandCursor: true })
+      .on('pointerup', () => this.game.events.emit('camera:overview'));
     this.miniMarks = this.add.graphics();
     this.miniView = this.add.graphics();
   }
@@ -360,14 +369,14 @@ export class UIScene extends Phaser.Scene {
   // ---------------- Nút và thông số ----------------
 
   private makeButton(x: number, y: number, w: number, label: string, onClick: () => void): Phaser.GameObjects.Text {
-    const h = 56;
-    const bg = this.add.rectangle(x, y - h / 2, w, h, 0x2f6f8f).setOrigin(0).setStrokeStyle(2, 0x9fd3ea);
-    const text = this.add.text(x + w / 2, y, label, { fontFamily: FONT, fontStyle: 'bold', fontSize: '19px', color: '#ffffff' }).setOrigin(0.5);
+    const h = 40;
+    const bg = this.add.rectangle(x, y - h / 2, w, h, 0x2f6f8f, 0.8).setOrigin(0).setStrokeStyle(1, 0x9fd3ea);
+    const text = this.add.text(x + w / 2, y, label, { fontFamily: FONT, fontStyle: 'bold', fontSize: '16px', color: '#ffffff' }).setOrigin(0.5);
     bg.setInteractive({ useHandCursor: true })
-      .on('pointerdown', () => bg.setFillStyle(0x245873))
-      .on('pointerout', () => bg.setFillStyle(0x2f6f8f))
+      .on('pointerdown', () => bg.setFillStyle(0x245873, 0.9))
+      .on('pointerout', () => bg.setFillStyle(0x2f6f8f, 0.8))
       .on('pointerup', () => {
-        bg.setFillStyle(0x2f6f8f);
+        bg.setFillStyle(0x2f6f8f, 0.8);
         onClick();
       });
     return text;
@@ -378,7 +387,7 @@ export class UIScene extends Phaser.Scene {
     const walkers = (this.registry.get('walkers') as number | undefined) ?? 0;
     const renderer = this.game.renderer.type === Phaser.WEBGL ? 'WebGL' : 'Canvas';
     this.statsText.setText(
-      `FPS ${fps} · lính thử ${walkers} · ${renderer} · ${window.innerWidth}x${window.innerHeight}@${window.devicePixelRatio}x`,
+      `FPS ${fps} · thử ${walkers} · ${renderer} · ${window.innerWidth}x${window.innerHeight}@${window.devicePixelRatio}x`,
     );
   }
 }

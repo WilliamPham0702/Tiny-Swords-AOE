@@ -26,13 +26,20 @@ type Obj = Phaser.GameObjects.GameObject & Phaser.GameObjects.Components.Visible
 
 /** Kích thước chân công trình (ô) để không đặt chồng lên nhau. */
 const FOOTPRINT: Record<string, [number, number]> = {
-  castle: [5, 3],
-  house: [2, 2],
-  Barracks: [3, 2],
-  Archery: [3, 2],
-  Tower: [2, 2],
-  Monastery: [3, 3],
+  castle: [3, 2],
+  // Nhà dân 2 ô + 1 ô bên phải làm khu bếp.
+  house: [3, 2],
+  Barracks: [2, 2],
+  Archery: [2, 2],
+  Tower: [1, 1],
+  Monastery: [2, 2],
 };
+/** Tỉ lệ vẽ: thành chính còn một nửa, các công trình khác nhỏ theo để thành vẫn nổi bật. */
+const CASTLE_SCALE = 0.5;
+const HOUSE_SCALE = 0.62;
+const BUILDING_SCALE = 0.55;
+/** Vùng giữa màn hình mặc định quanh thành (cột ±5, hàng -6..+8) để trống cho xây dựng. */
+const inCore = (dc: number, dr: number) => Math.abs(dc) <= 5 && dr >= -6 && dr <= 8;
 
 export interface LocalViewOptions {
   code: string;
@@ -224,18 +231,22 @@ export class LocalView {
     this.claim(cap.col, cap.row, cw, ch, 1);
     const p = at(cap.col, cap.row);
     this.dropShadow(p.x, p.y, cw);
-    this.castle = this.add(this.scene.add.image(p.x, p.y, castleKey(color)).setOrigin(0.5, 0.9).setDepth(p.y));
+    this.castleEffects(p.x, p.y);
+    this.castle = this.add(
+      this.scene.add.image(p.x, p.y, castleKey(color)).setOrigin(0.5, 0.9).setScale(CASTLE_SCALE).setDepth(p.y),
+    );
+    this.castleTorches(p.x, p.y);
 
-    const plan: Array<{ key: string; fp: [number, number] }> = [
-      { key: houseKey(color, 1), fp: FOOTPRINT.house },
+    const plan: Array<{ key: string; fp: [number, number]; house?: boolean }> = [
+      { key: houseKey(color, 1), fp: FOOTPRINT.house, house: true },
       { key: buildingKey(color, 'Barracks'), fp: FOOTPRINT.Barracks },
-      { key: houseKey(color, 2), fp: FOOTPRINT.house },
+      { key: houseKey(color, 2), fp: FOOTPRINT.house, house: true },
       { key: buildingKey(color, 'Archery'), fp: FOOTPRINT.Archery },
-      { key: houseKey(color, 3), fp: FOOTPRINT.house },
+      { key: houseKey(color, 3), fp: FOOTPRINT.house, house: true },
       { key: buildingKey(color, 'Tower'), fp: FOOTPRINT.Tower },
       { key: buildingKey(color, 'Monastery'), fp: FOOTPRINT.Monastery },
-      { key: houseKey(color, 1), fp: FOOTPRINT.house },
-      { key: houseKey(color, 2), fp: FOOTPRINT.house },
+      { key: houseKey(color, 1), fp: FOOTPRINT.house, house: true },
+      { key: houseKey(color, 2), fp: FOOTPRINT.house, house: true },
     ];
     void BUILDINGS;
     for (const b of plan) {
@@ -243,24 +254,110 @@ export class LocalView {
       if (!spot) continue;
       this.claim(spot.col, spot.row, b.fp[0], b.fp[1], 1);
       const q = at(spot.col, spot.row);
+      if (b.house) {
+        // Nhà ở hai ô bên trái, ô bên phải là bếp.
+        const hx = q.x - TILE / 2;
+        this.dropShadow(hx, q.y, 1.5);
+        this.add(this.scene.add.image(hx, q.y, b.key).setOrigin(0.5, 0.92).setScale(HOUSE_SCALE).setDepth(q.y));
+        this.kitchen(hx, q.x + TILE * 0.7, q.y, rand);
+        continue;
+      }
       this.dropShadow(q.x, q.y, b.fp[0]);
-      this.add(this.scene.add.image(q.x, q.y, b.key).setOrigin(0.5, 0.92).setDepth(q.y));
+      this.add(this.scene.add.image(q.x, q.y, b.key).setOrigin(0.5, 0.92).setScale(BUILDING_SCALE).setDepth(q.y));
     }
 
     const star = this.opts.viewer ? '★ ' : '';
     this.label = this.add(
       this.scene.add
-        .text(p.x, p.y - 230, `${star}${this.opts.name}`, {
+        .text(p.x, p.y - 128, `${star}${this.opts.name}`, {
           fontFamily: 'sans-serif',
           fontStyle: 'bold',
-          fontSize: '44px',
+          fontSize: '34px',
           color: this.opts.viewer ? '#ffe066' : '#ffffff',
           stroke: '#1b1b1b',
-          strokeThickness: 8,
+          strokeThickness: 7,
         })
         .setOrigin(0.5, 1)
         .setDepth(9e5),
     );
+  }
+
+  /** Quầng sáng màu đội nhấp nháy dưới thành và hạt lấp lánh bay lên quanh thành. */
+  private castleEffects(x: number, y: number): void {
+    const tint = TEAM_TINT[this.opts.color];
+    const glow = this.add(
+      this.scene.add
+        .image(x, y - 20, 'glow')
+        .setTint(tint)
+        .setScale(1.25, 0.6)
+        .setAlpha(0.55)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setDepth(-11),
+    );
+    this.scene.tweens.add({ targets: glow, alpha: 0.25, scaleX: 1.45, scaleY: 0.7, duration: 1400, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
+    const sparks = this.scene.add
+      .particles(x, y - 30, 'spark', {
+        x: { min: -110, max: 110 },
+        y: { min: -20, max: 30 },
+        lifespan: { min: 1600, max: 2600 },
+        speedY: { min: -42, max: -18 },
+        speedX: { min: -8, max: 8 },
+        scale: { start: 0.9, end: 0.1 },
+        alpha: { start: 0.95, end: 0 },
+        tint: [0xfff3b0, 0xffe066, tint],
+        frequency: 140,
+        blendMode: Phaser.BlendModes.ADD,
+      })
+      .setDepth(y + 5);
+    this.add(sparks);
+  }
+
+  /** Hai đuốc lửa hai bên cổng thành. */
+  private castleTorches(x: number, y: number): void {
+    for (const dx of [-62, 62]) {
+      this.add(
+        this.scene.add
+          .sprite(x + dx, y + 4, 'fire')
+          .play({ key: 'fire', startFrame: dx < 0 ? 0 : 3 })
+          .setOrigin(0.5, 0.9)
+          .setScale(0.32)
+          .setDepth(y + 6),
+      );
+    }
+  }
+
+  /** Khu bếp cạnh nhà dân: bếp lửa, đống thịt (hoặc gỗ), khói bốc lên từ mái nhà. */
+  private kitchen(houseX: number, x: number, y: number, rand: () => number): void {
+    const fy = y - TILE * 0.35;
+    this.still(x - 6, fy - 4, rand() < 0.6 ? 'pile-meat' : 'pile-wood').setScale(0.42).setDepth(fy - 4);
+    this.still(x + 18, y - 8, 'deco12').setDepth(y - 8); // bí ngô
+    this.add(
+      this.scene.add
+        .sprite(x + 2, y + 2, 'fire')
+        .play({ key: 'fire', startFrame: Math.floor(rand() * 7) })
+        .setOrigin(0.5, 0.9)
+        .setScale(0.26)
+        .setDepth(y + 2),
+    );
+    // Khói bếp: bay lên từ mái rồi tan, lặp lại.
+    const sy = y - 108;
+    const smoke = this.add(
+      this.scene.add
+        .sprite(houseX + 14, sy, 'smoke')
+        .play({ key: 'smoke', startFrame: Math.floor(rand() * 8) })
+        .setScale(0.7)
+        .setAlpha(0.85)
+        .setDepth(y + 1),
+    );
+    this.scene.tweens.add({
+      targets: smoke,
+      y: sy - 46,
+      alpha: 0,
+      scale: 1.2,
+      duration: 2200,
+      delay: rand() * 1500,
+      repeat: -1,
+    });
   }
 
   // ---------------- Thiên nhiên và tài nguyên (theo dữ liệu thật) ----------------
@@ -301,7 +398,138 @@ export class LocalView {
         // Đồng bằng, thảo nguyên, vùng khô để trống làm mặt bằng xây dựng; chỉ lác đác vài viên đá ở vùng khô.
         if (t === Terrain.Dry && rand() < 0.03) this.still(x + jitter(), y + jitter(), `rock${1 + Math.floor(rand() * 4)}`).setDepth(y);
       }
+    this.drawResources(rand);
     this.addHerds(rand);
+  }
+
+  /** Ô trống đất bằng ngoài vùng giữa màn hình (để trống cho xây), thỏa điều kiện thêm. */
+  private freeSpots(ok: (c: number, r: number) => boolean): Array<{ c: number; r: number }> {
+    const m = this.map;
+    const cap = m.capital;
+    const out: Array<{ c: number; r: number }> = [];
+    for (let r = 1; r < m.rows - 1; r++)
+      for (let c = 1; c < m.cols - 1; c++) {
+        const i = r * m.cols + c;
+        if (this.used.has(i) || m.bridgeAt.has(i) || !localBuildable(m, c, r)) continue;
+        const t = m.terrain[i];
+        if (t !== Terrain.Plain && t !== Terrain.Steppe && t !== Terrain.Dry) continue;
+        if (inCore(c - cap.col, r - cap.row)) continue;
+        if (ok(c, r)) out.push({ c, r });
+      }
+    return out;
+  }
+
+  /** Lấy tối đa n chỗ ngẫu nhiên, cách nhau ít nhất gap ô. */
+  private pick(spots: Array<{ c: number; r: number }>, n: number, gap: number, rand: () => number) {
+    const out: Array<{ c: number; r: number }> = [];
+    for (let tries = 0; tries < 300 && out.length < n && spots.length; tries++) {
+      const s = spots[Math.floor(rand() * spots.length)];
+      if (out.some((o) => Math.hypot(o.c - s.c, o.r - s.r) < gap)) continue;
+      out.push(s);
+    }
+    return out;
+  }
+
+  /**
+   * Đủ loại tài nguyên trên bản đồ: mỏ vàng (kèm đá vàng, túi vàng), gỗ (gốc cây, đống gỗ ở bìa rừng),
+   * thịt (đống thịt ở đồng cỏ), ruộng bí có bù nhìn, và trang trí nhỏ (nấm, bụi, đá, biển chỉ đường).
+   * Ưu tiên dải trên và dưới thành (vẫn thấy trong màn hình mặc định) nhưng không lấn vùng giữa để xây.
+   */
+  private drawResources(rand: () => number): void {
+    const m = this.map;
+    const cap = m.capital;
+    const near = (c: number, r: number, t: number, d: number) => {
+      for (let dr = -d; dr <= d; dr++) for (let dc = -d; dc <= d; dc++) if (localTerrainAt(m, c + dc, r + dr) === t) return true;
+      return false;
+    };
+    const view = (c: number, r: number) => Math.abs(c - cap.col) <= 6 && r - cap.row >= -11 && r - cap.row <= 13;
+    const put = (c: number, r: number, key: string, scale = 1, dx = 0, dy = 0) => {
+      const { x, y } = this.tileXY(c, r);
+      this.still(x + dx, y + dy, key).setScale(scale).setOrigin(0.5, 0.8).setDepth(y + dy);
+    };
+
+    // Mỏ vàng: 2 mỏ, một mỏ trong khung nhìn mặc định nếu được, gần núi càng tốt.
+    const mineOk = (c: number, r: number) =>
+      [0, 1].every((dc) => [0, -1].every((dr) => this.free(c + dc, r + dr)));
+    const mineSpots = this.freeSpots(mineOk);
+    const mines = [
+      ...this.pick(mineSpots.filter((s) => view(s.c, s.r)), 1, 0, rand),
+      ...this.pick(mineSpots.filter((s) => near(s.c, s.r, Terrain.Mountain, 3)), 1, 0, rand),
+    ].slice(0, 2);
+    if (mines.length < 2) mines.push(...this.pick(mineSpots, 2 - mines.length, 6, rand));
+    for (const k of mines) {
+      const { x, y } = this.tileXY(k.c, k.r);
+      const mx = x + TILE / 2;
+      this.dropShadow(mx, y + TILE / 2, 2);
+      this.still(mx, y + TILE / 2, 'gold-mine').setOrigin(0.5, 0.92).setScale(0.8).setDepth(y + TILE / 2);
+      for (const dc of [0, 1]) for (const dr of [0, -1]) this.used.add((k.r + dr) * m.cols + k.c + dc);
+      // Đá vàng và túi vàng quanh cửa mỏ.
+      const around = this.freeSpots((c, r) => Math.abs(c - k.c) <= 2 && Math.abs(r - k.r) <= 2);
+      for (const s of this.pick(around, 3, 1, rand)) {
+        put(s.c, s.r, rand() < 0.3 ? 'pile-gold' : `gold${1 + Math.floor(rand() * 6)}`, rand() < 0.3 ? 0.45 : 0.5, (rand() - 0.5) * 20);
+        this.used.add(s.r * m.cols + s.c);
+      }
+    }
+
+    // Gỗ: gốc cây và đống gỗ ở bìa rừng.
+    const edge = this.freeSpots((c, r) => near(c, r, Terrain.Forest, 1));
+    for (const s of this.pick(edge, 10, 2, rand)) {
+      if (rand() < 0.55) put(s.c, s.r, `stump${1 + Math.floor(rand() * 4)}`, 0.5, (rand() - 0.5) * 30, 10);
+      else put(s.c, s.r, 'pile-wood', 0.5, (rand() - 0.5) * 30);
+      this.used.add(s.r * m.cols + s.c);
+    }
+    // Nếu rừng ở xa, vẫn để vài đống gỗ trong khung nhìn.
+    for (const s of this.pick(this.freeSpots(view), 2, 4, rand)) put(s.c, s.r, 'pile-wood', 0.5);
+
+    // Thịt: đống thịt ở đồng cỏ.
+    for (const s of this.pick(this.freeSpots((c, r) => m.terrain[r * m.cols + c] !== Terrain.Dry), 4, 5, rand)) {
+      put(s.c, s.r, 'pile-meat', 0.5);
+      this.used.add(s.r * m.cols + s.c);
+    }
+
+    // Ruộng bí có bù nhìn: một ruộng trong khung nhìn.
+    const fields = this.pick(this.freeSpots((c, r) => view(c, r) && [-1, 0, 1].every((d) => this.free(c + d, r))), 1, 0, rand);
+    for (const f of fields) {
+      put(f.c, f.r, 'deco18', 0.55, 0, -6);
+      for (const d of [-1, 1]) {
+        put(f.c + d, f.r, rand() < 0.5 ? 'deco13' : 'deco12', 1, (rand() - 0.5) * 16, 8);
+        put(f.c + d, f.r, 'deco12', 0.8, (rand() - 0.5) * 30, -18);
+      }
+      for (const d of [-1, 0, 1]) this.used.add(f.r * m.cols + f.c + d);
+    }
+
+    // Biển chỉ đường cạnh thành (ngoài vùng giữa).
+    for (const s of this.pick(this.freeSpots(view), 1, 0, rand)) put(s.c, s.r, 'deco17', 0.7);
+
+    // Trang trí nhỏ rải khắp nơi (kể cả vùng giữa, vì không chiếm chỗ xây): nấm, bụi, cỏ, đá nhỏ.
+    const small = ['deco1', 'deco2', 'deco3', 'deco4', 'deco5', 'deco7', 'deco8', 'deco9', 'deco10', 'deco11'];
+    for (let r = 1; r < m.rows - 1; r++)
+      for (let c = 1; c < m.cols - 1; c++) {
+        const i = r * m.cols + c;
+        if (this.used.has(i) || m.bridgeAt.has(i) || !localWalkable(m, c, r)) continue;
+        const t = m.terrain[i];
+        if (t !== Terrain.Plain && t !== Terrain.Steppe && t !== Terrain.Dry && t !== Terrain.Forest) continue;
+        const p = inCore(c - cap.col, r - cap.row) ? 0.04 : t === Terrain.Forest ? 0.12 : 0.08;
+        if (rand() >= p) continue;
+        const { x, y } = this.tileXY(c, r);
+        const dx = (rand() - 0.5) * 44;
+        const dy = (rand() - 0.5) * 44;
+        this.still(x + dx, y + dy, small[Math.floor(rand() * small.length)]).setOrigin(0.5, 0.8).setDepth(y + dy);
+      }
+  }
+
+  private free(c: number, r: number): boolean {
+    const m = this.map;
+    const i = r * m.cols + c;
+    if (c < 0 || r < 0 || c >= m.cols || r >= m.rows) return false;
+    const t = m.terrain[i];
+    return (
+      !this.used.has(i) &&
+      !m.bridgeAt.has(i) &&
+      localBuildable(m, c, r) &&
+      (t === Terrain.Plain || t === Terrain.Steppe || t === Terrain.Dry) &&
+      !inCore(c - m.capital.col, r - m.capital.row)
+    );
   }
 
   /** Vài đàn cừu thả trên đồng cỏ, cách xa thành. */
@@ -318,7 +546,10 @@ export class LocalView {
         spots.push({ c, r });
       }
     const herds: Array<{ c: number; r: number }> = [];
-    for (let tries = 0; tries < 200 && herds.length < 4 && spots.length; tries++) {
+    // Một đàn trong khung nhìn mặc định (trên hoặc dưới thành) để luôn thấy thú.
+    const seen = spots.filter((s) => Math.abs(s.c - cap.col) <= 6 && (s.r - cap.row <= -7 || s.r - cap.row >= 9) && Math.abs(s.r - cap.row) <= 12);
+    if (seen.length) herds.push(seen[Math.floor(rand() * seen.length)]);
+    for (let tries = 0; tries < 200 && herds.length < 5 && spots.length; tries++) {
       const s = spots[Math.floor(rand() * spots.length)];
       if (herds.some((h) => Math.hypot(h.c - s.c, h.r - s.r) < 6)) continue;
       herds.push(s);
@@ -357,6 +588,10 @@ export class LocalView {
       const { x, y } = this.tileXY(k.c, k.r);
       this.still(x, y + TILE / 2, 'goblin-house').setOrigin(0.5, 0.9).setDepth(y + TILE / 2);
       this.used.add(k.r * m.cols + k.c);
+      // Biển đầu lâu và xương quanh trại quái.
+      this.still(x - 58, y + 20, 'deco16').setOrigin(0.5, 0.9).setScale(0.8).setDepth(y + 20);
+      this.still(x + 46, y + 40, 'deco14').setDepth(y + 40);
+      this.still(x - 20, y + 54, 'deco15').setDepth(y + 54);
       for (let i = 0; i < 3; i++) this.sim.addGoblin(k.c, k.r + 1);
     }
   }
@@ -400,7 +635,11 @@ export class LocalView {
     let key: string;
     let scale = 0.9;
     if (u.kind === 'sheep') {
-      key = u.moving ? 'sheep-move' : 'sheep';
+      // Ba kiểu cừu: cừu trắng (đi / đứng), cừu vui (nhảy / đứng), cừu gặm cỏ khi đứng yên.
+      const kind = u.id % 3;
+      if (kind === 0) key = u.moving ? 'hsheep-bounce' : 'hsheep-idle';
+      else if (kind === 1) key = u.moving ? 'sheep-move' : 'sheep-graze';
+      else key = u.moving ? 'sheep-move' : 'sheep';
       scale = 0.6;
     } else if (u.kind === 'goblin') {
       key = u.swing > 0 ? 'goblin-attack' : u.moving ? 'goblin-run' : 'goblin-idle';
