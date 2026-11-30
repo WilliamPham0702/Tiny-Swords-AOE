@@ -176,6 +176,7 @@ struct TopHUD: View {
                 ForEach(h.chips) { chip in
                     Button { model.focus(chip.id) } label: { ChipView(chip: chip) }
                         .buttonStyle(.plain)
+                        .frame(height: 36)
                 }
             }
             HStack(spacing: 8) {
@@ -183,7 +184,7 @@ struct TopHUD: View {
                     .opacity(h.focusAlive ? 1 : 0.4)
                 ResIcon(path: "free/Terrain/Resources/Wood/Wood_Resource/Wood_Resource.png", size: 20, value: h.res[0])
                 ResIcon(path: "free/Terrain/Resources/Meat/Meat_Resource/Meat_Resource.png", size: 20, value: h.res[1])
-                ResIcon(path: "free/Terrain/Resources/Gold/Gold_Resource/Gold_Resource.png", size: 30, value: h.res[2])
+                ResIcon(path: "free/Terrain/Resources/Gold/Gold_Resource/Gold_Resource.png", size: 46, value: h.res[2])
                 EmojiStat(emoji: "👷", value: h.res[3])
                 EmojiStat(emoji: "🏠", value: h.res[4])
                 EmojiStat(emoji: "⚔️", value: h.res[5])
@@ -238,7 +239,8 @@ struct ChipView: View {
             .padding(.vertical, 3)
             Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity, minHeight: 34)
+        .frame(maxWidth: .infinity)
+        .frame(height: 36)
         .background(Color(rgb: chip.focused ? 0x24425A : 0x14232E, opacity: 0.85))
         .clipShape(RoundedRectangle(cornerRadius: 4))
         .overlay(RoundedRectangle(cornerRadius: 4).stroke(chip.focused ? gold : Color(rgb: 0x2F6F8F), lineWidth: chip.focused ? 2 : 1))
@@ -260,6 +262,7 @@ struct ResIcon: View {
                 .resizable()
                 .frame(width: size, height: size)
                 .frame(width: 20, height: 20)
+                .clipped()
             Text("\(value)").font(.system(size: 13, weight: .bold).monospacedDigit()).foregroundStyle(.white).lineLimit(1).fixedSize()
         }
     }
