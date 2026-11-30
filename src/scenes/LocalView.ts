@@ -9,7 +9,9 @@ import { Terrain } from '../map/europe';
 import {
   Owner,
   getLocalMap,
+  Height,
   localBuildable,
+  localHeightAt,
   localIsGround,
   localOwnerAt,
   localTerrainAt,
@@ -121,6 +123,7 @@ export class LocalView {
         terrainAt: (c, r) => localTerrainAt(m, c, r),
         ground: (c, r) => localIsGround(m, c, r),
         bridges: m.bridges,
+        heightAt: (c, r) => localHeightAt(m, c, r),
       },
       this.ox,
       this.oy,
@@ -129,6 +132,7 @@ export class LocalView {
     for (const l of drawn.layers) this.add(l);
     for (const f of drawn.foam) this.add(f.sprite);
     for (const b of drawn.bridges) this.add(b);
+    for (const e of drawn.extras) this.add(e as Obj);
 
     // Đất nước khác: phủ tối. Viền nước mình theo màu đội.
     const tm = this.scene.make.tilemap({ tileWidth: TILE, tileHeight: TILE, width: m.cols, height: m.rows });
@@ -155,8 +159,10 @@ export class LocalView {
   private fits(col: number, row: number, w: number, h: number): boolean {
     // (col, row) là ô giữa hàng dưới cùng của chân công trình.
     const c0 = col - Math.floor(w / 2);
+    const level = localHeightAt(this.map, col, row);
     for (let r = row - h + 1; r <= row; r++)
       for (let c = c0; c < c0 + w; c++) {
+        if (localHeightAt(this.map, c, r) !== level) return false;
         if (!localBuildable(this.map, c, r) || this.map.bridgeAt.has(r * this.map.cols + c)) return false;
         if (localTerrainAt(this.map, c, r) === Terrain.River) return false;
         if (this.used.has(r * this.map.cols + c)) return false;
@@ -168,6 +174,11 @@ export class LocalView {
     const c0 = col - Math.floor(w / 2);
     for (let r = row - h + 1 - pad; r <= row + pad; r++)
       for (let c = c0 - pad; c < c0 + w + pad; c++) this.used.add(r * this.map.cols + c);
+  }
+
+  /** Bóng đổ dẹt dưới chân công trình (2,5D), lệch về phía nam-đông như nắng chiếu từ tây bắc. */
+  private dropShadow(x: number, y: number, widthTiles: number): void {
+    this.still(x + 14, y - 6, 'shadow').setScale((widthTiles * TILE) / 150, 0.32).setAlpha(0.75);
   }
 
   /** Chỗ trống gần thành nhất cho chân công trình w x h. */
@@ -191,6 +202,7 @@ export class LocalView {
     const [cw, ch] = FOOTPRINT.castle;
     this.claim(cap.col, cap.row, cw, ch, 1);
     const p = at(cap.col, cap.row);
+    this.dropShadow(p.x, p.y, cw);
     this.castle = this.add(this.scene.add.image(p.x, p.y, castleKey(color)).setOrigin(0.5, 0.9).setDepth(p.y));
 
     const plan: Array<{ key: string; fp: [number, number] }> = [
@@ -210,6 +222,7 @@ export class LocalView {
       if (!spot) continue;
       this.claim(spot.col, spot.row, b.fp[0], b.fp[1], 1);
       const q = at(spot.col, spot.row);
+      this.dropShadow(q.x, q.y, b.fp[0]);
       this.add(this.scene.add.image(q.x, q.y, b.key).setOrigin(0.5, 0.92).setDepth(q.y));
     }
 
@@ -255,6 +268,7 @@ export class LocalView {
       for (let c = 0; c < m.cols; c++) {
         const i = r * m.cols + c;
         if (this.used.has(i) || m.bridgeAt.has(i)) continue;
+        if (m.height[i] === Height.Cliff || m.height[i] === Height.Stairs) continue;
         const t = m.terrain[i];
         if (t === Terrain.Sea || t === Terrain.Lake || t === Terrain.River || t === Terrain.Foreign) continue;
         const { x, y } = this.tileXY(c, r);

@@ -41,6 +41,13 @@ export function preloadAll(load: Phaser.Loader.LoaderPlugin): void {
     frameHeight: 192,
   });
 
+  // 2,5D: bóng đổ dưới cao nguyên, bậc thang (Tilemap_Elevation của Update 010, hàng 7).
+  load.image('shadow', url(`${FREE}/Terrain/Tileset/Shadow.png`));
+  load.spritesheet('elev', url('assets/update010/Terrain/Ground/Tilemap_Elevation.png'), {
+    frameWidth: TILE,
+    frameHeight: TILE,
+  });
+
   load.spritesheet('bridge', url('assets/update010/Terrain/Bridge/Bridge_All.png'), {
     frameWidth: TILE,
     frameHeight: TILE,

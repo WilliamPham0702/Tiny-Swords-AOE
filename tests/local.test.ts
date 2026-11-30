@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PLAYABLE, Terrain } from '../src/map/europe';
-import { Owner, getLocalMap, hasLocalMap, localBuildable, localOwnerAt, localWalkable } from '../src/map/local';
+import { Height, Owner, getLocalMap, hasLocalMap, localBuildable, localOwnerAt, localStep } from '../src/map/local';
 
 describe('bản đồ riêng từng nước', () => {
   it('nước chơi được nào cũng có bản đồ riêng 24x32 ô', () => {
@@ -47,10 +47,28 @@ describe('bản đồ riêng từng nước', () => {
           const t = m.terrain[r * m.cols + c];
           if (localOwnerAt(m, c, r) !== Owner.Own || t === Terrain.Sea) continue;
           land++;
-          if (t === Terrain.Plain || t === Terrain.Dry || t === Terrain.Steppe) flat++;
+          const h = m.height[r * m.cols + c];
+          if ((t === Terrain.Plain || t === Terrain.Dry || t === Terrain.Steppe) && (h === Height.Low || h === Height.High)) flat++;
         }
       expect(flat / land, p.code).toBeGreaterThanOrEqual(0.8);
       expect(flat / land, p.code).toBeLessThan(0.95);
+    }
+  });
+
+  it('2,5D: có cao nguyên, mỗi cao nguyên có bậc thang, vách đá nằm ngay dưới mép cao nguyên', () => {
+    for (const p of PLAYABLE) {
+      const m = getLocalMap(p.code);
+      let high = 0;
+      let stairs = 0;
+      for (let r = 0; r < m.rows; r++)
+        for (let c = 0; c < m.cols; c++) {
+          const h = m.height[r * m.cols + c];
+          if (h === Height.High) high++;
+          if (h === Height.Stairs) stairs++;
+          if (h === Height.Cliff || h === Height.Stairs) expect(m.height[(r - 1) * m.cols + c], `${p.code} ${c},${r}`).toBe(Height.High);
+        }
+      expect(high, p.code).toBeGreaterThan(15);
+      expect(stairs, p.code).toBeGreaterThan(0);
     }
   });
 
@@ -65,7 +83,7 @@ describe('bản đồ riêng từng nước', () => {
         for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
           const c = col + dc;
           const r = row + dr;
-          if (!localWalkable(m, c, r) || seen[r * m.cols + c]) continue;
+          if (!localStep(m, col, row, c, r) || seen[r * m.cols + c]) continue;
           seen[r * m.cols + c] = 1;
           stack.push({ col: c, row: r });
         }

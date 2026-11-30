@@ -101,7 +101,7 @@ def rasterize(features, lon0, lat1, dlon, dlat, w, h, all_touched=False):
 
 # Tỉ lệ tối đa trên đất liền (PLAN mục 7): ít nhất 80% là đất bằng để xây thành, đặt quân;
 # còn lại là rừng (gỗ), núi (đá, vàng) và sông hồ. Dữ liệu thật quyết định chỗ đặt, ngân sách quyết định số lượng.
-FOREST_SHARE = 0.10
+FOREST_SHARE = 0.075
 MOUNTAIN_SHARE = 0.04
 WATER_SHARE = 0.05
 
@@ -152,6 +152,125 @@ def rebalance(terrain: np.ndarray, nation: np.ndarray, tree: np.ndarray, height:
             for k in order[int(share * n):]:
                 r, c = idx[k]
                 terrain[r, c] = 'p'
+
+# 2,5D: vùng cao hơn (theo độ cao thật) thành cao nguyên có vách đá phía nam, lên xuống bằng bậc thang.
+HIGH_SHARE = 0.22
+MIN_PLATEAU = 8
+
+
+def heights(terrain: np.ndarray, nation: np.ndarray, elev: np.ndarray, cap: tuple[int, int], bridges: dict) -> np.ndarray:
+    """Lưới ký tự: '0' đất thấp, '1' cao nguyên, 'c' vách đá (ô thấp ngay dưới mép cao nguyên), 's' bậc thang."""
+    rows, cols = terrain.shape
+    land = (nation > 0) & (nation < 3) & ~np.isin(terrain, ['l', 'r', '.', 'x'])
+    # Làm mượt độ cao để cao nguyên thành khối liền.
+    pad = np.pad(elev, 1, mode='edge')
+    smooth = sum(pad[1 + dr:1 + dr + rows, 1 + dc:1 + dc + cols] for dr in (-1, 0, 1) for dc in (-1, 0, 1)) / 9
+    cut = np.quantile(smooth[land], 1 - HIGH_SHARE) if land.any() else 0
+    high = land & (smooth >= cut)
+    # Chừa một dải đất thấp dọc sông hồ để đường đi không bị cao nguyên chặn.
+    wet = np.isin(terrain, ['l', 'r'])
+    near = wet.copy()
+    near[1:] |= wet[:-1]; near[:-1] |= wet[1:]; near[:, 1:] |= wet[:, :-1]; near[:, :-1] |= wet[:, 1:]
+    near2 = near.copy()
+    near2[1:] |= near[:-1]; near2[:-1] |= near[1:]; near2[:, 1:] |= near[:, :-1]; near2[:, :-1] |= near[:, 1:]
+    high &= ~near2
+    # Khu thành chính và hai đầu cầu luôn ở đất thấp.
+    cc, cr = cap
+    high[max(0, cr - 5):cr + 4, max(0, cc - 6):cc + 7] = False
+    for (c, r) in bridges:
+        high[max(0, r - 1):r + 2, max(0, c - 1):c + 2] = False
+    # Hàng dưới cùng cần chỗ cho vách đá; ô cao phải có đất thấp đi được bên dưới vách.
+    for _ in range(3):
+        # Bỏ ô cao lẻ loi (ít hơn 2 ô cao kề bên) để mép cao nguyên gọn.
+        n = np.zeros_like(high, dtype=int)
+        n[1:] += high[:-1]; n[:-1] += high[1:]; n[:, 1:] += high[:, :-1]; n[:, :-1] += high[:, 1:]
+        high &= n >= 2
+        high[rows - 1] = False
+    out = np.full((rows, cols), '0')
+    for comp in _components(high):
+        if len(comp) < MIN_PLATEAU:
+            continue
+        for rc in comp:
+            out[rc] = '1'
+    # Vách đá dưới mép nam.
+    for r in range(1, rows):
+        for c in range(cols):
+            if out[r - 1, c] == '1' and out[r, c] != '1':
+                out[r, c] = 'c'
+    # Bậc thang: mỗi cao nguyên 1-2 chỗ, giữa đoạn vách dài nhất có đất thấp bên dưới.
+    for comp in _components(out == '1'):
+        cand = []
+        for r, c in comp:
+            if r + 2 < rows and out[r + 1, c] == 'c' and land[r + 1, c] and land[r + 2, c] and out[r + 2, c] == '0':
+                cand.append((r + 1, c))
+        if not cand:
+            for rc in comp:
+                out[rc] = '0'
+            continue
+        cand.sort(key=lambda rc: (rc[0], rc[1]))
+        picks = [cand[len(cand) // 2]]
+        if len(comp) > 40 and len(cand) > 4:
+            picks.append(cand[0] if abs(cand[0][1] - picks[0][1]) > 3 else cand[-1])
+        for rc in picks:
+            out[rc] = 's'
+    _clean_cliffs(out)
+
+    # Nối mọi vùng về thành chính: thêm bậc thang ở vách nối hai vùng, không được thì san phẳng cao nguyên.
+    walk0 = land.copy()
+    for (c, r) in bridges:
+        walk0[r, c] = True
+
+    def reach():
+        lvl = lambda r, c: 1 if out[r, c] == '1' else 0  # noqa: E731
+        ok = lambda r, c: walk0[r, c] and out[r, c] != 'c'  # noqa: E731
+        seen = np.zeros((rows, cols), dtype=bool)
+        q = deque([(cr, cc)])
+        seen[cr, cc] = True
+        while q:
+            r, c = q.popleft()
+            for dr, dc in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                r2, c2 = r + dr, c + dc
+                if not (0 <= r2 < rows and 0 <= c2 < cols) or seen[r2, c2] or not ok(r2, c2):
+                    continue
+                if lvl(r, c) != lvl(r2, c2):
+                    lo, hi = (r, r2) if r > r2 else (r2, r)
+                    if dc or out[lo, c] != 's' or out[hi, c] != '1':
+                        continue
+                seen[r2, c2] = True
+                q.append((r2, c2))
+        return seen
+
+    for _ in range(30):
+        seen = reach()
+        # Vách có một bên đã tới, bên kia chưa: làm bậc thang.
+        fixed = False
+        for r in range(1, rows - 1):
+            for c in range(cols):
+                if out[r, c] == 'c' and walk0[r, c] and walk0[r + 1, c] and out[r + 1, c] == '0' and seen[r - 1, c] != seen[r + 1, c]:
+                    out[r, c] = 's'
+                    fixed = True
+                    break
+            if fixed:
+                break
+        if fixed:
+            continue
+        # Cao nguyên chưa tới được: san phẳng.
+        lost = [comp for comp in _components(out == '1') if not seen[comp[0]]]
+        if not lost:
+            break
+        for rc in max(lost, key=len):
+            out[rc] = '0'
+        _clean_cliffs(out)
+    return out
+
+
+def _clean_cliffs(out: np.ndarray) -> None:
+    """Bỏ vách đá, bậc thang không còn cao nguyên phía trên."""
+    rows, cols = out.shape
+    for r in range(rows):
+        for c in range(cols):
+            if out[r, c] in 'cs' and (r == 0 or out[r - 1, c] != '1'):
+                out[r, c] = '0'
 
 
 def build(country: dict, ne: dict) -> dict:
@@ -342,6 +461,17 @@ def build(country: dict, ne: dict) -> dict:
         for p in best[0]:
             bridges[p] = best[1]
 
+    height = heights(terrain, nation, mean, (cap_col, cap_row), bridges)
+
+    # Vách đá cũng không xây được: nếu đất bằng còn dưới 81% thì bớt rừng thưa nhất.
+    own_land = (nation == 1) & (terrain != '.')
+    flat = own_land & np.isin(terrain, ['p', 'd', 's']) & ~np.isin(height, ['c', 's'])
+    need = int(np.ceil(0.81 * own_land.sum())) - int(flat.sum())
+    if need > 0:
+        cand = np.argwhere(own_land & (terrain == 'f') & ~np.isin(height, ['c', 's']))
+        for r, c in sorted(map(tuple, cand), key=lambda rc: tree[rc])[:need]:
+            terrain[r, c] = 'p'
+
     own_chars = {0: '.', 1: 'o', 2: 'n', 3: 'x'}
     return {
         'code': code,
@@ -358,6 +488,7 @@ def build(country: dict, ne: dict) -> dict:
         'bushes': [''.join(str(int(v)) for v in row) for row in np.clip(np.round((shrub + grass * 0.3) * 9), 0, 9)],
         'built': [''.join(str(int(v)) for v in row) for row in np.clip(np.round(built * 9), 0, 9)],
         'bridges': [[c, r, d] for (c, r), d in sorted(bridges.items())],
+        'height': [''.join(row) for row in height],
     }
 
 
