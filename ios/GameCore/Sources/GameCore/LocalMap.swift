@@ -42,6 +42,27 @@ public struct LocalMap: Sendable {
         let h = heightAt(c, r)
         return h != .cliff && h != .stairs
     }
+
+    /// Lính đi bộ được: đất (kể cả núi) của nước mình hoặc nước láng giềng, hoặc cầu.
+    public func walkable(_ c: Int, _ r: Int) -> Bool {
+        guard inside(c, r) else { return false }
+        if bridgeAt(c, r) != nil { return true }
+        if heightAt(c, r) == .cliff { return false }
+        let t = terrainAt(c, r), o = ownerAt(c, r)
+        return (o == .own || o == .neighbor) && !t.isWater && t != .foreign
+    }
+
+    /// Tầng để so khi đi: cao nguyên là 1, còn lại (kể cả bậc thang) là 0.
+    public func level(_ c: Int, _ r: Int) -> Int { heightAt(c, r) == .high ? 1 : 0 }
+
+    /// Đi được từ ô (c, r) sang ô kề (c2, r2): cùng tầng, hoặc leo bậc thang lên ô cao nguyên ngay phía trên.
+    public func step(_ c: Int, _ r: Int, _ c2: Int, _ r2: Int) -> Bool {
+        guard walkable(c, r), walkable(c2, r2) else { return false }
+        if level(c, r) == level(c2, r2) { return true }
+        if c != c2 { return false }
+        let below = max(r, r2), above = min(r, r2)
+        return heightAt(c, below) == .stairs && heightAt(c, above) == .high
+    }
 }
 
 /// Kho bản đồ 15 nước.

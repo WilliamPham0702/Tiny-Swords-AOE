@@ -69,7 +69,8 @@ jobs:
           cp -R build/Build/Products/Release-iphoneos/TinySwordsAOE.app Payload/
           zip -qr ../shots/TinySwordsAOE-unsigned.ipa Payload
           MSG=$(git log -1 --pretty=%s | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read().strip()))')
-          printf '{"version":"0.1.0","build":%s,"ipa":"TinySwordsAOE-unsigned.ipa","notes":%s}\n' "${{ github.run_number }}" "$MSG" > ../shots/update.json
+          VER=$(grep -m1 MARKETING_VERSION project.yml | sed -E 's/.*"(.*)".*/\1/')
+          printf '{"version":"%s","build":%s,"ipa":"TinySwordsAOE-unsigned.ipa","notes":%s}\n' "$VER" "${{ github.run_number }}" "$MSG" > ../shots/update.json
       # Ảnh chụp đẩy lên nhánh riêng `ci-screens` (chỉ có ảnh, ghi đè mỗi lần) để xem nhanh không cần tải gói.
       - name: Đăng ảnh chụp lên nhánh ci-screens
         if: always() && github.event_name != 'pull_request'

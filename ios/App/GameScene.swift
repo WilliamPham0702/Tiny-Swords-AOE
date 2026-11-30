@@ -1,267 +1,406 @@
 import GameCore
 import SpriteKit
+import UIKit
 
-/// Cảnh bản đồ riêng một nước, vẽ bằng ô Tiny Swords theo dữ liệu thật (port phần vẽ của src/scenes/terrain.ts
-/// và LocalView.ts). Toạ độ cảnh = điểm ảnh gốc của tranh (ô 64), trục y hướng lên nên hàng r ở y = -r*64.
+/// Số liệu HUD gửi sang SwiftUI 4 lần mỗi giây.
+struct HUDChip: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let color: UInt32
+    let viewer: Bool
+    let alive: Bool
+    let strength: Int
+    let focused: Bool
+}
+
+struct MiniDot: Equatable {
+    let col: Double
+    let row: Double
+    let color: UInt32
+    let viewer: Bool
+}
+
+struct HUDSnapshot: Equatable {
+    var chips: [HUDChip] = []
+    var focusColor: UInt32 = 0xFFFFFF
+    var focusAlive = true
+    /// Gỗ, thịt, vàng, thợ, nhà, lính của nước đang xem.
+    var res: [Int] = [0, 0, 0, 0, 0, 0]
+    var timer = ""
+    var barFrac = 0.0
+    var barWar = false
+    var barLabel = ""
+    var status = ""
+    var dots: [MiniDot] = []
+    /// Khung đang xem trên bản đồ nhỏ (đơn vị ô châu Âu).
+    var view = CGRect.zero
+}
+
+/// Cảnh chính: một trận 5 nước (port từ src/scenes/MapScene.ts). Có hai "không gian": toàn cảnh châu Âu,
+/// và bản đồ riêng của từng nước (chỉ hiện một bản đồ một lúc). Camera tự động theo CameraDirector;
+/// một ngón kéo để xem chỗ khác (không thu phóng).
 final class GameScene: SKScene {
     /// Số điểm ảnh màn hình thật cho mỗi điểm ảnh của tranh. Số nguyên để pixel art không méo, không nhòe.
     static let pixelScale: CGFloat = 2
 
-    private(set) var code: String
+    var onHUD: ((HUDSnapshot) -> Void)?
+    var onFlash: ((String) -> Void)?
+    var onBanner: ((String?, Bool) -> Void)?
+    /// Tua nhanh do người chơi chọn (1, 10, 30).
+    var fast = 1.0
+
+    let europe: EuropeMap
+    private let geo: EuropeGeo
+    private let overview: OverviewView
     private let world = SKNode()
     private let cam = SKCameraNode()
-    private var map: LocalMap?
+    private let curtain = SKSpriteNode(color: SKColor(rgb: 0x0F1C24), size: CGSize(width: 4000, height: 4000))
+    private(set) var locals: [String: LocalView] = [:]
+    private(set) var match: MatchSetup?
+    private(set) var flow: MatchFlow?
+    private var director = CameraDirector()
+    private var space = "europe"
+    private var lastUpdate: TimeInterval?
+    private var now = 0.0
+    private var switching = false
+    private var snap = true
+    private var pathCache: [String: [(col: Int, row: Int)]] = [:]
+    private var armyPath: [(col: Int, row: Int)] = []
+    private var hudTimer = 0.0
+    private var nextMatchAt: Double?
+    private var touchStart: CGPoint?
     private var lastTouch: CGPoint?
+    private var dragging = false
+    private var focusCode: String?
 
-    init(code: String) {
-        self.code = code
-        super.init(size: CGSize(width: 390, height: 844))
+    init(viewSize: CGSize) {
+        europe = EuropeMap.shared!
+        geo = EuropeGeo(europe)
+        overview = OverviewView(map: europe)
+        super.init(size: viewSize)
         scaleMode = .resizeFill
-        backgroundColor = SKColor(red: 0.28, green: 0.67, blue: 0.66, alpha: 1)
+        backgroundColor = SKColor(rgb: 0x47ABA9)
         anchorPoint = CGPoint(x: 0.5, y: 0.5)
         addChild(world)
         addChild(cam)
         camera = cam
-        load(code: code)
+        curtain.alpha = 0
+        curtain.zPosition = 10_000
+        cam.addChild(curtain)
+        newMatch()
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     override func didMove(to view: SKView) {
         view.ignoresSiblingOrder = true
-        fitCamera()
+        snap = true
     }
 
-    override func didChangeSize(_ oldSize: CGSize) { fitCamera() }
+    private var screenScale: CGFloat { view?.contentScaleFactor ?? UIScreen.main.scale }
 
-    func load(code: String) {
-        self.code = code
-        world.removeAllChildren()
-        guard let m = LocalMaps.all[code] else { return }
-        map = m
-        drawTerrain(m)
-        drawNature(m)
-        drawTown(m)
-        let cap = center(m.capital.col, m.capital.row)
-        cam.position = CGPoint(x: cap.x, y: cap.y - 64)
-        fitCamera()
+    // MARK: - Trận
+
+    func newMatch() {
+        let seed = UInt32.random(in: 1...UInt32.max)
+        let m = createMatch(seed: seed, playable: playableCountries.map(\.code), previousViewer: match?.viewer, geo: geo)
+        match = m
+        nextMatchAt = nil
+        onBanner?(nil, false)
+        for lv in locals.values { lv.root.removeFromParent() }
+        locals = [:]
+        for mc in m.countries {
+            let title = europe.info(mc.code)?.name ?? mc.code
+            if let lv = LocalView(code: mc.code, name: title, color: mc.color, viewer: mc.code == m.viewer) { locals[mc.code] = lv }
+        }
+        overview.applyMatch(m)
+        armyPath = []
+        flow = MatchFlow(setup: m, travelTiles: { [unowned self] a, b in self.pathBetween(a, b).count }, rand: Mulberry32(seed: seed ^ 0x5EED))
+        director = CameraDirector()
+        space = ""
+        snap = true
+        if let lv = locals[m.viewer] { enter(CamFrame(space: m.viewer, center: localCenter(lv), scale: nil)) }
+        pushHUD()
+    }
+
+    private func countryName(_ code: String) -> String { europe.info(code)?.name ?? code }
+
+    private func pathBetween(_ a: String, _ b: String) -> [(col: Int, row: Int)] {
+        let key = "\(a)>\(b)"
+        if let p = pathCache[key] { return p }
+        guard let ia = europe.info(a), let ib = europe.info(b) else { return [] }
+        let p = europe.findPath(from: ia.capital, to: ib.capital) ?? [ia.capital, ib.capital]
+        pathCache[key] = p
+        return p
+    }
+
+    // MARK: - Vòng lặp
+
+    override func update(_ currentTime: TimeInterval) {
+        let dt = min(0.1, lastUpdate.map { currentTime - $0 } ?? 0)
+        lastUpdate = currentTime
+        now += dt
+        if let at = nextMatchAt, now >= at { newMatch() }
+        guard let flow else { return }
+        for e in flow.advance(dt * fast) { handle(e) }
+        updateArmy()
+        let simDt = min(0.5, dt * fast * flow.timeScale)
+        for (code, lv) in locals {
+            lv.setSoldiers(flow.economy[code]?.soldiers ?? 0)
+            lv.setStrength(flow.strength[code] ?? 0)
+            let war = flow.battle.map { $0.attacker == code || $0.defender == code } ?? false
+            lv.update(simDt, war: war, visible: space == code, now: now)
+        }
+        if let target = director.update(dt, flow) { steer(target, dt) }
+        hudTimer += dt
+        if hudTimer >= 0.25 {
+            hudTimer = 0
+            pushHUD()
+        }
+    }
+
+    private func handle(_ e: FlowEvent) {
+        switch e {
+        case .war:
+            onFlash?("Hết giờ chuẩn bị · Chiến tranh bắt đầu!")
+        case let .battle(b):
+            spawnArmy(b)
+            director.onBattle()
+        case let .battleEnd(b, winner, loser):
+            overview.endMarch()
+            locals[b.defender]?.endBattle(attackerLost: loser == b.attacker)
+            armyPath = []
+            overview.eliminate(loser)
+            locals[loser]?.eliminate()
+            onFlash?("\(countryName(winner)) thắng · \(countryName(loser)) bị loại")
+        case let .speedup(f, reason):
+            onFlash?(reason == .overtime ? "Hết giờ · tua nhanh x\(Int(f)) tới khi còn 1 nước" : "Nước của bạn đã thua · tua nhanh x\(Int(f))")
+        case let .over(winner, viewerWon):
+            overview.endMarch()
+            for lv in locals.values { lv.clearBattle() }
+            onBanner?(viewerWon ? "🏆 BẠN THẮNG!\n\(countryName(winner)) là nước cuối cùng" : "\(countryName(winner)) thắng trận\nBạn thua", viewerWon)
+            nextMatchAt = now + 8
+        }
+        pushHUD()
+    }
+
+    private func spawnArmy(_ b: Battle) {
+        guard let m = match, let att = m.country(b.attacker) else { return }
+        armyPath = pathBetween(b.attacker, b.defender)
+        overview.beginMarch(att.color, armyPath)
+        if let a = europe.info(b.attacker)?.capital, let d = europe.info(b.defender)?.capital {
+            locals[b.defender]?.beginBattle(attacker: att.color, from: (Double(a.col - d.col), Double(a.row - d.row)))
+        }
+    }
+
+    /// Vị trí quân theo tiến độ lượt đánh trong MatchFlow (tự nhanh lên khi game tăng tốc).
+    private func updateArmy() {
+        guard let b = flow?.battle, !armyPath.isEmpty else { return }
+        let marching = b.elapsed < b.marchSeconds
+        let lead = min(1, b.elapsed / max(b.marchSeconds, 0.001)) * Double(armyPath.count - 1)
+        overview.updateMarch(lead: lead, marching: marching)
+        let fight = max(0, b.elapsed - b.marchSeconds) / max(b.fightSeconds, 0.001)
+        locals[b.defender]?.updateBattle(marching: marching, progress: fight, now: now)
     }
 
     // MARK: - Camera
 
-    /// 1 điểm ảnh tranh = pixelScale điểm ảnh màn hình (ví dụ iPhone @3x: camera scale 1.5).
-    private func fitCamera() {
-        let screen = view?.contentScaleFactor ?? UIScreen.main.scale
-        cam.setScale(screen / GameScene.pixelScale)
+    private struct CamFrame {
+        let space: String
+        let center: CGPoint
+        /// nil = bản đồ riêng, giữ đúng tỉ lệ điểm ảnh (sắc nét).
+        let scale: CGFloat?
+    }
+
+    private func localCenter(_ lv: LocalView) -> CGPoint { CGPoint(x: lv.castlePos.x, y: -(lv.castlePos.y + 64)) }
+
+    private func fitScale(_ w: CGFloat, _ h: CGFloat) -> CGFloat {
+        max(w / max(1, size.width), h / max(1, size.height))
+    }
+
+    private func camFrame(for target: CameraTarget) -> CamFrame? {
+        switch target {
+        case .overview:
+            return CamFrame(space: "europe", center: CGPoint(x: overview.width / 2, y: -overview.height / 2),
+                            scale: fitScale(overview.width, overview.height))
+        case .battle:
+            guard let b = flow?.battle else { return nil }
+            // Luôn nhìn bản đồ riêng của nước bị đánh: quân thủ tập hợp trước thành rồi giao chiến.
+            if let lv = locals[b.defender] { return CamFrame(space: b.defender, center: localCenter(lv), scale: nil) }
+            return nil
+        case let .country(code):
+            if let lv = locals[code] { return CamFrame(space: code, center: localCenter(lv), scale: nil) }
+            guard let info = europe.info(code) else { return nil }
+            let px = OverviewView.px
+            let b = info.bounds
+            let w = CGFloat(b.col1 - b.col0 + 4) * px, h = CGFloat(b.row1 - b.row0 + 4) * px
+            return CamFrame(space: "europe", center: CGPoint(x: CGFloat(b.col0 + b.col1 + 1) / 2 * px, y: -CGFloat(b.row0 + b.row1 + 1) / 2 * px),
+                            scale: fitScale(w, h))
+        }
+    }
+
+    private func steer(_ target: CameraTarget, _ dt: Double) {
+        guard !switching, let f = camFrame(for: target) else { return }
+        switch target {
+        case let .country(code): focusCode = code
+        case .battle: focusCode = flow?.battle?.defender
+        case .overview: focusCode = nil
+        }
+        if f.space != space {
+            if snap {
+                snap = false
+                enter(f)
+                return
+            }
+            switching = true
+            curtain.run(.sequence([
+                .fadeIn(withDuration: 0.22),
+                .run { [weak self] in self?.enter(f) },
+                .fadeOut(withDuration: 0.26),
+                .run { [weak self] in self?.switching = false },
+            ]))
+            return
+        }
+        let k = snap ? 1 : CGFloat(1 - exp(-dt * 2.2))
+        snap = false
+        let p = cam.position
+        cam.position = CGPoint(x: p.x + (f.center.x - p.x) * k, y: p.y + (f.center.y - p.y) * k)
+        if let s = f.scale {
+            let z = exp(log(cam.xScale) + (log(s) - log(cam.xScale)) * k)
+            cam.setScale(z)
+        }
         clampCamera()
     }
 
+    private func enter(_ f: CamFrame) {
+        setSpace(f.space)
+        cam.setScale(f.scale ?? screenScale / GameScene.pixelScale)
+        cam.position = f.center
+        clampCamera()
+    }
+
+    /// Chỉ hiện một không gian (toàn cảnh hoặc một bản đồ riêng) cho nhẹ máy.
+    private func setSpace(_ s: String) {
+        guard s != space else { return }
+        space = s
+        world.removeAllChildren()
+        if let lv = locals[s] { world.addChild(lv.root) } else { world.addChild(overview.root) }
+    }
+
+    private var spaceSize: CGSize {
+        if let lv = locals[space] { return CGSize(width: lv.width, height: lv.height) }
+        return CGSize(width: overview.width, height: overview.height)
+    }
+
     private func clampCamera() {
-        guard let m = map else { return }
         let w = size.width * cam.xScale / 2, h = size.height * cam.yScale / 2
-        let maxX = CGFloat(m.cols * tileSize), minY = -CGFloat(m.rows * tileSize)
+        let maxX = spaceSize.width, minY = -spaceSize.height
         var p = cam.position
         p.x = maxX > 2 * w ? min(max(p.x, w), maxX - w) : maxX / 2
         p.y = -minY > 2 * h ? min(max(p.y, minY + h), -h) : minY / 2
-        // Làm tròn theo điểm ảnh màn hình để hình không rung khi kéo.
-        let step = cam.xScale / (view?.contentScaleFactor ?? UIScreen.main.scale)
-        cam.position = CGPoint(x: (p.x / step).rounded() * step, y: (p.y / step).rounded() * step)
+        if locals[space] != nil {
+            // Làm tròn theo điểm ảnh màn hình để hình không rung khi kéo.
+            let step = cam.xScale / screenScale
+            p = CGPoint(x: (p.x / step).rounded() * step, y: (p.y / step).rounded() * step)
+        }
+        cam.position = p
     }
 
+    override func didChangeSize(_ oldSize: CGSize) {
+        guard cam.parent != nil else { return }
+        if locals[space] != nil { cam.setScale(screenScale / GameScene.pixelScale) }
+        clampCamera()
+    }
+
+    // MARK: - Nút trên HUD
+
+    func showOverview() { director.takeManual(.overview) }
+
+    func focus(_ code: String) { director.takeManual(.country(code)) }
+
+    // MARK: - Kéo một ngón
+
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        lastTouch = touches.first?.location(in: view)
+        touchStart = touches.first?.location(in: view)
+        lastTouch = touchStart
+        dragging = false
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let t = touches.first, let last = lastTouch else { return }
+        guard let t = touches.first, let last = lastTouch, let start = touchStart, !switching else { return }
         let p = t.location(in: view)
+        // Chỉ tính là kéo khi ngón tay đi đủ xa, tránh camera giật khi chỉ chạm.
+        if !dragging && abs(p.x - start.x) + abs(p.y - start.y) < 10 { return }
+        if !dragging {
+            dragging = true
+            director.takeManual(nil)
+        }
         cam.position.x -= (p.x - last.x) * cam.xScale
         cam.position.y += (p.y - last.y) * cam.yScale
         lastTouch = p
         clampCamera()
     }
 
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { lastTouch = nil }
-
-    // MARK: - Mặt đất
-
-    private func center(_ c: Int, _ r: Int) -> CGPoint {
-        CGPoint(x: CGFloat(c * tileSize + tileSize / 2), y: -CGFloat(r * tileSize + tileSize / 2))
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        touchStart = nil
+        lastTouch = nil
+        dragging = false
     }
 
-    private func tile(_ sheet: String, _ index: Int, _ c: Int, _ r: Int, z: CGFloat) -> SKSpriteNode {
-        let path = "free/Terrain/Tileset/\(sheet).png"
-        let n = SKSpriteNode(texture: Art.frame(path, cols: tilesetCols, rows: 6, index: index))
-        n.size = CGSize(width: tileSize, height: tileSize)
-        n.position = center(c, r)
-        n.zPosition = z
-        world.addChild(n)
-        return n
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { touchesEnded(touches, with: event) }
+
+    // MARK: - HUD
+
+    private func clock(_ sec: Double) -> String {
+        let s = Int(sec)
+        return "\(s / 60):\(String(format: "%02d", s % 60))"
     }
 
-    private func drawTerrain(_ m: LocalMap) {
-        func mask(_ f: (Int, Int) -> Bool, _ c: Int, _ r: Int, elevated: Bool = false) -> Int {
-            landTileIndex(n: f(c, r - 1), e: f(c + 1, r), s: f(c, r + 1), w: f(c - 1, r), elevated: elevated)
+    private func pushHUD() {
+        guard let m = match, let flow else { return }
+        var h = HUDSnapshot()
+        let focus = focusCode.flatMap { m.country($0) != nil ? $0 : nil } ?? m.viewer
+        h.chips = m.countries.map { mc in
+            HUDChip(id: mc.code, name: countryName(mc.code), color: mc.color.rgb, viewer: mc.code == m.viewer,
+                    alive: flow.alive.contains(mc.code), strength: Int((flow.strength[mc.code] ?? 0).rounded()), focused: mc.code == focus)
         }
-        let ground = { (c: Int, r: Int) in m.isGround(c, r) }
-        let high = { (c: Int, r: Int) in m.heightAt(c, r) == .high }
-        let mountain = { (c: Int, r: Int) in m.terrainAt(c, r) == .mountain }
-        let dry = { (c: Int, r: Int) in m.terrainAt(c, r) == .dry }
-        let lowTint = SKColor(red: 0.87, green: 0.90, blue: 0.84, alpha: 1)
-
-        for r in 0..<m.rows {
-            for c in 0..<m.cols where ground(c, r) {
-                let t = m.terrainAt(c, r)
-                let g = tile(t == .foreign ? "Tilemap_color5" : "Tilemap_color1", mask(ground, c, r), c, r, z: -100)
-                if t == .foreign { g.alpha = 0.6 }
-                if !high(c, r) { g.color = lowTint; g.colorBlendFactor = 1 }
-                if t == .dry && !high(c, r) {
-                    let d = tile("Tilemap_color4", mask(dry, c, r), c, r, z: -99)
-                    d.color = SKColor(red: 0.96, green: 0.86, blue: 0.68, alpha: 1)
-                    d.colorBlendFactor = 0.5
-                }
-                if t == .mountain {
-                    tile("Tilemap_color2", mask(mountain, c, r, elevated: true), c, r, z: -96)
-                    if !mountain(c, r + 1), r + 1 < m.rows {
-                        tile("Tilemap_color2", cliffTileIndex(e: mountain(c + 1, r), w: mountain(c - 1, r)), c, r + 1, z: -97)
-                    }
-                }
-                if high(c, r) {
-                    tile("Tilemap_color1", mask(high, c, r, elevated: true), c, r, z: -98)
-                    if r + 1 < m.rows, !high(c, r + 1) {
-                        if m.heightAt(c, r + 1) == .stairs {
-                            let s = SKSpriteNode(texture: Art.frame("update010/Terrain/Ground/Tilemap_Elevation.png", cols: 4, rows: 8, index: 31))
-                            s.position = center(c, r + 1)
-                            s.zPosition = -97.5
-                            world.addChild(s)
-                        } else {
-                            tile("Tilemap_color1", cliffTileIndex(e: high(c + 1, r), w: high(c - 1, r)), c, r + 1, z: -97.5)
-                        }
-                    }
-                }
-                // Đất nước láng giềng phủ tối.
-                if m.ownerAt(c, r) != .own {
-                    let shade = SKSpriteNode(color: SKColor(red: 0.09, green: 0.13, blue: 0.17, alpha: 1), size: CGSize(width: tileSize, height: tileSize))
-                    shade.alpha = 0.45
-                    shade.position = center(c, r)
-                    shade.zPosition = -90
-                    world.addChild(shade)
-                }
-            }
+        let fc = m.country(focus)
+        h.focusColor = fc?.color.rgb ?? 0xFFFFFF
+        h.focusAlive = flow.alive.contains(focus)
+        let e = flow.economy[focus] ?? Economy()
+        h.res = [Int(e.wood), Int(e.meat), Int(e.gold), e.workers, e.houses, e.soldiers]
+        let boost = flow.timeScale > 1 ? "  ⏩x\(Int(flow.timeScale))" : ""
+        switch flow.phase {
+        case .prep:
+            h.timer = "Chuẩn bị \(clock(flow.prepRemaining))\(boost)"
+            h.barFrac = 1 - flow.prepRemaining / Config.prepSeconds
+            h.barLabel = "CHUẨN BỊ: gom tài nguyên, xây dựng"
+        case .war:
+            h.timer = flow.remaining > 0 ? "⚔ \(clock(flow.remaining))\(boost)" : "Hết giờ\(boost)"
+            h.barFrac = 1 - flow.remaining / Config.matchSeconds
+            h.barWar = true
+            h.barLabel = "CHIẾN TRANH · còn \(flow.alive.count) nước"
+        case .over:
+            h.timer = "Hết trận"
+            h.barFrac = 1
+            h.barWar = true
+            h.barLabel = "HẾT TRẬN"
         }
-        // Cầu gỗ.
-        for b in m.bridges {
-            let n = SKSpriteNode(texture: Art.frame("update010/Terrain/Bridge/Bridge_All.png", cols: 3, rows: 4, index: b.vertical ? 6 : 1))
-            n.position = center(b.col, b.row)
-            n.zPosition = -95
-            world.addChild(n)
+        if let b = flow.battle {
+            h.status = "\(countryName(b.attacker)) ⚔ \(countryName(b.defender)) · \(b.elapsed < b.marchSeconds ? "hành quân" : "giao chiến")"
+        } else if flow.phase == .war {
+            h.status = "Còn \(flow.alive.count) nước · chọn lượt đánh tiếp"
         }
+        h.dots = m.countries.compactMap { mc in
+            europe.info(mc.code).map { MiniDot(col: Double($0.capital.col), row: Double($0.capital.row), color: mc.color.rgb, viewer: mc.code == m.viewer) }
+        }
+        if locals[space] != nil, let b = europe.info(space)?.bounds {
+            h.view = CGRect(x: b.col0, y: b.row0, width: b.col1 - b.col0 + 1, height: b.row1 - b.row0 + 1)
+        } else {
+            let px = OverviewView.px
+            let w = size.width * cam.xScale, hh = size.height * cam.yScale
+            h.view = CGRect(x: (cam.position.x - w / 2) / px, y: (-cam.position.y - hh / 2) / px, width: w / px, height: hh / px)
+        }
+        onHUD?(h)
     }
-
-    // MARK: - Cây, cừu
-
-    /// Đặt vật thể đứng: zPosition theo chân (y càng thấp càng gần, vẽ sau).
-    @discardableResult
-    private func prop(_ tex: SKTexture, at p: CGPoint, anchorY: CGFloat = 0.1, scale: CGFloat = 1) -> SKSpriteNode {
-        let n = SKSpriteNode(texture: tex)
-        n.anchorPoint = CGPoint(x: 0.5, y: anchorY)
-        n.position = p
-        n.setScale(scale)
-        n.zPosition = -p.y / 10
-        world.addChild(n)
-        return n
-    }
-
-    private func drawNature(_ m: LocalMap) {
-        var rng = SplitMix(seed: m.code.unicodeScalars.reduce(UInt64(7)) { $0 &* 31 &+ UInt64($1.value) })
-        for r in 0..<m.rows {
-            for c in 0..<m.cols where m.terrainAt(c, r) == .forest && m.heightAt(c, r) != .cliff {
-                let count = 1 + m.treesAt(c, r) / 3
-                for _ in 0..<count {
-                    let i = 1 + rng.int(4)
-                    let path = "free/Terrain/Resources/Wood/Trees/Tree\(i).png"
-                    let frames = Art.strip(path, size: 192)
-                    let p = center(c, r)
-                    let n = prop(frames[0], at: CGPoint(x: p.x + rng.jitter(22), y: p.y - 20 + rng.jitter(22)), scale: 0.5)
-                    Art.animate(n, frames, fps: 7, start: rng.int(frames.count))
-                }
-            }
-        }
-    }
-
-    // MARK: - Thành, nhà, Vua, lính
-
-    private func drawTown(_ m: LocalMap) {
-        let cap = center(m.capital.col, m.capital.row)
-        let foot = CGPoint(x: cap.x, y: cap.y - 32)
-        prop(Art.texture("free/Buildings/Blue_Buildings/Castle.png"), at: foot, anchorY: 0.1, scale: 0.5)
-
-        // Nhà dân hai bên thành, chỉ đặt trên ô xây được.
-        let spots = [(-3, -2), (3, -2), (-3, 3), (3, 3), (0, 5), (-5, 1), (5, 1)]
-        for (k, (dc, dr)) in spots.enumerated() {
-            let c = m.capital.col + dc, r = m.capital.row + dr
-            guard m.buildable(c, r) else { continue }
-            let p = center(c, r)
-            prop(Art.texture("free/Buildings/Blue_Buildings/House\(k % 3 + 1).png"), at: CGPoint(x: p.x, y: p.y - 30), anchorY: 0.1, scale: 0.53)
-        }
-
-        // Hai đuốc lửa sát hai bên cổng.
-        let fire = Art.strip("update010/Effects/Fire/Fire.png", size: 128)
-        for side in [-1.0, 1.0] {
-            let f = prop(fire[0], at: CGPoint(x: foot.x + side * 21, y: foot.y + 14), anchorY: 0.1, scale: 0.2)
-            f.zPosition += 1
-            Art.animate(f, fire, fps: 10, start: side < 0 ? 0 : 3)
-        }
-
-        // Vua (to gấp đôi lính thường) đứng trước cổng, vương miện xoay.
-        let warrior = Art.strip("free/Units/Blue_Units/Warrior/Warrior_Idle.png", size: 192)
-        let king = prop(warrior[0], at: CGPoint(x: foot.x, y: foot.y - 120), anchorY: 0.25, scale: 1.8)
-        Art.animate(king, warrior)
-        // Vương miện vàng (biểu tượng crown.fill của hệ thống, vẽ sắc nét theo màn hình).
-        let crownImage = UIImage(systemName: "crown.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 40, weight: .bold))?
-            .withTintColor(UIColor(red: 1, green: 0.82, blue: 0.25, alpha: 1), renderingMode: .alwaysOriginal) ?? UIImage()
-        let crown = SKSpriteNode(texture: SKTexture(image: crownImage))
-        crown.size = CGSize(width: 22, height: 18)
-        crown.position = CGPoint(x: 0, y: 98)
-        crown.zPosition = 1
-        crown.setScale(1 / 1.8)
-        king.addChild(crown)
-        crown.run(.repeatForever(.sequence([.scaleX(to: -1 / 1.8, duration: 0.6), .scaleX(to: 1 / 1.8, duration: 0.6)])))
-
-        // Lính gác quanh sân trước cổng.
-        let types = [("Warrior", "Warrior_Idle", 192, 0.9), ("Archer", "Archer_Idle", 192, 0.9), ("Lancer", "Lancer_Idle", 320, 0.55)]
-        for i in 0..<6 {
-            let (dir, file, size, scale) = types[i % 3]
-            let frames = Art.strip("free/Units/Blue_Units/\(dir)/\(file).png", size: size)
-            let a = Double(i) / 6 * .pi * 2
-            let p = CGPoint(x: foot.x + CGFloat(cos(a)) * 170, y: foot.y - 140 + CGFloat(sin(a)) * 70)
-            let n = prop(frames[0], at: p, anchorY: size == 320 ? 0.3 : 0.25, scale: scale)
-            n.xScale *= i % 2 == 0 ? 1 : -1
-            Art.animate(n, frames, start: i)
-        }
-
-        // Cừu trên đồng cỏ gần thành.
-        let sheep = Art.strip("free/Terrain/Resources/Meat/Sheep/Sheep_Idle.png", size: 128)
-        for i in 0..<4 {
-            let c = m.capital.col + [-4, -3, 4, 5][i], r = m.capital.row + [7, 8, 7, 8][i]
-            guard m.buildable(c, r) else { continue }
-            let n = prop(sheep[0], at: center(c, r), anchorY: 0.3, scale: 0.6)
-            Art.animate(n, sheep, start: i * 2)
-        }
-    }
-}
-
-/// Bộ sinh số ngẫu nhiên có hạt giống (cùng nước thì cùng cách bày).
-struct SplitMix {
-    private var state: UInt64
-    init(seed: UInt64) { state = seed }
-    mutating func next() -> UInt64 {
-        state &+= 0x9E37_79B9_7F4A_7C15
-        var z = state
-        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
-        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
-        return z ^ (z >> 31)
-    }
-    mutating func int(_ n: Int) -> Int { Int(next() % UInt64(max(1, n))) }
-    mutating func jitter(_ r: Double) -> CGFloat { CGFloat(Double(next() % 10_000) / 10_000 * 2 - 1) * r }
 }
