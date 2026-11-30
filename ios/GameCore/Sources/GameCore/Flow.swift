@@ -15,6 +15,8 @@ public struct Economy: Sendable, Equatable {
     public var workers = Config.startWorkers
     public var houses = 1
     public var soldiers = Config.startSoldiers
+
+    public init() {}
 }
 
 public struct Battle: Sendable, Equatable {
