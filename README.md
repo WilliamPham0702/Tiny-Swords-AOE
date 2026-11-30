@@ -38,7 +38,7 @@ npm run build      # build bản web vào dist/
 ```
 
 - `npm run dev` tự giải nén `Resources/*.zip` vào `public/assets/` (bỏ `__MACOSX`, `.DS_Store`). Chạy lại thủ công: `npm run assets -- --force`.
-- **Thử trên iPad/iPhone qua Wi-Fi:** máy tính và iPad cùng mạng, chạy `npm run dev`, mở địa chỉ `Network: http://192.168.x.x:5173` mà terminal in ra bằng Safari trên iPad.
+- **Thử trên iPhone (ưu tiên) hoặc iPad qua Wi-Fi:** máy tính và điện thoại cùng mạng, chạy `npm run dev`, mở địa chỉ `Network: http://192.168.x.x:5173` mà terminal in ra bằng Safari.
 - **Thử qua GitHub Pages:** bật Settings > Pages > Source: GitHub Actions. Mỗi lần push lên nhánh `update-game-plan`, workflow `pages.yml` build và đăng lên `https://<user>.github.io/Tiny-Swords-AOE/`.
 - **Cài lên màn hình chính:** trong Safari bấm Chia sẻ > Thêm vào MH chính, game mở toàn màn hình.
 

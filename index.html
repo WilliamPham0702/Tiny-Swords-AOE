@@ -14,7 +14,9 @@
     <title>Tiny Swords AOE</title>
     <style>
       html, body { margin: 0; padding: 0; height: 100%; background: #0f1c24; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; }
-      #game { width: 100vw; height: 100vh; height: 100dvh; }
+      /* Chừa tai thỏ và thanh Home của iPhone (safe area). */
+      #game { box-sizing: border-box; width: 100vw; height: 100vh; height: 100dvh;
+        padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
     </style>
   </head>
   <body>

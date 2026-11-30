@@ -66,9 +66,10 @@ Hai file zip nằm trong thư mục `Resources/`. Khi dựng M0 cần giải né
 
 ## 6. Lộ trình
 
-- **M0 – Nền tảng:** khung web, giải nén và nạp asset, bản đồ lục địa có 5 nước. Thử chạy trên iPad thật.
+- **M0 – Nền tảng:** khung web, giải nén và nạp asset, bản đồ lục địa có 5 nước. Thử chạy trên iPhone thật trước, rồi iPad.
   - Đã làm (nhánh `m0-foundation`): Vite + TypeScript + Phaser; script giải nén asset; bản đồ châu Âu theo dữ liệu thật Natural Earth chia 5 vùng (Tây, Bắc, Trung, Đông, Nam Âu), đảo nối bằng cầu có lâu đài và lính mẫu theo màu; bảng 5 nước với Tốc độ xáo ngẫu nhiên và nước của người xem; đồng hồ 10 phút; FPS và nút thả lính để đo tải; PWA; workflow GitHub Pages; 13 bài kiểm thử.
-  - Còn lại: chạy thử trên iPad thật và ghi FPS với 0, 300, 500 lính.
+  - Thứ tự thiết bị (chốt 30/11/2026): **làm và thử trên iPhone trước**, iPhone ổn rồi mới tới iPad, cuối cùng là PC.
+  - Còn lại: mở trên Safari iPhone, cài PWA vào màn hình chính, ghi FPS với 0, 300, 500 lính. Sau đó lặp lại trên iPad.
 - **M1 – Vòng chơi tự động:** 5 nước tự thu thập, xây, xuất lính và đánh nhau với Tốc độ khác nhau. Reset giữa các ván.
 - **M2 – Tương tác:** like, gói tài nguyên, donate lính, qua backend nhận sự kiện TikTok LIVE.
 - **M3 – Cân bằng và thử live:** chỉnh số liệu, thử với tài khoản phụ trước khi live công khai.
