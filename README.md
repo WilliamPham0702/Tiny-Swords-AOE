@@ -26,6 +26,43 @@ Game chiến thuật kiểu Age of Empires trên bản đồ lục địa, ngư�
 - Giá gói và bậc quà phải đối chiếu với bảng quà TikTok hiện hành trước khi triển khai.
 - Gói tài nguyên và donate lính chỉ áp dụng cho nước được chọn.
 
+## Chạy thử (M0)
+
+Cần Node.js 22 trở lên.
+
+```bash
+npm install
+npm run dev        # tự giải nén asset rồi mở server tại http://localhost:5173
+npm test           # kiểm thử bản đồ và thiết lập trận
+npm run build      # build bản web vào dist/
+```
+
+- `npm run dev` tự giải nén `Resources/*.zip` vào `public/assets/` (bỏ `__MACOSX`, `.DS_Store`). Chạy lại thủ công: `npm run assets -- --force`.
+- **Thử trên iPad/iPhone qua Wi-Fi:** máy tính và iPad cùng mạng, chạy `npm run dev`, mở địa chỉ `Network: http://192.168.x.x:5173` mà terminal in ra bằng Safari trên iPad.
+- **Thử qua GitHub Pages:** bật Settings > Pages > Source: GitHub Actions. Mỗi lần push lên nhánh `update-game-plan`, workflow `pages.yml` build và đăng lên `https://<user>.github.io/Tiny-Swords-AOE/`.
+- **Cài lên màn hình chính:** trong Safari bấm Chia sẻ > Thêm vào MH chính, game mở toàn màn hình.
+
+Tham số URL để thử:
+
+| Tham số | Ý nghĩa |
+|---|---|
+| `?stress=300` | Thả 300 lính chạy ngẫu nhiên để đo FPS |
+| `?layout=landscape` | Xem bố cục ngang 16:9 (mặc định dọc 9:16) |
+
+Nút dưới màn hình: **Ván mới** (xáo Tốc độ, đổi nước người xem), **+100 lính**, **Xóa lính**. Dòng trên cùng của thanh dưới hiện FPS, số lính thử, WebGL/Canvas và kích thước màn hình.
+
+## Cấu trúc code
+
+| Đường dẫn | Nội dung |
+|---|---|
+| `src/map/europe.ts` | Bản đồ châu Âu cách điệu trên lưới ô, chia 5 nước, chọn thủ đô |
+| `src/game/config.ts` | Thông số trận (Tốc độ, thời lượng, gói donate, màu 5 nước) |
+| `src/game/match.ts` | Xáo Tốc độ, chọn nước người xem |
+| `src/assets.ts` | Danh sách asset và animation |
+| `src/scenes/` | Boot (nạp asset), Map (bản đồ), UI (bảng 5 nước, FPS, nút) |
+| `scripts/extract-assets.mjs` | Giải nén asset |
+| `tests/` | Kiểm thử Vitest |
+
 ## Lộ trình
 
 - **M0 – Nền tảng:** khung web, nạp asset Tiny Swords, bản đồ lục địa có 5 nước.

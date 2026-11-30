@@ -10,7 +10,8 @@ Game chiến thuật kiểu Age of Empires trên bản đồ lục địa, chơi
 
 - **Nền tảng:** bản web (HTML5 + TypeScript), chạy trên Safari iPad/iPhone và trình duyệt PC. Có thể cài vào màn hình chính (PWA).
 - **Lý do chọn web thay vì IPA:** một bộ code chạy được cả ba thiết bị, không cần ký ứng dụng, cập nhật nhanh. Nếu bản web bị giật trên iPad khi nhiều đơn vị, cân nhắc chuyển sang native sau.
-- **Engine đề xuất:** Phaser hoặc tương đương, TypeScript, Vite. Đây là gợi ý, chưa so sánh các engine khác.
+- **Engine:** Phaser 3.90, TypeScript, Vite (dựng ở M0). Chưa so sánh các engine khác; nếu iPad giật khi nhiều lính thì xem lại.
+- **Bố cục màn hình:** dọc 9:16 (720x1280) để khớp khung TikTok LIVE. Bản ngang 16:9 vẫn xem được bằng `?layout=landscape`.
 - **Backend nhỏ (Node.js):** nhận sự kiện từ TikTok LIVE (like, quà) và đẩy sang game qua WebSocket. Trình duyệt không tự kết nối trực tiếp. Thư viện đọc sự kiện TikTok cần kiểm tra độ ổn định và điều khoản trước khi dùng.
 
 ## 3. Cơ cấu một trận
@@ -61,11 +62,13 @@ Hai file zip nằm trong thư mục `Resources/`. Khi dựng M0 cần giải né
 **Ghi chú:**
 - Free Pack có 5 màu, vừa khít với 5 nước. Mỗi nước có thể gắn một màu.
 - Chưa có bản đồ châu Âu có biên giới thật trong asset. Cần tự dựng từ Tileset hoặc tìm nguồn hình dạng khác, và kiểm tra điều kiện sử dụng trước khi dùng.
-- Cần kiểm tra điều khoản sử dụng của cả hai bộ asset trước khi kiếm tiền từ live. Chưa xác minh license.
+- **License (đã kiểm tra sơ bộ trang itch.io của Pixel Frog, 30/11/2026):** được dùng trong game thương mại, được chỉnh sửa; **không được phân phối lại, bán lại hay đóng gói lại** asset, kể cả khi đã sửa. Vì repo đang chứa file zip gốc, cần **giữ repo ở chế độ private**. Live TikTok bằng game dùng asset này được coi là dùng trong game. Nên đọc lại nguyên văn trên trang itch.io trước khi kiếm tiền.
 
 ## 6. Lộ trình
 
 - **M0 – Nền tảng:** khung web, giải nén và nạp asset, bản đồ lục địa có 5 nước. Thử chạy trên iPad thật.
+  - Đã làm (nhánh `m0-foundation`): Vite + TypeScript + Phaser; script giải nén asset; bản đồ châu Âu cách điệu chia 5 nước (Tây, Bắc, Trung, Đông, Nam Âu) có lâu đài và lính mẫu theo màu; bảng 5 nước với Tốc độ xáo ngẫu nhiên và nước của người xem; đồng hồ 10 phút; FPS và nút thả lính để đo tải; PWA; workflow GitHub Pages; 12 bài kiểm thử.
+  - Còn lại: chạy thử trên iPad thật và ghi FPS với 0, 300, 500 lính.
 - **M1 – Vòng chơi tự động:** 5 nước tự thu thập, xây, xuất lính và đánh nhau với Tốc độ khác nhau. Reset giữa các ván.
 - **M2 – Tương tác:** like, gói tài nguyên, donate lính, qua backend nhận sự kiện TikTok LIVE.
 - **M3 – Cân bằng và thử live:** chỉnh số liệu, thử với tài khoản phụ trước khi live công khai.
@@ -76,7 +79,7 @@ Hai file zip nằm trong thư mục `Resources/`. Khi dựng M0 cần giải né
 2. Thư viện đọc sự kiện TikTok LIVE nào, và có đủ ổn định không.
 3. Bảng quà TikTok hiện hành để gán giá gói.
 4. Số liệu cân bằng thật (0,1%, 500, 10 đơn vị, tần suất).
-5. Bản đồ châu Âu: nguồn hình dạng và cách dựng.
+5. Bản đồ châu Âu: M0 dùng đa giác bờ biển vẽ tay (không lấy từ nguồn có bản quyền), chuyển sang lưới 49x60 ô, chia 5 nước theo kinh độ và vĩ độ. Chưa có đảo Anh, Ireland, Iceland và các đảo Địa Trung Hải. Diện tích chưa đều: Bắc Âu và Đông Âu khoảng 370 ô, ba nước còn lại khoảng 200 ô. Cần quyết định có cân lại diện tích hay chia đều tài nguyên ở M1.
 6. Thời gian lính donate tồn tại và giới hạn số đơn vị tối đa mỗi trận (chưa quyết định).
 
 ## 8. Prompt để tiếp tục ở phiên khác
