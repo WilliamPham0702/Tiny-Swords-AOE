@@ -1,0 +1,547 @@
+// Lính, quái, thú, Vua trên bản đồ riêng của một nước (port từ src/game/units.ts).
+//
+// - Lính tuần tra khắp lãnh thổ nước mình; thấy quái thì bật chế độ chiến đấu (PK), đuổi đánh
+//   nhưng không quá xa thành; hết nguy hiểm thì về tuần tra.
+// - Có chiến tranh (nước mình đang đánh hoặc bị đánh) thì tập hợp trước thành chính.
+// - Quái (goblin) quanh trại, thấy lính thì đánh. Cừu chỉ đi lang thang.
+// - Vua: một loại lính vẽ to gấp đôi, máu và sức mạnh bằng sức mạnh nước, đi quanh cổng thành
+//   hoặc lên tường thành. Lính thường đi gần Vua thì theo hộ tống.
+// Tọa độ tính theo ô (số thực), ô (c, r) có tâm ở (c + 0.5, r + 0.5).
+
+import Foundation
+
+public enum UnitKind: Sendable { case soldier, goblin, sheep, king }
+public enum SoldierType: String, CaseIterable, Sendable { case warrior = "Warrior", archer = "Archer", lancer = "Lancer" }
+public enum UnitState: Sendable { case patrol, rest, fight, gather, escort, dead }
+
+public struct Pt: Sendable, Equatable {
+    public var x: Double
+    public var y: Double
+    public init(_ x: Double, _ y: Double) { self.x = x; self.y = y }
+}
+
+func dist(_ a: Pt, _ b: Pt) -> Double { hypot(a.x - b.x, a.y - b.y) }
+func cell(_ v: Double) -> Int { Int(floor(v)) }
+
+public final class SimUnit {
+    public let id: Int
+    public let kind: UnitKind
+    public let type: SoldierType?
+    public var x: Double
+    public var y: Double
+    public var hp: Double
+    public var maxHp: Double
+    public var state: UnitState = .rest
+    /// Chế độ chiến đấu: đang đánh, được đi ra khỏi lãnh thổ.
+    public var pk = false
+    public var target: Int?
+    public var path: [Pt] = []
+    public var wait = 0.0
+    public var cooldown = 0.0
+    /// Giây còn lại của động tác đánh (để vẽ).
+    public var swing = 0.0
+    public var faceLeft = false
+    public var moving = false
+    public var home: Pt
+    public var escortCd = 0.0
+    /// Vua đang đứng trên tường thành (vẽ đè lên thành).
+    public var onWall = false
+
+    init(id: Int, kind: UnitKind, type: SoldierType?, x: Double, y: Double, hp: Double, wait: Double) {
+        self.id = id
+        self.kind = kind
+        self.type = type
+        self.x = x
+        self.y = y
+        self.hp = hp
+        maxHp = hp
+        self.wait = wait
+        home = Pt(x, y)
+    }
+
+    public var pos: Pt { Pt(x, y) }
+}
+
+public struct SimGrid {
+    public let cols: Int
+    public let rows: Int
+    /// Đi được từ ô này sang ô kề.
+    public let step: (Int, Int, Int, Int) -> Bool
+    /// Ô thuộc lãnh thổ nước mình.
+    public let own: (Int, Int) -> Bool
+
+    public init(cols: Int, rows: Int, step: @escaping (Int, Int, Int, Int) -> Bool, own: @escaping (Int, Int) -> Bool) {
+        self.cols = cols
+        self.rows = rows
+        self.step = step
+        self.own = own
+    }
+}
+
+/// Thông số (đơn vị ô, giây).
+public enum SIM {
+    public static let soldierSpeed = 1.3
+    public static let chaseSpeed = 1.8
+    public static let goblinSpeed = 1.1
+    public static let sheepSpeed = 0.45
+    public static let sight = 3.5
+    public static let goblinSight = 2.5
+    public static let reach = 0.75
+    public static let archerReach = 2.6
+    public static let leash = 9.0
+    public static let goblinLeash = 5.0
+    public static let soldierHp = 100.0
+    public static let goblinHp = 60.0
+    public static let soldierHit = 12.0
+    public static let goblinHit = 9.0
+    public static let hitEvery = 0.9
+    public static let regen = 4.0
+    public static let soldierRespawn = 15.0
+    public static let goblinRespawn = 25.0
+    public static let kingSpeed = 0.7
+    public static let kingHpPerStrength = 10.0
+    public static let kingHitPerStrength = 0.3
+    public static let kingRoam = 3.0
+    public static let kingSight = 3.0
+    public static let escortRange = 2.5
+    public static let escortMax = 6
+    public static let escortFor = 25.0
+    public static let escortCooldown = 20.0
+}
+
+public final class LocalSim {
+    public private(set) var units: [SimUnit] = []
+    /// Tổng số quái lính đã hạ.
+    public private(set) var kills = 0
+    public let castle: (col: Int, row: Int)
+    private var nextId = 1
+    private var ownCells: [(c: Int, r: Int)] = []
+    private let grid: SimGrid
+    private let rand: Mulberry32
+
+    public init(grid: SimGrid, castle: (col: Int, row: Int), rand: Mulberry32) {
+        self.grid = grid
+        self.castle = castle
+        self.rand = rand
+        for r in 0..<grid.rows { for c in 0..<grid.cols where grid.own(c, r) { ownCells.append((c, r)) } }
+    }
+
+    public var soldiers: [SimUnit] { units.filter { $0.kind == .soldier } }
+
+    /// Vua hiện tại (nil khi chưa có hoặc nước đã bị loại).
+    public var king: SimUnit? { units.first { $0.kind == .king } }
+
+    /// Cổng thành: ô ngay trước thành.
+    public var gate: Pt { Pt(Double(castle.col) + 0.5, Double(castle.row) + 1.5) }
+
+    @discardableResult
+    private func make(_ kind: UnitKind, _ type: SoldierType?, _ x: Double, _ y: Double, _ hp: Double) -> SimUnit {
+        let u = SimUnit(id: nextId, kind: kind, type: type, x: x, y: y, hp: hp, wait: rand.next() * 2)
+        nextId += 1
+        units.append(u)
+        return u
+    }
+
+    @discardableResult
+    public func addSoldier(_ type: SoldierType) -> SimUnit {
+        let a = rand.next() * .pi * 2
+        let u = make(.soldier, type, Double(castle.col) + 0.5 + cos(a) * 1.5, Double(castle.row) + 1.5 + sin(a) * 0.8, SIM.soldierHp)
+        u.home = gate
+        return u
+    }
+
+    public func removeSoldier() {
+        if let i = units.firstIndex(where: { $0.kind == .soldier }) { units.remove(at: i) }
+    }
+
+    @discardableResult
+    public func addKing(_ type: SoldierType, strength: Double) -> SimUnit {
+        let g = gate
+        let u = make(.king, type, g.x, g.y + 0.3, max(1, strength * SIM.kingHpPerStrength))
+        u.home = Pt(g.x, g.y + 0.3)
+        return u
+    }
+
+    /// Cập nhật sức mạnh Vua theo sức mạnh nước (giữ nguyên tỉ lệ máu còn lại).
+    public func setKingStrength(_ strength: Double) {
+        guard let k = king else { return }
+        let mx = max(1, strength * SIM.kingHpPerStrength)
+        k.hp = k.state == .dead ? 0 : (k.hp / k.maxHp) * mx
+        k.maxHp = mx
+    }
+
+    /// Nước bị loại: Vua mất.
+    public func removeKing() {
+        units.removeAll { $0.kind == .king }
+        for u in units where u.state == .escort { u.state = .rest }
+    }
+
+    @discardableResult
+    public func addGoblin(_ col: Int, _ row: Int) -> SimUnit {
+        make(.goblin, nil, Double(col) + 0.5 + (rand.next() - 0.5), Double(row) + 0.5 + (rand.next() - 0.5), SIM.goblinHp)
+    }
+
+    @discardableResult
+    public func addSheep(_ col: Int, _ row: Int) -> SimUnit {
+        make(.sheep, nil, Double(col) + 0.5 + (rand.next() - 0.5) * 1.5, Double(row) + 0.5 + (rand.next() - 0.5), 1)
+    }
+
+    /// Bước mô phỏng. `war`: nước này đang trong một lượt đánh (tập hợp trước thành).
+    public func step(_ dt: Double, war: Bool) {
+        for u in units {
+            u.swing = max(0, u.swing - dt)
+            u.cooldown = max(0, u.cooldown - dt)
+            u.moving = false
+            if u.state == .dead {
+                u.wait -= dt
+                if u.wait <= 0 { respawn(u) }
+                continue
+            }
+            switch u.kind {
+            case .sheep: stepSheep(u, dt)
+            case .goblin: stepGoblin(u, dt)
+            case .king: stepKing(u, dt, war)
+            case .soldier: stepSoldier(u, dt, war)
+            }
+        }
+    }
+
+    private func byId(_ id: Int?) -> SimUnit? {
+        guard let id else { return nil }
+        return units.first { $0.id == id && $0.state != .dead }
+    }
+
+    private func nearest(_ u: SimUnit, _ kind: UnitKind, _ range: Double) -> SimUnit? {
+        var best: SimUnit?
+        var bd = range
+        for o in units where o.kind == kind && o.state != .dead {
+            let d = dist(u.pos, o.pos)
+            if d <= bd {
+                bd = d
+                best = o
+            }
+        }
+        return best
+    }
+
+    private func respawn(_ u: SimUnit) {
+        u.hp = u.maxHp
+        u.state = .rest
+        u.wait = 1
+        u.pk = false
+        u.target = nil
+        u.path = []
+        u.x = u.home.x
+        u.y = u.home.y
+    }
+
+    /// Đi thẳng về phía p; trả về true nếu tới nơi (hoặc bị chặn). Không bước vào ô không đi được.
+    @discardableResult
+    private func moveTo(_ u: SimUnit, _ p: Pt, _ speed: Double, _ dt: Double, free: Bool = false) -> Bool {
+        let d = dist(u.pos, p)
+        if d < 0.05 { return true }
+        let s = min(d, speed * dt)
+        let nx = u.x + (p.x - u.x) / d * s
+        let ny = u.y + (p.y - u.y) / d * s
+        let c0 = cell(u.x), r0 = cell(u.y), c1 = cell(nx), r1 = cell(ny)
+        let ok = free
+            || (c0 == c1 && r0 == r1)
+            || (abs(c1 - c0) + abs(r1 - r0) == 1 && grid.step(c0, r0, c1, r1))
+            || (abs(c1 - c0) == 1 && abs(r1 - r0) == 1 && grid.step(c0, r0, c1, r0) && grid.step(c1, r0, c1, r1))
+        if !ok { return true }
+        if abs(nx - u.x) > 0.001 { u.faceLeft = nx < u.x }
+        u.x = nx
+        u.y = ny
+        u.moving = true
+        return s >= d - 1e-6
+    }
+
+    @discardableResult
+    private func followPath(_ u: SimUnit, _ speed: Double, _ dt: Double) -> Bool {
+        guard let p = u.path.first else { return true }
+        if moveTo(u, p, speed, dt) { u.path.removeFirst() }
+        return u.path.isEmpty
+    }
+
+    /// Đường đi theo ô (BFS) tới ô đích; rỗng nếu không tới được.
+    public func findPath(from: Pt, to: (c: Int, r: Int)) -> [Pt] {
+        let cols = grid.cols, rows = grid.rows
+        let fc = cell(from.x), fr = cell(from.y)
+        guard fc >= 0, fr >= 0, fc < cols, fr < rows else { return [] }
+        let s = fr * cols + fc
+        let g = to.r * cols + to.c
+        if s == g { return [Pt(Double(to.c) + 0.5, Double(to.r) + 0.5)] }
+        var prev = [Int](repeating: -1, count: cols * rows)
+        prev[s] = s
+        var q = [s]
+        var h = 0
+        while h < q.count {
+            let i = q[h]
+            h += 1
+            if i == g { break }
+            let c = i % cols, r = i / cols
+            for (dc, dr) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let c2 = c + dc, r2 = r + dr
+                if c2 < 0 || r2 < 0 || c2 >= cols || r2 >= rows { continue }
+                let j = r2 * cols + c2
+                if prev[j] >= 0 || !grid.step(c, r, c2, r2) { continue }
+                prev[j] = i
+                q.append(j)
+            }
+        }
+        guard g >= 0, g < prev.count, prev[g] >= 0 else { return [] }
+        var out: [Pt] = []
+        var i = g
+        while i != s {
+            out.append(Pt(Double(i % cols) + 0.5, Double(i / cols) + 0.5))
+            i = prev[i]
+        }
+        return out.reversed()
+    }
+
+    private func walkable(_ p: Pt) -> Bool { grid.step(cell(p.x), cell(p.y), cell(p.x), cell(p.y)) }
+
+    private func stepSheep(_ u: SimUnit, _ dt: Double) {
+        if !u.path.isEmpty {
+            followPath(u, SIM.sheepSpeed, dt)
+            return
+        }
+        u.wait -= dt
+        if u.wait > 0 { return }
+        u.wait = 2 + rand.next() * 4
+        let p = Pt(u.home.x + (rand.next() - 0.5) * 3, u.home.y + (rand.next() - 0.5) * 2)
+        if walkable(p) { u.path = [p] }
+    }
+
+    private func attack(_ u: SimUnit, _ t: SimUnit, _ hit: Double) {
+        if u.cooldown > 0 { return }
+        u.cooldown = SIM.hitEvery
+        u.swing = 0.5
+        u.faceLeft = t.x < u.x
+        t.hp -= hit
+        if t.hp <= 0 {
+            t.hp = 0
+            t.state = .dead
+            t.target = nil
+            t.path = []
+            t.wait = t.kind == .goblin ? SIM.goblinRespawn : SIM.soldierRespawn
+            t.onWall = false
+            if t.kind == .goblin { kills += 1 }
+            u.target = nil
+        }
+    }
+
+    private func stepGoblin(_ u: SimUnit, _ dt: Double) {
+        var t = byId(u.target)
+        if let tt = t, dist(tt.pos, u.home) > SIM.goblinLeash + 2 || dist(u.pos, u.home) > SIM.goblinLeash + 2 { t = nil }
+        if t == nil {
+            let seen = nearest(u, .soldier, SIM.goblinSight) ?? nearest(u, .king, SIM.goblinSight)
+            if let s = seen, dist(s.pos, u.home) <= SIM.goblinLeash { t = s }
+        }
+        u.target = t?.id
+        if let t {
+            u.state = .fight
+            u.path = []
+            if dist(u.pos, t.pos) > SIM.reach { moveTo(u, t.pos, SIM.goblinSpeed, dt, free: true) } else { attack(u, t, SIM.goblinHit) }
+            return
+        }
+        if u.state == .fight {
+            u.state = .patrol
+            u.path = [u.home]
+        }
+        if !u.path.isEmpty {
+            followPath(u, SIM.goblinSpeed * 0.6, dt)
+            return
+        }
+        u.state = .rest
+        u.wait -= dt
+        if u.wait > 0 { return }
+        u.wait = 1.5 + rand.next() * 3
+        let p = Pt(u.home.x + (rand.next() - 0.5) * 4, u.home.y + (rand.next() - 0.5) * 3)
+        if walkable(p) {
+            u.path = [p]
+            u.state = .patrol
+        }
+    }
+
+    private func stepSoldier(_ u: SimUnit, _ dt: Double, _ war: Bool) {
+        if !u.pk { u.hp = min(u.maxHp, u.hp + SIM.regen * dt) }
+
+        var t = byId(u.target)
+        let castlePt = gate
+        if let tt = t, dist(tt.pos, castlePt) > SIM.leash { t = nil }
+        if t == nil, let seen = nearest(u, .goblin, SIM.sight), dist(seen.pos, castlePt) <= SIM.leash { t = seen }
+        if let t {
+            u.pk = true
+            u.target = t.id
+            u.state = .fight
+            u.path = []
+            let reach = u.type == .archer ? SIM.archerReach : SIM.reach
+            if dist(u.pos, t.pos) > reach { moveTo(u, t.pos, SIM.chaseSpeed, dt, free: true) } else { attack(u, t, SIM.soldierHit) }
+            return
+        }
+        if u.pk {
+            u.pk = false
+            u.target = nil
+            u.state = .rest
+            u.wait = 0.5
+            u.path = []
+        }
+
+        // Chiến tranh: tập hợp trước thành.
+        if war {
+            if u.state != .gather {
+                u.state = .gather
+                let slot = soldiers.firstIndex { $0 === u } ?? 0
+                let row = slot / 6
+                let col = Double(slot % 6) - 2.5
+                let spot = (c: max(0, min(grid.cols - 1, cell(castlePt.x + col))), r: min(grid.rows - 1, cell(castlePt.y + 1 + Double(row))))
+                u.path = findPath(from: u.pos, to: spot)
+            }
+            followPath(u, SIM.soldierSpeed * 1.4, dt)
+            if u.path.isEmpty { u.faceLeft = false }
+            return
+        }
+        if u.state == .gather {
+            u.state = .rest
+            u.wait = rand.next() * 2
+        }
+
+        // Hộ tống Vua.
+        u.escortCd = max(0, u.escortCd - dt)
+        let k = king
+        let kingUp = k != nil && k!.state != .dead
+        if u.state == .escort {
+            u.wait -= dt
+            if !kingUp || u.wait <= 0 {
+                u.state = .rest
+                u.wait = 0.5
+                u.escortCd = SIM.escortCooldown
+                u.path = []
+            } else if let k {
+                let guards = units.filter { $0.state == .escort }
+                let i = guards.firstIndex { $0 === u } ?? 0
+                let a = Double(i) / Double(max(1, guards.count)) * .pi * 2 + .pi / 2
+                let base = k.onWall ? gate : k.pos
+                let r = k.onWall ? 1.2 : 1.3
+                let slot = Pt(base.x + cos(a) * r, base.y + 0.4 + sin(a) * r * 0.6)
+                let d = dist(u.pos, slot)
+                if d > 0.15 {
+                    moveTo(u, slot, d > 2 ? SIM.soldierSpeed * 1.3 : SIM.soldierSpeed, dt, free: dist(u.pos, base) < 3)
+                } else {
+                    u.faceLeft = k.faceLeft
+                }
+                return
+            }
+        } else if let k, kingUp, u.escortCd <= 0,
+                  dist(u.pos, k.onWall ? gate : k.pos) < SIM.escortRange,
+                  units.filter({ $0.state == .escort }).count < SIM.escortMax {
+            u.state = .escort
+            u.wait = SIM.escortFor
+            u.path = []
+            return
+        }
+
+        // Tuần tra.
+        if u.state == .patrol {
+            if followPath(u, SIM.soldierSpeed, dt) {
+                u.state = .rest
+                u.wait = 1 + rand.next() * 2.5
+            }
+            return
+        }
+        u.wait -= dt
+        if u.wait > 0 { return }
+        for _ in 0..<6 {
+            guard let goal = patrolGoal(u) else { break }
+            let path = findPath(from: u.pos, to: goal)
+            let outside = !grid.own(cell(u.x), cell(u.y))
+            if !path.isEmpty && path.allSatisfy({ grid.own(cell($0.x), cell($0.y)) || outside }) {
+                u.path = path
+                u.state = .patrol
+                return
+            }
+        }
+        u.wait = 1
+    }
+
+    /// Ô tuần tra kế tiếp: trong lãnh thổ, cách chỗ đang đứng 3-9 ô.
+    private func patrolGoal(_ u: SimUnit) -> (c: Int, r: Int)? {
+        if ownCells.isEmpty { return nil }
+        for _ in 0..<20 {
+            let p = ownCells[Int(rand.next() * Double(ownCells.count))]
+            let d = hypot(Double(p.c) + 0.5 - u.x, Double(p.r) + 0.5 - u.y)
+            if d >= 3 && d <= 9 { return p }
+        }
+        return ownCells[Int(rand.next() * Double(ownCells.count))]
+    }
+
+    /// Vua: đánh quái tới gần thành; chiến tranh thì đứng trước cổng; lúc thường đi dạo quanh cổng
+    /// hoặc lên tường thành đứng nhìn.
+    private func stepKing(_ u: SimUnit, _ dt: Double, _ war: Bool) {
+        u.hp = min(u.maxHp, u.hp + u.maxHp * 0.01 * dt)
+        let g = gate
+        var t = byId(u.target)
+        if let tt = t, dist(tt.pos, g) > SIM.kingRoam + 2 { t = nil }
+        if t == nil, let seen = nearest(u, .goblin, SIM.kingSight), dist(seen.pos, g) <= SIM.kingRoam + 2 { t = seen }
+        if let t {
+            u.target = t.id
+            u.state = .fight
+            u.path = []
+            u.onWall = false
+            let reach = u.type == .archer ? SIM.archerReach : SIM.reach * 1.5
+            if dist(u.pos, t.pos) > reach {
+                moveTo(u, t.pos, SIM.kingSpeed * 1.5, dt, free: true)
+            } else {
+                attack(u, t, (u.maxHp / SIM.kingHpPerStrength) * SIM.kingHitPerStrength)
+            }
+            return
+        }
+        u.target = nil
+        if u.state == .fight {
+            u.state = .rest
+            u.wait = 1
+        }
+        if war && u.path.isEmpty && (u.onWall || dist(u.pos, g) > 0.8) { u.path = kingRoute(u, Pt(g.x, g.y + 0.4)) }
+        if let p = u.path.first {
+            u.state = .patrol
+            // Lên/xuống tường thành đi xuyên qua cổng (không theo ô đất).
+            if moveTo(u, p, SIM.kingSpeed, dt, free: true) { u.path.removeFirst() }
+            u.onWall = u.y < Double(castle.row) + 0.95 && abs(u.x - g.x) < 1.4
+            if u.path.isEmpty {
+                u.state = .rest
+                u.wait = 3 + rand.next() * 5
+                u.faceLeft = rand.next() < 0.5
+            }
+            return
+        }
+        if war { return }
+        u.wait -= dt
+        if u.wait > 0 { return }
+        // 1/3 số lần lên tường thành, còn lại đi dạo trước cổng.
+        var goal: Pt
+        if rand.next() < 0.34 {
+            goal = Pt(g.x + (rand.next() - 0.5) * 1.8, Double(castle.row) + 0.2)
+        } else {
+            goal = g
+            for _ in 0..<10 {
+                let a = rand.next() * .pi
+                let r = 0.8 + rand.next() * (SIM.kingRoam - 0.8)
+                let p = Pt(g.x + cos(a) * r * 1.3, g.y + 0.2 + sin(a) * r * 0.7)
+                if walkable(p) {
+                    goal = p
+                    break
+                }
+            }
+        }
+        u.path = kingRoute(u, goal)
+    }
+
+    /// Đường đi của Vua: lên hay xuống tường thành thì đi qua cổng.
+    private func kingRoute(_ u: SimUnit, _ goal: Pt) -> [Pt] {
+        let g = gate
+        let goalUp = goal.y < Double(castle.row) + 0.95
+        if u.onWall == goalUp { return [goal] }
+        return [Pt(g.x, g.y - 0.1), goal]
+    }
+}

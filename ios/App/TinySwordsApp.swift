@@ -13,57 +13,324 @@ struct TinySwordsApp: App {
     }
 }
 
-/// Màn hình chính: cảnh SpriteKit toàn màn hình, thanh chọn nước nằm đè phía trên.
+struct Flash: Identifiable, Equatable {
+    let id = UUID()
+    let text: String
+}
+
+struct Banner: Equatable {
+    let text: String
+    let won: Bool
+}
+
+/// Cầu nối giữa cảnh SpriteKit và HUD SwiftUI.
+final class GameModel: ObservableObject {
+    @Published var hud = HUDSnapshot()
+    @Published var flashes: [Flash] = []
+    @Published var banner: Banner?
+    @Published var fast = 1
+    let scene = GameScene(viewSize: CGSize(width: 390, height: 844))
+
+    init() {
+        scene.onHUD = { [weak self] h in
+            guard let self, self.hud != h else { return }
+            self.hud = h
+        }
+        scene.onFlash = { [weak self] text in self?.flash(text) }
+        scene.onBanner = { [weak self] text, won in self?.banner = text.map { Banner(text: $0, won: won) } }
+    }
+
+    func flash(_ text: String) {
+        let f = Flash(text: text)
+        flashes.append(f)
+        if flashes.count > 3 { flashes.removeFirst() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.2) { [weak self] in
+            self?.flashes.removeAll { $0.id == f.id }
+        }
+    }
+
+    func newMatch() { scene.newMatch() }
+    func overview() { scene.showOverview() }
+    func focus(_ code: String) { scene.focus(code) }
+
+    func toggleFast() {
+        let steps = [1, 10, 30]
+        fast = steps[((steps.firstIndex(of: fast) ?? 0) + 1) % steps.count]
+        scene.fast = Double(fast)
+    }
+}
+
+extension Color {
+    init(rgb: UInt32, opacity: Double = 1) {
+        self.init(red: Double((rgb >> 16) & 0xFF) / 255, green: Double((rgb >> 8) & 0xFF) / 255, blue: Double(rgb & 0xFF) / 255, opacity: opacity)
+    }
+}
+
+private let gold = Color(rgb: 0xFFE066)
+private let panel = Color(rgb: 0x14232E)
+
+/// Màn hình chính: bản đồ toàn màn hình; trên cùng một dải HUD mỏng trong mờ (5 nước, thông số nước đang xem,
+/// đồng hồ, thanh tiến độ); góc dưới phải bản đồ nhỏ châu Âu; bên trái nó 4 nút nhỏ.
 struct GameView: View {
-    @State private var index = 0
-    @State private var scene = GameScene(code: playableCountries[0].code)
-    @State private var showSettings = false
+    @StateObject private var model = GameModel()
     @StateObject private var updater = Updater()
+    @State private var showSettings = false
 
     var body: some View {
-        ZStack(alignment: .top) {
-            SpriteView(scene: scene, preferredFramesPerSecond: 120, options: [.ignoresSiblingOrder])
+        ZStack {
+            SpriteView(scene: model.scene, preferredFramesPerSecond: 60, options: [.ignoresSiblingOrder])
                 .ignoresSafeArea()
-            HStack(spacing: 12) {
-                Button { step(-1) } label: { Image(systemName: "chevron.left") }
-                VStack(spacing: 2) {
-                    Text(playableCountries[index].name).font(.headline)
-                    Text("Bản Swift thử nghiệm").font(.caption2).opacity(0.7)
+            VStack(spacing: 6) {
+                TopHUD(model: model)
+                if !model.hud.status.isEmpty {
+                    Text(model.hud.status)
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(panel.opacity(0.8), in: RoundedRectangle(cornerRadius: 6))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 8)
+                        .allowsHitTesting(false)
                 }
-                .frame(minWidth: 160)
-                Button { step(1) } label: { Image(systemName: "chevron.right") }
+                Spacer(minLength: 0)
+                bottomBar
             }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .background(.black.opacity(0.45), in: Capsule())
-            .padding(.top, 8)
-        }
-        // Nút bánh răng (Cài đặt) ở góc dưới bên phải.
-        .overlay(alignment: .bottomTrailing) {
-            Button { showSettings = true } label: {
-                Image(systemName: "gearshape.fill")
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 48, height: 48)
-                    .background(.black.opacity(0.45), in: Circle())
-                    .overlay {
-                        if case .available = updater.state {
-                            Circle().fill(.red).frame(width: 12, height: 12).offset(x: 16, y: -16)
-                        }
-                    }
-            }
-            .accessibilityLabel("Cài đặt")
-            .padding(.trailing, 16)
-            .padding(.bottom, 12)
+            flashLayer
+            if let b = model.banner { bannerView(b) }
         }
         .sheet(isPresented: $showSettings) { SettingsView(updater: updater) }
-        // Mở game thì tự kiểm tra bản mới (nếu đã có địa chỉ cập nhật).
         .task { if !updater.manifestURL.isEmpty { await updater.check() } }
     }
 
-    private func step(_ d: Int) {
-        index = (index + d + playableCountries.count) % playableCountries.count
-        scene.load(code: playableCountries[index].code)
+    private var bottomBar: some View {
+        HStack(alignment: .bottom, spacing: 6) {
+            SmallButton(title: "Ván mới") { model.newMatch() }
+            SmallButton(title: "Toàn cảnh") { model.overview() }
+            SmallButton(title: "Tua x\(model.fast)") { model.toggleFast() }
+            Button { showSettings = true } label: {
+                Image(systemName: "gearshape.fill")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 36, height: 36)
+                    .background(.black.opacity(0.5), in: Circle())
+                    .overlay(alignment: .topTrailing) {
+                        if case .available = updater.state { Circle().fill(.red).frame(width: 10, height: 10) }
+                    }
+            }
+            .accessibilityLabel("Cài đặt")
+            Spacer(minLength: 4)
+            MiniMapView(hud: model.hud) { model.overview() }
+        }
+        .padding(.horizontal, 8)
+        .padding(.bottom, 2)
+    }
+
+    private var flashLayer: some View {
+        GeometryReader { g in
+            VStack(spacing: 8) {
+                ForEach(model.flashes) { f in
+                    Text(f.text)
+                        .font(.system(size: 16, weight: .bold))
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(panel.opacity(0.88), in: RoundedRectangle(cornerRadius: 10))
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 24)
+            .padding(.top, g.size.height * 0.3)
+            .animation(.easeOut(duration: 0.3), value: model.flashes)
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func bannerView(_ b: Banner) -> some View {
+        VStack(spacing: 14) {
+            Text(b.text)
+                .font(.system(size: 24, weight: .heavy))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(b.won ? gold : .white)
+            Text("Ván mới sau vài giây…").font(.footnote).foregroundStyle(Color(rgb: 0x9FD3EA))
+        }
+        .padding(24)
+        .frame(maxWidth: 320)
+        .background(panel.opacity(0.94), in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(gold, lineWidth: 3))
+        .allowsHitTesting(false)
+    }
+}
+
+/// Dải HUD trên cùng: hàng 5 thẻ nước, hàng thông số nước đang xem + đồng hồ, thanh tiến độ trận.
+/// Tốc độ là chỉ số ẩn nên không hiện.
+struct TopHUD: View {
+    @ObservedObject var model: GameModel
+
+    var body: some View {
+        let h = model.hud
+        VStack(spacing: 5) {
+            HStack(spacing: 4) {
+                ForEach(h.chips) { chip in
+                    Button { model.focus(chip.id) } label: { ChipView(chip: chip) }
+                        .buttonStyle(.plain)
+                }
+            }
+            HStack(spacing: 8) {
+                RoundedRectangle(cornerRadius: 2).fill(Color(rgb: h.focusColor)).frame(width: 5, height: 22)
+                    .opacity(h.focusAlive ? 1 : 0.4)
+                ResIcon(path: "free/Terrain/Resources/Wood/Wood_Resource/Wood_Resource.png", size: 20, value: h.res[0])
+                ResIcon(path: "free/Terrain/Resources/Meat/Meat_Resource/Meat_Resource.png", size: 20, value: h.res[1])
+                ResIcon(path: "free/Terrain/Resources/Gold/Gold_Resource/Gold_Resource.png", size: 30, value: h.res[2])
+                EmojiStat(emoji: "👷", value: h.res[3])
+                EmojiStat(emoji: "🏠", value: h.res[4])
+                EmojiStat(emoji: "⚔️", value: h.res[5])
+                Spacer(minLength: 2)
+                Text(h.timer)
+                    .font(.system(size: 13, weight: .heavy).monospacedDigit())
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .frame(height: 22)
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(Color(rgb: 0x0B151B, opacity: 0.8))
+                    Rectangle().fill(Color(rgb: h.barWar ? 0xE2504C : 0x4FC3F7, opacity: 0.85))
+                        .frame(width: max(4, g.size.width * CGFloat(min(1, h.barFrac))))
+                    Text(h.barLabel)
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.leading, 6)
+                        .lineLimit(1)
+                }
+            }
+            .frame(height: 14)
+            .clipShape(RoundedRectangle(cornerRadius: 3))
+        }
+        .padding(.horizontal, 6)
+        .padding(.top, 2)
+        .padding(.bottom, 6)
+        .background(Color(rgb: 0x0B151B, opacity: 0.5).ignoresSafeArea(edges: .top))
+    }
+}
+
+struct ChipView: View {
+    let chip: HUDChip
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Rectangle().fill(Color(rgb: chip.color)).frame(width: 4)
+            VStack(alignment: .leading, spacing: 1) {
+                Text((chip.viewer ? "★" : "") + chip.name)
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(chip.viewer ? gold : .white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                Text(chip.alive ? "💪 \(chip.strength)" : "Bị loại")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(chip.alive ? Color(rgb: 0xD8ECF5) : Color(rgb: 0xFF8A80))
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 3)
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, minHeight: 34)
+        .background(Color(rgb: chip.focused ? 0x24425A : 0x14232E, opacity: 0.85))
+        .clipShape(RoundedRectangle(cornerRadius: 4))
+        .overlay(RoundedRectangle(cornerRadius: 4).stroke(chip.focused ? gold : Color(rgb: 0x2F6F8F), lineWidth: chip.focused ? 2 : 1))
+        .opacity(chip.alive ? 1 : 0.55)
+        .contentShape(Rectangle())
+    }
+}
+
+/// Biểu tượng tài nguyên (ảnh Tiny Swords, giữ nét pixel) kèm số.
+struct ResIcon: View {
+    let path: String
+    let size: CGFloat
+    let value: Int
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Image(uiImage: Art.image(path))
+                .interpolation(.none)
+                .resizable()
+                .frame(width: size, height: size)
+                .frame(width: 20, height: 20)
+            Text("\(value)").font(.system(size: 13, weight: .bold).monospacedDigit()).foregroundStyle(.white).lineLimit(1).fixedSize()
+        }
+    }
+}
+
+struct EmojiStat: View {
+    let emoji: String
+    let value: Int
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Text(emoji).font(.system(size: 13))
+            Text("\(value)").font(.system(size: 13, weight: .bold).monospacedDigit()).foregroundStyle(.white).lineLimit(1).fixedSize()
+        }
+    }
+}
+
+struct SmallButton: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 9)
+                .frame(height: 36)
+                .background(Color(rgb: 0x2F6F8F, opacity: 0.8), in: Capsule())
+                .overlay(Capsule().stroke(Color(rgb: 0x9FD3EA, opacity: 0.6), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Bản đồ nhỏ châu Âu: chấm màu ở thủ đô 5 nước (vòng vàng là nước của bạn), khung trắng là chỗ đang xem.
+/// Chạm để xem toàn cảnh.
+struct MiniMapView: View {
+    let hud: HUDSnapshot
+    let onTap: () -> Void
+
+    var body: some View {
+        let cols = CGFloat(EuropeMap.shared?.cols ?? 127), rows = CGFloat(EuropeMap.shared?.rows ?? 145)
+        let w: CGFloat = 100, h = w * rows / cols
+        Image(uiImage: PixelImage.minimap)
+            .interpolation(.none)
+            .resizable()
+            .frame(width: w, height: h)
+            .overlay {
+                Canvas { ctx, size in
+                    let s = size.width / cols
+                    for d in hud.dots {
+                        let p = CGPoint(x: CGFloat(d.col + 0.5) * s, y: CGFloat(d.row + 0.5) * s)
+                        ctx.fill(Path(ellipseIn: CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6)), with: .color(Color(rgb: d.color)))
+                        if d.viewer {
+                            ctx.stroke(Path(ellipseIn: CGRect(x: p.x - 5, y: p.y - 5, width: 10, height: 10)), with: .color(gold), lineWidth: 1.5)
+                        }
+                    }
+                    let v = hud.view
+                    ctx.stroke(Path(CGRect(x: v.minX * s, y: v.minY * s, width: v.width * s, height: v.height * s)), with: .color(.white), lineWidth: 1.5)
+                }
+            }
+            .clipped()
+            .opacity(0.92)
+            .padding(3)
+            .background(Color(rgb: 0x0B151B, opacity: 0.85))
+            .overlay(Rectangle().stroke(Color(rgb: 0x9FD3EA), lineWidth: 1.5))
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onTap)
+            .accessibilityLabel("Bản đồ châu Âu, chạm để xem toàn cảnh")
     }
 }
