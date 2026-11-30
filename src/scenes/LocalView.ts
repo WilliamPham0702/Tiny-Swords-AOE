@@ -2,9 +2,10 @@
 // công trình, rừng, mỏ vàng, cừu, và vài người dân đi khai thác gỗ.
 
 import Phaser from 'phaser';
-import { BUILDINGS, TILE, buildingKey, castleKey, houseKey, unitKey, type UnitType } from '../assets';
+import { BUILDINGS, TILE, attackKey, buildingKey, castleKey, houseKey, unitKey } from '../assets';
 import { TEAM_TINT, type TeamColor } from '../game/config';
 import { mulberry32 } from '../game/rng';
+import { LocalSim, type SimUnit, type SoldierType } from '../game/units';
 import { Terrain } from '../map/europe';
 import {
   Owner,
@@ -14,6 +15,7 @@ import {
   localHeightAt,
   localIsGround,
   localOwnerAt,
+  localStep,
   localTerrainAt,
   localWalkable,
   type LocalMap,
@@ -60,6 +62,11 @@ export class LocalView {
   private label!: Phaser.GameObjects.Text;
   private used = new Set<number>();
   private visible = true;
+  /** Lính tuần tra, quái, cừu (logic ở src/game/units.ts). */
+  readonly sim: LocalSim;
+  private unitSprites = new Map<number, Phaser.GameObjects.Sprite>();
+  private hpBars!: Phaser.GameObjects.Graphics;
+  private eliminated = false;
 
   constructor(
     private readonly scene: Phaser.Scene,
@@ -70,10 +77,24 @@ export class LocalView {
     this.ox = opts.ox;
     this.oy = opts.oy;
     const seed = [...opts.code].reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7);
+    const m = this.map;
+    this.sim = new LocalSim(
+      {
+        cols: m.cols,
+        rows: m.rows,
+        step: (c, r, c2, r2) => localStep(m, c, r, c2, r2),
+        own: (c, r) => localOwnerAt(m, c, r) === Owner.Own && localWalkable(m, c, r),
+      },
+      m.capital,
+      mulberry32(seed + 9),
+    );
     this.drawGround(seed);
     this.drawTown(mulberry32(seed + 1));
     this.drawNature(mulberry32(seed + 2));
     this.addWorkers(mulberry32(seed + 3));
+    this.addGoblinCamps(mulberry32(seed + 4));
+    this.hpBars = this.add(this.scene.add.graphics().setDepth(9.4e5));
+    this.setSoldiers(5);
     this.setVisible(false);
   }
 
@@ -226,15 +247,6 @@ export class LocalView {
       this.add(this.scene.add.image(q.x, q.y, b.key).setOrigin(0.5, 0.92).setDepth(q.y));
     }
 
-    // Lính gác trước thành.
-    const guards: UnitType[] = ['Warrior', 'Archer', 'Lancer', 'Warrior', 'Monk'];
-    guards.forEach((u, i) => {
-      const x = p.x - 160 + i * 80;
-      const y = p.y + 50 + (i % 2) * 24;
-      const key = unitKey(color, u, 'idle');
-      this.add(this.scene.add.sprite(x, y, key).setScale(u === 'Lancer' ? 0.55 : 0.9).setDepth(y).play({ key, startFrame: i }));
-    });
-
     const star = this.opts.viewer ? '★ ' : '';
     this.label = this.add(
       this.scene.add
@@ -312,13 +324,116 @@ export class LocalView {
       herds.push(s);
     }
     for (const h of herds) {
-      const { x, y } = this.tileXY(h.c, h.r);
       const n = 3 + Math.floor(rand() * 3);
-      for (let k = 0; k < n; k++) {
-        const sx = x + (rand() - 0.5) * 90;
-        const sy = y + (rand() - 0.5) * 60;
-        this.add(this.scene.add.sprite(sx, sy, 'sheep').setScale(0.6).setFlipX(rand() < 0.5).setDepth(sy).play({ key: 'sheep', startFrame: Math.floor(rand() * 6) }));
+      for (let k = 0; k < n; k++) this.sim.addSheep(h.c, h.r);
+    }
+  }
+
+  /** Hai trại quái (goblin) ở rìa lãnh thổ, xa thành, mỗi trại vài con. */
+  private addGoblinCamps(rand: () => number): void {
+    const m = this.map;
+    const cap = m.capital;
+    const spots: Array<{ c: number; r: number; score: number }> = [];
+    for (let r = 2; r < m.rows - 1; r++)
+      for (let c = 1; c < m.cols - 1; c++) {
+        const i = r * m.cols + c;
+        if (this.used.has(i) || !localBuildable(m, c, r) || m.terrain[i] === Terrain.Forest) continue;
+        const d = Math.hypot(c - cap.col, r - cap.row);
+        if (d < 7 || d > 13) continue;
+        let forest = 0;
+        for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) if (localTerrainAt(m, c + dc, r + dr) === Terrain.Forest) forest++;
+        spots.push({ c, r, score: forest + rand() * 3 });
       }
+    spots.sort((a, b) => b.score - a.score);
+    const camps: Array<{ c: number; r: number }> = [];
+    for (const s of spots) {
+      if (camps.length >= 2) break;
+      if (camps.some((k) => Math.hypot(k.c - s.c, k.r - s.r) < 8)) continue;
+      camps.push(s);
+    }
+    for (const k of camps) {
+      const { x, y } = this.tileXY(k.c, k.r);
+      this.still(x, y + TILE / 2, 'goblin-house').setOrigin(0.5, 0.9).setDepth(y + TILE / 2);
+      this.used.add(k.r * m.cols + k.c);
+      for (let i = 0; i < 3; i++) this.sim.addGoblin(k.c, k.r + 1);
+    }
+  }
+
+  /** Số lính tuần tra theo kinh tế của nước (thêm dần khi mạnh lên). */
+  setSoldiers(n: number): void {
+    if (this.eliminated) n = 0;
+    const types: SoldierType[] = ['Warrior', 'Archer', 'Lancer'];
+    while (this.sim.soldiers.length < n) this.sim.addSoldier(types[this.sim.soldiers.length % 3]);
+    while (this.sim.soldiers.length > n) this.sim.removeSoldier();
+  }
+
+  /** Chạy mô phỏng lính, quái, thú; vẽ lại nếu bản đồ đang hiện. */
+  update(dt: number, war: boolean): void {
+    this.sim.step(dt, war);
+    const alive = new Set<number>();
+    for (const u of this.sim.units) {
+      alive.add(u.id);
+      let sp = this.unitSprites.get(u.id);
+      if (!sp) {
+        sp = this.add(this.scene.add.sprite(0, 0, 'sheep').setVisible(this.visible));
+        sp.setData('anim', '');
+        this.unitSprites.set(u.id, sp);
+      }
+      if (!this.visible) continue;
+      this.drawUnit(sp, u);
+    }
+    for (const [id, sp] of this.unitSprites)
+      if (!alive.has(id)) {
+        sp.destroy();
+        this.objects = this.objects.filter((o) => o !== sp);
+        this.unitSprites.delete(id);
+      }
+    if (this.visible) this.drawHpBars();
+  }
+
+  private drawUnit(sp: Phaser.GameObjects.Sprite, u: SimUnit): void {
+    const x = this.ox + u.x * TILE;
+    const y = this.oy + u.y * TILE;
+    const color = this.opts.color;
+    let key: string;
+    let scale = 0.9;
+    if (u.kind === 'sheep') {
+      key = u.moving ? 'sheep-move' : 'sheep';
+      scale = 0.6;
+    } else if (u.kind === 'goblin') {
+      key = u.swing > 0 ? 'goblin-attack' : u.moving ? 'goblin-run' : 'goblin-idle';
+      scale = 0.85;
+    } else {
+      const t = u.type!;
+      key = u.swing > 0 ? attackKey(color, t) : unitKey(color, t, u.moving ? 'run' : 'idle');
+      if (t === 'Lancer') scale = 0.55;
+    }
+    const dead = u.state === 'dead';
+    sp.setVisible(!dead);
+    if (dead) return;
+    if (sp.getData('anim') !== key) {
+      sp.setData('anim', key);
+      sp.play({ key, startFrame: 0 });
+    }
+    sp.setScale(scale).setPosition(x, y).setDepth(y).setFlipX(u.faceLeft);
+  }
+
+  /** Thanh máu nhỏ trên đầu lính, quái đang bị thương. */
+  private drawHpBars(): void {
+    const g = this.hpBars.clear();
+    for (const u of this.sim.units) {
+      if (u.kind === 'sheep' || u.state === 'dead' || u.hp >= u.maxHp) continue;
+      const x = this.ox + u.x * TILE - 22;
+      const y = this.oy + u.y * TILE - 62;
+      g.fillStyle(0x111111, 0.8).fillRect(x, y, 44, 7);
+      g.fillStyle(u.kind === 'goblin' ? 0xe2504c : 0x6ad35a, 1).fillRect(x + 1, y + 1, 42 * (u.hp / u.maxHp), 5);
+    }
+    // Lính đang bật chế độ chiến đấu: dấu ⚔ nhỏ (vẽ bằng hai gạch chéo).
+    for (const u of this.sim.units) {
+      if (u.kind !== 'soldier' || !u.pk || u.state === 'dead') continue;
+      const x = this.ox + u.x * TILE;
+      const y = this.oy + u.y * TILE - 78;
+      g.lineStyle(4, 0xffe066, 1).lineBetween(x - 8, y - 8, x + 8, y + 8).lineBetween(x + 8, y - 8, x - 8, y + 8);
     }
   }
 
@@ -380,6 +495,8 @@ export class LocalView {
   }
 
   eliminate(): void {
+    this.eliminated = true;
+    this.setSoldiers(0);
     this.castle.setTint(0x666666);
     this.label.setText(`✗ ${this.opts.name} · Bị loại`).setColor('#b0b0b0');
   }

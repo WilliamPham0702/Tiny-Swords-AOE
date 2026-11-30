@@ -12,6 +12,14 @@ import {
   BATTLE_ATTRITION,
   FIGHT_SECONDS,
   LOSE_SPEEDUP,
+  MAX_SOLDIERS,
+  MAX_WORKERS,
+  START_SOLDIERS,
+  START_WORKERS,
+  STRENGTH_PER_SOLDIER,
+  WOOD_PER_HOUSE,
+  WORKER_EVERY,
+  YIELD_PER_WORKER,
   MARCH_TILES_PER_SEC,
   MATCH_SECONDS,
   PREP_SECONDS,
@@ -20,6 +28,16 @@ import {
 import type { MatchSetup } from './match';
 
 export type Phase = 'prep' | 'war' | 'over';
+
+/** Tài nguyên và dân số của một nước (hiện trên HUD khi xem nước đó). */
+export interface Economy {
+  wood: number;
+  meat: number;
+  gold: number;
+  workers: number;
+  houses: number;
+  soldiers: number;
+}
 
 /** Nghỉ giữa hai lượt đánh (giây game). */
 export const BATTLE_GAP = 3;
@@ -50,6 +68,7 @@ export class MatchFlow {
   timeScale = 1;
   alive: string[];
   strength: Record<string, number> = {};
+  economy: Record<string, Economy> = {};
   battle: Battle | null = null;
   winner: string | null = null;
   /** Thứ tự bị loại. */
@@ -67,6 +86,7 @@ export class MatchFlow {
     for (const c of setup.countries) {
       this.strength[c.code] = BASE_STRENGTH;
       this.speeds[c.code] = c.speed;
+      this.economy[c.code] = { wood: 0, meat: 0, gold: 0, workers: START_WORKERS, houses: 1, soldiers: START_SOLDIERS };
     }
   }
 
@@ -98,7 +118,17 @@ export class MatchFlow {
 
   private step(dt: number, events: FlowEvent[]): void {
     this.time += dt;
-    for (const code of this.alive) this.strength[code] += STRENGTH_PER_SEC * (this.speeds[code] / 100) * dt;
+    for (const code of this.alive) {
+      const k = this.speeds[code] / 100;
+      this.strength[code] += STRENGTH_PER_SEC * k * dt;
+      const e = this.economy[code];
+      e.wood += e.workers * YIELD_PER_WORKER.wood * k * dt;
+      e.meat += e.workers * YIELD_PER_WORKER.meat * k * dt;
+      e.gold += e.workers * YIELD_PER_WORKER.gold * k * dt;
+      e.workers = Math.min(MAX_WORKERS, START_WORKERS + Math.floor((this.time * k) / WORKER_EVERY));
+      e.houses = 1 + Math.floor(e.wood / WOOD_PER_HOUSE);
+      e.soldiers = Math.min(MAX_SOLDIERS, START_SOLDIERS + Math.floor((this.strength[code] - BASE_STRENGTH) / STRENGTH_PER_SOLDIER));
+    }
 
     if (this.phase === 'prep') {
       if (this.time >= PREP_SECONDS) {
@@ -147,6 +177,7 @@ export class MatchFlow {
     const loser = attackerWins ? b.defender : b.attacker;
     this.strength[winner] = Math.max(BASE_STRENGTH * 0.5, this.strength[winner] - this.strength[loser] * BATTLE_ATTRITION);
     this.alive = this.alive.filter((c) => c !== loser);
+    this.economy[loser].soldiers = 0;
     this.eliminated.push(loser);
     this.gap = BATTLE_GAP;
     events.push({ type: 'battle-end', battle: b, winner, loser });

@@ -283,3 +283,38 @@ export function findPath(
   for (let i = goal; i !== -1; i = prev[i]) path.push({ col: i % cols, row: Math.floor(i / cols) });
   return path.reverse();
 }
+
+/**
+ * Láng giềng giữa các nước chơi được: chung biên giới, hoặc cách nhau một eo biển hẹp
+ * (không quá `gap` ô, ví dụ Anh và Pháp qua eo biển Manche).
+ */
+export function playableNeighbors(map: GameMap, gap = 3): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>(map.playable.map((p) => [p.code, new Set<string>()]));
+  const codeOf = new Map(map.playable.map((p) => [p.index, p.code]));
+  const { cols, rows } = map;
+  for (let r = 0; r < rows; r++)
+    for (let c = 0; c < cols; c++) {
+      const a = codeOf.get(map.country[r * cols + c]);
+      if (!a) continue;
+      // Nhìn sang phải và xuống dưới tối đa gap+1 ô, chỉ qua biển hoặc ngay sát nhau.
+      for (const [dc, dr] of [[1, 0], [0, 1]]) {
+        for (let k = 1; k <= gap + 1; k++) {
+          const cc = c + dc * k;
+          const rr = r + dr * k;
+          if (cc >= cols || rr >= rows) break;
+          const idx = map.country[rr * cols + cc];
+          if (idx < 0) {
+            if (isWaterTerrain(map.terrain[rr * cols + cc])) continue;
+            break;
+          }
+          const b = codeOf.get(idx);
+          if (b && b !== a) {
+            out.get(a)!.add(b);
+            out.get(b)!.add(a);
+          }
+          if (k > 1 || idx >= 0) break;
+        }
+      }
+    }
+  return out;
+}

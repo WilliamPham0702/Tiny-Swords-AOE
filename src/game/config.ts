@@ -25,6 +25,18 @@ export const FIGHT_SECONDS = 25;
 export const BASE_STRENGTH = 100;
 export const STRENGTH_PER_SEC = 1;
 
+/** Kinh tế mỗi nước (giây game, Tốc độ 100%): thợ ban đầu, giây có thêm một thợ, sản lượng mỗi thợ mỗi giây. */
+export const START_WORKERS = 4;
+export const MAX_WORKERS = 30;
+export const WORKER_EVERY = 15;
+export const YIELD_PER_WORKER = { wood: 0.5, meat: 0.35, gold: 0.15 } as const;
+/** Lính gác ban đầu, và cứ bấy nhiêu sức mạnh thêm thì có thêm một lính (tối đa MAX_SOLDIERS). */
+export const START_SOLDIERS = 5;
+export const STRENGTH_PER_SOLDIER = 25;
+export const MAX_SOLDIERS = 16;
+/** Gỗ cho mỗi căn nhà mới. */
+export const WOOD_PER_HOUSE = 120;
+
 /** Sau trận đánh, bên thắng mất bấy nhiêu phần sức mạnh của bên thua. */
 export const BATTLE_ATTRITION = 0.35;
 

@@ -27,6 +27,14 @@ export type UnitType = keyof typeof UNIT_SHEETS;
 export const unitKey = (color: TeamColor, unit: UnitType, anim: 'idle' | 'run') =>
   `${color}-${unit}-${anim}`;
 export const castleKey = (color: TeamColor) => `${color}-Castle`;
+/** Động tác đánh của lính chiến (Warrior chém, Archer bắn, Lancer đâm). */
+export const ATTACK_SHEETS = {
+  Warrior: { file: 'Warrior/Warrior_Attack1', frame: 192 },
+  Archer: { file: 'Archer/Archer_Shoot', frame: 192 },
+  Lancer: { file: 'Lancer/Lancer_Right_Attack', frame: 320 },
+} as const;
+export type FighterType = keyof typeof ATTACK_SHEETS;
+export const attackKey = (color: TeamColor, unit: FighterType) => `${color}-${unit}-attack`;
 export const houseKey = (color: TeamColor, n: 1 | 2 | 3) => `${color}-House${n}`;
 export const BUILDINGS = ['Barracks', 'Archery', 'Tower', 'Monastery'] as const;
 export type BuildingType = (typeof BUILDINGS)[number];
@@ -68,6 +76,16 @@ export function preloadAll(load: Phaser.Loader.LoaderPlugin): void {
     frameWidth: 128,
     frameHeight: 128,
   });
+  load.spritesheet('sheep-move', url(`${FREE}/Terrain/Resources/Meat/Sheep/Sheep_Move.png`), {
+    frameWidth: 128,
+    frameHeight: 128,
+  });
+  // Quái: goblin cầm đuốc (7 cột x 5 hàng: đứng, chạy, đánh phải, đánh xuống, đánh lên) và trại của nó.
+  load.spritesheet('goblin', url('assets/update010/Factions/Goblins/Troops/Torch/Red/Torch_Red.png'), {
+    frameWidth: 192,
+    frameHeight: 192,
+  });
+  load.image('goblin-house', url('assets/update010/Factions/Goblins/Buildings/Wood_House/Goblin_House.png'));
   for (let i = 1; i <= 8; i++)
     load.image(`cloud${i}`, url(`${FREE}/Terrain/Decorations/Clouds/Clouds_0${i}.png`));
 
@@ -88,6 +106,8 @@ export function preloadAll(load: Phaser.Loader.LoaderPlugin): void {
       load.spritesheet(unitKey(color, unit, 'idle'), url(`${u}/${s.idle}.png`), fc);
       load.spritesheet(unitKey(color, unit, 'run'), url(`${u}/${s.run}.png`), fc);
     }
+    for (const [unit, s] of Object.entries(ATTACK_SHEETS) as [FighterType, (typeof ATTACK_SHEETS)[FighterType]][])
+      load.spritesheet(attackKey(color, unit), url(`${FREE}/Units/${color} Units/${s.file}.png`), { frameWidth: s.frame, frameHeight: s.frame });
   }
 }
 
@@ -96,6 +116,10 @@ export function createAnimations(scene: Phaser.Scene): void {
   const a = scene.anims;
   a.create({ key: 'foam', frames: a.generateFrameNumbers('foam'), frameRate: 10, repeat: -1 });
   a.create({ key: 'sheep', frames: a.generateFrameNumbers('sheep'), frameRate: 8, repeat: -1 });
+  a.create({ key: 'sheep-move', frames: a.generateFrameNumbers('sheep-move'), frameRate: 8, repeat: -1 });
+  a.create({ key: 'goblin-idle', frames: a.generateFrameNumbers('goblin', { start: 0, end: 6 }), frameRate: 8, repeat: -1 });
+  a.create({ key: 'goblin-run', frames: a.generateFrameNumbers('goblin', { start: 7, end: 12 }), frameRate: 10, repeat: -1 });
+  a.create({ key: 'goblin-attack', frames: a.generateFrameNumbers('goblin', { start: 14, end: 19 }), frameRate: 12, repeat: -1 });
   for (let i = 1; i <= 4; i++)
     a.create({ key: `tree${i}`, frames: a.generateFrameNumbers(`tree${i}`), frameRate: 8, repeat: -1 });
   for (const color of TEAM_COLORS) {
@@ -104,6 +128,10 @@ export function createAnimations(scene: Phaser.Scene): void {
         const key = unitKey(color, unit, anim);
         a.create({ key, frames: a.generateFrameNumbers(key), frameRate: anim === 'run' ? 12 : 8, repeat: -1 });
       }
+    }
+    for (const unit of Object.keys(ATTACK_SHEETS) as FighterType[]) {
+      const key = attackKey(color, unit);
+      a.create({ key, frames: a.generateFrameNumbers(key), frameRate: 10, repeat: -1 });
     }
   }
 }

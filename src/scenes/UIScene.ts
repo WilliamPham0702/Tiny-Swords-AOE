@@ -1,9 +1,9 @@
 import Phaser from 'phaser';
 import { TEAM_TINT } from '../game/config';
 import type { FlowEvent, MatchFlow } from '../game/flow';
-import { createMatch, type MatchSetup } from '../game/match';
+import { createMatch, type MatchGeo, type MatchSetup } from '../game/match';
 import { LAYOUT } from '../layout';
-import { PLAYABLE, Terrain, buildEuropeMap, type GameMap } from '../map/europe';
+import { PLAYABLE, Terrain, buildEuropeMap, playableNeighbors, type GameMap } from '../map/europe';
 
 const FONT = 'sans-serif';
 /** Màu bản đồ nhỏ theo địa hình. */
@@ -22,8 +22,18 @@ const MINI_COLORS: Record<number, string> = {
 export class UIScene extends Phaser.Scene {
   private match!: MatchSetup;
   private map!: GameMap;
-  private cards: Phaser.GameObjects.Container[] = [];
-  private cardInfo = new Map<string, { strength: Phaser.GameObjects.Text; tag: Phaser.GameObjects.Text; shade: Phaser.GameObjects.Rectangle }>();
+  private geo!: MatchGeo;
+  /** Danh sách nước nhỏ ở góc phải trên bản đồ. */
+  private rows: Phaser.GameObjects.Container[] = [];
+  private rowInfo = new Map<string, { text: Phaser.GameObjects.Text; bg: Phaser.GameObjects.Rectangle }>();
+  /** Bảng nước đang xem: tên, tài nguyên, sức mạnh. */
+  private panel!: {
+    flag: Phaser.GameObjects.Rectangle;
+    name: Phaser.GameObjects.Text;
+    res: Phaser.GameObjects.Text[];
+    bar: Phaser.GameObjects.Rectangle;
+    barText: Phaser.GameObjects.Text;
+  };
   private statusText!: Phaser.GameObjects.Text;
   private banner!: Phaser.GameObjects.Container;
   private bannerText!: Phaser.GameObjects.Text;
@@ -46,7 +56,13 @@ export class UIScene extends Phaser.Scene {
     this.add.rectangle(hud.x, hud.y, hud.w, hud.h, 0x14232e, 0.94).setOrigin(0);
     this.add.rectangle(footer.x, footer.y, footer.w, footer.h, 0x14232e, 0.94).setOrigin(0);
 
-    this.add.text(hud.x + 16, hud.y + 12, 'TINY SWORDS AOE', { fontFamily: FONT, fontStyle: 'bold', fontSize: '26px', color: '#f2c14e' });
+    const nb = playableNeighbors(this.map);
+    const cap = new Map(this.map.playable.map((p) => [p.code, p.capitalTile]));
+    this.geo = {
+      adjacent: (a, b) => nb.get(a)?.has(b) ?? false,
+      distance: (a, b) => Math.hypot(cap.get(a)!.col - cap.get(b)!.col, cap.get(a)!.row - cap.get(b)!.row),
+    };
+    this.createPanel();
     this.timerText = this.add
       .text(hud.x + hud.w - 16, hud.y + 12, '', { fontFamily: FONT, fontStyle: 'bold', fontSize: '26px', color: '#ffffff' })
       .setOrigin(1, 0);
@@ -59,8 +75,9 @@ export class UIScene extends Phaser.Scene {
       ['Ván mới', () => this.newMatch()],
       ['Toàn cảnh', () => this.game.events.emit('camera:overview')],
       ['Tua x1', () => this.toggleFast()],
+      ['🔍 +', () => this.game.events.emit('camera:zoom', 1.25)],
+      ['🔍 −', () => this.game.events.emit('camera:zoom', 0.8)],
       ['+100 lính', () => this.game.events.emit('stress:add', 100)],
-      ['Xóa lính', () => this.game.events.emit('stress:clear')],
     ];
     const gap = 10;
     const btnW = (footer.w - gap * (labels.length + 1)) / labels.length;
@@ -99,6 +116,7 @@ export class UIScene extends Phaser.Scene {
       seed,
       PLAYABLE.map((p) => p.code),
       this.match?.viewer,
+      this.geo,
     );
     this.nextMatchAt = -1;
     this.banner.setVisible(false);
@@ -107,6 +125,68 @@ export class UIScene extends Phaser.Scene {
     this.drawCards();
     this.drawMiniMarks();
     this.refreshMatchInfo();
+  }
+
+  // ---------------- Bảng nước đang xem ----------------
+
+  private createPanel(): void {
+    const { hud } = LAYOUT;
+    const x = hud.x + 16;
+    const flag = this.add.rectangle(x, hud.y + 16, 26, 26, 0xffffff).setOrigin(0).setStrokeStyle(2, 0x0b151b);
+    const name = this.add.text(x + 38, hud.y + 12, ' ', { fontFamily: FONT, fontStyle: 'bold', fontSize: '25px', color: '#ffe066' });
+    const res: Phaser.GameObjects.Text[] = [];
+    const icons: Array<string | null> = ['icon-wood', 'icon-meat', 'icon-gold', null, null, null];
+    const emoji = ['', '', '', '👷', '🏠', '⚔️'];
+    const step = (hud.w - 32) / icons.length;
+    icons.forEach((icon, i) => {
+      const ix = x + i * step;
+      const iy = hud.y + 78;
+      // Ảnh vàng có nhiều khoảng trống quanh viền nên phóng to hơn.
+      if (icon) this.add.image(ix + 18, iy, icon).setDisplaySize(icon === 'icon-gold' ? 150 : 40, icon === 'icon-gold' ? 150 : 40);
+      else this.add.text(ix + 18, iy, emoji[i], { fontFamily: FONT, fontSize: '28px' }).setOrigin(0.5);
+      res.push(this.add.text(ix + 42, iy, '0', { fontFamily: FONT, fontStyle: 'bold', fontSize: '26px', color: '#ffffff' }).setOrigin(0, 0.5));
+    });
+    const barY = hud.y + 128;
+    this.add.rectangle(x, barY, hud.w - 32, 30, 0x0b151b).setOrigin(0).setStrokeStyle(2, 0x2f6f8f);
+    const bar = this.add.rectangle(x + 2, barY + 2, 10, 26, 0x4fc3f7).setOrigin(0);
+    const barText = this.add.text(x + 12, barY + 15, ' ', { fontFamily: FONT, fontStyle: 'bold', fontSize: '19px', color: '#ffffff' }).setOrigin(0, 0.5);
+    this.panel = { flag, name, res, bar, barText };
+  }
+
+  /** Nước HUD đang hiện: nước camera đang xem, không thì nước của người xem. */
+  private get focusCode(): string {
+    const f = this.registry.get('focus') as string | null | undefined;
+    return f && this.match.countries.some((c) => c.code === f) ? f : this.match.viewer;
+  }
+
+  private refreshPanel(flow: MatchFlow): void {
+    const code = this.focusCode;
+    const mc = this.match.countries.find((c) => c.code === code)!;
+    const e = flow.economy[code];
+    const alive = flow.alive.includes(code);
+    const star = code === this.match.viewer ? '★ ' : '';
+    const tail = alive ? `💪 ${Math.round(flow.strength[code])} · Tốc độ ${mc.speed}%` : 'Bị loại';
+    this.panel.flag.setFillStyle(TEAM_TINT[mc.color]);
+    this.panel.name.setText(`${star}${this.name(code)}  ${tail}`).setColor(alive ? (star ? '#ffe066' : '#ffffff') : '#ff8a80');
+    const vals = [e.wood, e.meat, e.gold, e.workers, e.houses, e.soldiers];
+    vals.forEach((v, i) => this.panel.res[i].setText(String(Math.floor(v))));
+    // Thanh tiến độ trận: chuẩn bị, rồi chiến tranh.
+    const { hud } = LAYOUT;
+    const full = hud.w - 36;
+    let frac: number;
+    let label: string;
+    if (flow.phase === 'prep') {
+      frac = 1 - flow.prepRemaining / 300;
+      label = 'CHUẨN BỊ: gom tài nguyên, xây dựng';
+    } else if (flow.phase === 'war') {
+      frac = 1 - flow.remaining / 600;
+      label = `CHIẾN TRANH · còn ${flow.alive.length} nước`;
+    } else {
+      frac = 1;
+      label = 'HẾT TRẬN';
+    }
+    this.panel.bar.setSize(Math.max(4, full * Math.min(1, frac)), 26).setFillStyle(flow.phase === 'prep' ? 0x4fc3f7 : 0xe2504c);
+    this.panel.barText.setText(label);
   }
 
   private get flow(): MatchFlow | undefined {
@@ -129,20 +209,21 @@ export class UIScene extends Phaser.Scene {
 
     let status = '';
     const b = flow.battle;
-    if (flow.phase === 'prep') status = 'Các nước đang gom tài nguyên, xây dựng';
-    else if (b) {
+    if (b) {
       const step = b.elapsed < b.marchSeconds ? 'hành quân' : 'giao chiến';
       status = `${this.name(b.attacker)} ⚔ ${this.name(b.defender)} · ${step}`;
     } else if (flow.phase === 'war') status = `Còn ${flow.alive.length} nước · chọn lượt đánh tiếp`;
     this.statusText.setText(status || ' ').setVisible(status !== '');
     this.statusText.getData('bg')?.setVisible(status !== '').setSize(this.statusText.width + 28, this.statusText.height + 12);
 
-    for (const [code, ui] of this.cardInfo) {
+    const focus = this.focusCode;
+    for (const [code, ui] of this.rowInfo) {
       const alive = flow.alive.includes(code);
-      ui.strength.setText(alive ? `💪 ${Math.round(flow.strength[code])}` : ' ');
-      ui.shade.setVisible(!alive);
-      if (!alive) ui.tag.setText('Bị loại').setColor('#ff8a80');
+      const star = code === this.match.viewer ? '★' : ' ';
+      ui.text.setText(`${star} ${this.name(code)}  ${alive ? `💪${Math.round(flow.strength[code])}` : '✗'}`).setAlpha(alive ? 1 : 0.5);
+      ui.bg.setStrokeStyle(code === focus ? 3 : 0, 0xffe066);
     }
+    this.refreshPanel(flow);
   }
 
   private onFlowEvent(e: FlowEvent): void {
@@ -184,10 +265,10 @@ export class UIScene extends Phaser.Scene {
 
   private createBanners(): void {
     const { map: area } = LAYOUT;
-    const bg = this.add.rectangle(area.x + area.w / 2, area.y + 14, 10, 10, 0x14232e, 0.85).setOrigin(0.5, 0);
+    const bg = this.add.rectangle(area.x + 10, area.y + 10, 10, 10, 0x14232e, 0.85).setOrigin(0);
     this.statusText = this.add
-      .text(area.x + area.w / 2, area.y + 20, ' ', { fontFamily: FONT, fontStyle: 'bold', fontSize: '22px', color: '#ffffff' })
-      .setOrigin(0.5, 0)
+      .text(area.x + 24, area.y + 16, ' ', { fontFamily: FONT, fontStyle: 'bold', fontSize: '20px', color: '#ffffff', wordWrap: { width: area.w - 270 } })
+      .setOrigin(0)
       .setData('bg', bg);
 
     const w = area.w - 80;
@@ -210,44 +291,26 @@ export class UIScene extends Phaser.Scene {
     this.fastLabel?.setText(`Tua x${this.registry.get('fast') ?? 1}`);
   }
 
-  /** Thẻ các nước trong trận; chạm vào thẻ để camera lướt tới nước đó. */
+  /** Danh sách nhỏ các nước trong trận ở góc phải trên bản đồ; chạm để camera lướt tới nước đó. */
   private drawCards(): void {
-    for (const c of this.cards) c.destroy();
-    this.cards = [];
-    this.cardInfo.clear();
-    const { hud } = LAYOUT;
-    const n = this.match.countries.length;
-    const gap = 8;
-    const top = hud.y + 56;
-    const h = hud.h - 56 - 10;
-    const w = (hud.w - gap * (n + 1)) / n;
-
+    for (const c of this.rows) c.destroy();
+    this.rows = [];
+    this.rowInfo.clear();
+    const { map: area } = LAYOUT;
+    const w = 230;
+    const h = 34;
+    const x = area.x + area.w - w - 10;
     this.match.countries.forEach((mc, i) => {
-      const name = PLAYABLE.find((p) => p.code === mc.code)?.name ?? mc.code;
-      const tint = TEAM_TINT[mc.color];
-      const isViewer = this.match.viewer === mc.code;
-      const card = this.add.container(gap + i * (w + gap), top);
+      const y = area.y + 10 + i * (h + 4);
       const bg = this.add
-        .rectangle(0, 0, w, h, 0x203746)
+        .rectangle(0, 0, w, h, 0x14232e, 0.82)
         .setOrigin(0)
-        .setStrokeStyle(isViewer ? 4 : 2, isViewer ? 0xffe066 : tint)
         .setInteractive({ useHandCursor: true })
         .on('pointerup', () => this.game.events.emit('camera:focus', mc.code));
-      const stripe = this.add.rectangle(0, 0, w, 10, tint).setOrigin(0);
-      const title = this.add
-        .text(w / 2, 18, name, { fontFamily: FONT, fontStyle: 'bold', fontSize: name.length > 8 ? '17px' : '20px', color: '#ffffff' })
-        .setOrigin(0.5, 0);
-      const speed = this.add
-        .text(w / 2, 42, `${mc.speed}%`, { fontFamily: FONT, fontStyle: 'bold', fontSize: '26px', color: '#f2c14e' })
-        .setOrigin(0.5, 0);
-      const strength = this.add.text(w / 2, 74, ' ', { fontFamily: FONT, fontSize: '17px', color: '#cfe3ef' }).setOrigin(0.5, 0);
-      const tag = this.add
-        .text(w / 2, h - 8, isViewer ? '★ Người xem' : 'AI', { fontFamily: FONT, fontSize: '16px', color: isViewer ? '#ffe066' : '#8fb1c4' })
-        .setOrigin(0.5, 1);
-      const shade = this.add.rectangle(0, 0, w, h, 0x000000, 0.55).setOrigin(0).setVisible(false);
-      card.add([bg, stripe, title, speed, strength, shade, tag]);
-      this.cardInfo.set(mc.code, { strength, tag, shade });
-      this.cards.push(card);
+      const dot = this.add.rectangle(10, h / 2, 16, 16, TEAM_TINT[mc.color]).setOrigin(0, 0.5);
+      const text = this.add.text(34, h / 2, ' ', { fontFamily: FONT, fontStyle: 'bold', fontSize: '17px', color: '#ffffff' }).setOrigin(0, 0.5);
+      this.rows.push(this.add.container(x, y, [bg, dot, text]).setDepth(5));
+      this.rowInfo.set(mc.code, { text, bg });
     });
   }
 

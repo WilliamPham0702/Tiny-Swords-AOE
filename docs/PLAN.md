@@ -101,6 +101,13 @@ Hai file zip nằm trong thư mục `Resources/`. Khi dựng M0 cần giải né
    - Mỗi nước trong trận có **bản đồ riêng phóng to**: một vùng lãnh thổ thật quanh thủ đô (24x32 ô, mỗi ô khoảng 5 km, tức khoảng 120x160 km), vừa một màn hình iPhone. Địa hình theo dữ liệu thật (sông, hồ, bờ biển, rừng, núi, đồng cỏ). Đất nước láng giềng phủ tối, biên giới tô màu đội. Quanh thủ đô có chỗ đặt thành chính, nhà, trại lính, trường bắn, tháp, tu viện; rừng, mỏ vàng, cừu là tài nguyên; vài người dân đi chặt gỗ.
    - Tỉ lệ bản đồ riêng (yêu cầu 30/11/2026): **ít nhất 80% đất liền là đất bằng** để đặt thành, pháo đài, nhà, lính, thợ; tối đa 20% là rừng (khoảng 10%), núi có đá và vàng (khoảng 4%), sông hồ lớn (khoảng 5%). Dữ liệu thật quyết định vị trí, ngân sách quyết định số lượng. Đồng bằng để trống, chỉ có vài đàn cừu. Có kiểm thử cho cả 15 nước.
    - Bản thử 2,5D (30/11/2026, chờ duyệt): khoảng 1/5 đất ở vùng cao nhất (theo độ cao thật) thành cao nguyên nổi lên, có vách đá ở mép nam và bậc thang lên xuống. Đất thấp tối hơn một chút để cao nguyên nổi bật. Thành chính luôn ở đất thấp; công trình không đặt vắt qua hai tầng; lính chỉ lên xuống qua bậc thang. Vách đá tính vào phần 20% không xây được.
+   - Yêu cầu 30/11/2026 (bản thử, chờ duyệt):
+     - Camera bản đồ nước: mặc định nhìn quanh thành, khoảng 13 ô ngang (giữa bản cũ quá nhỏ và ảnh mẫu quá to). Thu phóng bằng chụm hai ngón, lăn chuột hoặc nút 🔍+/🔍−, từ cả bản đồ nước tới rất gần.
+     - Game live: người xem TikTok LIVE chỉ thấy video của máy phát, không tự phóng to được. Phóng to do camera tự động (đạo diễn) hoặc người phát. Sau này có thể cho người xem điều khiển bằng bình luận, quà (ví dụ gõ "zoom").
+     - HUD: vào nước nào hiện nước đó (tên, sức mạnh, Tốc độ, gỗ, thịt, vàng, thợ, nhà, lính) và thanh tiến độ trận. Danh sách 5 nước thu nhỏ ở góc phải trên bản đồ, chạm để xem.
+     - Mỗi trận chọn 5 nước gần nhau: bắt đầu từ một nước ngẫu nhiên, thêm dần nước giáp biên giới (kể cả qua eo biển hẹp); hết nước giáp thì lấy nước gần nhất.
+     - Thú (cừu) đi lang thang, không đánh ai. Quái (goblin cầm đuốc) ở 2 trại xa thành, thấy lính thì đánh, chết thì hồi sinh sau một lúc.
+     - Lính tuần tra khắp lãnh thổ, không đi sang nước khác. Thấy quái thì bật chế độ chiến đấu (PK, dấu ✕ vàng trên đầu), lúc đó được đuổi qua biên giới nhưng không quá xa thành. Có chiến tranh thì tập hợp trước thành. Số lính tăng theo sức mạnh (5 tới 16).
    - Camera: xem nước nào thì vào bản đồ riêng của nước đó; nút Toàn cảnh ra bản đồ châu Âu. Quân hành quân trên bản đồ châu Âu, tới nơi thì giao chiến trên bản đồ riêng của nước bị đánh.
 7. Thời gian lính donate tồn tại và giới hạn số đơn vị tối đa mỗi trận (chưa quyết định).
 

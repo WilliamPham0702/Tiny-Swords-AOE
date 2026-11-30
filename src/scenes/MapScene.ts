@@ -78,6 +78,9 @@ export class MapScene extends Phaser.Scene {
   private space: Space = 'europe';
   private switching = false;
   private snapCamera = true;
+  /** Hệ số phóng to do người chơi chụm/xòe hai ngón hoặc lăn chuột (chỉ trên bản đồ riêng). */
+  private userZoom = 1;
+  private pinch: { d: number; zoom: number } | null = null;
 
   constructor() {
     super('map');
@@ -107,6 +110,7 @@ export class MapScene extends Phaser.Scene {
       ev.off('camera:overview', this.showOverview, this);
       ev.off('stress:add', this.addWalkers, this);
       ev.off('stress:clear', this.clearWalkers, this);
+      ev.off('camera:zoom', this.zoomBy, this);
     });
 
     const match = this.registry.get('match') as MatchSetup | undefined;
@@ -123,6 +127,13 @@ export class MapScene extends Phaser.Scene {
       const fast = (this.registry.get('fast') as number | undefined) ?? 1;
       for (const e of this.flow.advance(dt * fast)) this.onFlowEvent(e);
       this.updateArmy();
+      const flow = this.flow;
+      const simDt = Math.min(0.5, dt * fast * flow.timeScale);
+      for (const [code, lv] of this.locals) {
+        const b = flow.battle;
+        lv.setSoldiers(flow.economy[code]?.soldiers ?? 0);
+        lv.update(simDt, !!b && (b.attacker === code || b.defender === code));
+      }
       const target = this.director.update(dt, this.flow);
       if (target) this.steerCamera(target, dt);
     }
@@ -146,16 +157,42 @@ export class MapScene extends Phaser.Scene {
     cam.setZoom(Math.min(area.w / worldW, area.h / worldH));
     cam.centerOn(worldW / 2, worldH / 2);
 
-    // Kéo để xem chỗ khác.
+    // Kéo để xem chỗ khác; chụm/xòe hai ngón hoặc lăn chuột để thu phóng bản đồ nước.
+    this.input.addPointer(1);
+    this.input.on('wheel', (_p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => this.zoomBy(dy > 0 ? 1 / 1.15 : 1.15));
+    this.game.events.on('camera:zoom', this.zoomBy, this);
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
       this.dragStart = { x: p.x, y: p.y, sx: cam.scrollX, sy: cam.scrollY };
     });
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
+      const p1 = this.input.pointer1;
+      const p2 = this.input.pointer2;
+      if (p1.isDown && p2.isDown) {
+        const d = Phaser.Math.Distance.Between(p1.x, p1.y, p2.x, p2.y);
+        if (!this.pinch) this.pinch = { d, zoom: this.userZoom };
+        else this.setUserZoom((this.pinch.zoom * d) / Math.max(1, this.pinch.d));
+        this.dragStart = null;
+        return;
+      }
+      this.pinch = null;
       if (!this.dragStart || !p.isDown) return;
       if (Math.abs(p.x - this.dragStart.x) + Math.abs(p.y - this.dragStart.y) > 8) this.director.takeManual(null);
       cam.setScroll(this.dragStart.sx - (p.x - this.dragStart.x) / cam.zoom, this.dragStart.sy - (p.y - this.dragStart.y) / cam.zoom);
     });
-    this.input.on('pointerup', () => (this.dragStart = null));
+    this.input.on('pointerup', () => {
+      this.dragStart = null;
+      this.pinch = null;
+    });
+  }
+
+  private zoomBy(f: number): void {
+    this.setUserZoom(this.userZoom * f);
+  }
+
+  /** 1 = vừa phải (khoảng 13 ô ngang), 0.5 = cả bản đồ nước, 2 = rất gần. */
+  private setUserZoom(z: number): void {
+    this.userZoom = Phaser.Math.Clamp(z, 0.5, 2);
+    this.registry.set('userZoom', this.userZoom);
   }
 
   private onFocus(code: string): void {
@@ -179,7 +216,7 @@ export class MapScene extends Phaser.Scene {
       const lead = a.attackers[0]?.visible ? a.attackers[0] : a.marchers[0];
       if (!lead) return null;
       if (a.attackers[0]?.visible) {
-        // Giao chiến trên bản đồ riêng của nước bị đánh: nhìn trọn bản đồ đó.
+        // Giao chiến trên bản đồ riêng của nước bị đánh: nhìn quanh thành.
         return this.localFrame(a.battle.defender);
       }
       return { space: 'europe', cx: lead.x, cy: lead.y, w: 22 * TILE, h: 28 * TILE };
@@ -199,10 +236,13 @@ export class MapScene extends Phaser.Scene {
     };
   }
 
+  /** Khung nhìn bản đồ riêng: quanh thành chính, rộng khoảng 13 ô (chia cho hệ số phóng to của người chơi). */
   private localFrame(code: string) {
     const lv = this.locals.get(code);
     if (!lv) return null;
-    return { space: code, cx: lv.center.x, cy: lv.center.y, w: lv.width, h: lv.height };
+    const c = lv.castlePos;
+    const w = Math.min(lv.width * 1.02, (13 * TILE) / this.userZoom);
+    return { space: code, cx: c.x, cy: c.y + TILE, w, h: 1 };
   }
 
   /** Lướt camera mượt về chỗ cần nhìn; đổi giữa toàn cảnh và bản đồ riêng thì chuyển cảnh mờ dần. */
@@ -210,7 +250,7 @@ export class MapScene extends Phaser.Scene {
     if (this.switching) return;
     const f = this.frameFor(target);
     if (!f) return;
-    this.registry.set('focus', target.kind === 'country' ? target.code : null);
+    this.registry.set('focus', target.kind === 'country' ? target.code : target.kind === 'battle' ? (this.army?.battle.defender ?? null) : null);
     const cam = this.cameras.main;
     const zoom = Math.min(cam.width / f.w, cam.height / f.h);
     if (f.space !== this.space) {
@@ -247,6 +287,10 @@ export class MapScene extends Phaser.Scene {
     for (const [code, lv] of this.locals) if (code !== space) lv.setVisible(false);
     this.locals.get(space)?.setVisible(true);
     this.localStatic.setVisible(this.locals.has(space));
+    // Trên bản đồ riêng không cho camera trôi ra ngoài mép.
+    const lv = this.locals.get(space);
+    if (lv) this.cameras.main.setBounds(lv.ox, lv.oy, lv.width, lv.height);
+    else this.cameras.main.removeBounds();
   }
 
   // ---------------- Bản đồ châu Âu ----------------

@@ -77,4 +77,19 @@ describe('diễn biến trận', () => {
     }
     expect(sawOvertime).toBe(true);
   });
+
+  it('tài nguyên, thợ, nhà, lính tăng dần trong giai đoạn chuẩn bị, nước nhanh hơn có nhiều hơn', () => {
+    const flow = new MatchFlow(createMatch(7, codes), () => 60, mulberry32(8));
+    flow.advance(299);
+    const list = flow.setup.countries.map((c) => ({ speed: c.speed, e: flow.economy[c.code] }));
+    for (const { e } of list) {
+      expect(e.wood).toBeGreaterThan(100);
+      expect(e.workers).toBeGreaterThan(4);
+      expect(e.houses).toBeGreaterThan(1);
+      expect(e.soldiers).toBeGreaterThan(5);
+    }
+    const slow = list.reduce((a, b) => (b.speed < a.speed ? b : a));
+    const fast = list.reduce((a, b) => (b.speed > a.speed ? b : a));
+    expect(fast.e.wood).toBeGreaterThan(slow.e.wood);
+  });
 });
