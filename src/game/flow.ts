@@ -5,7 +5,7 @@
 //    Quân hành quân tới thủ đô bên kia rồi giao chiến; bên thua bị loại. Xong lượt này mới tới lượt sau.
 // 3. Hết trận khi chỉ còn 1 nước. Người xem thắng nếu nước của họ là nước cuối cùng.
 //    Nếu nước người xem bị loại, game chạy nhanh LOSE_SPEEDUP lần để kết thúc sớm.
-// 4. Hết MATCH_SECONDS mà còn nhiều nước: nước mạnh nhất thắng.
+// 4. Hết MATCH_SECONDS mà còn nhiều nước: tua nhanh LOSE_SPEEDUP lần, đánh tiếp tới khi còn 1 nước.
 
 import {
   BASE_STRENGTH,
@@ -39,7 +39,7 @@ export type FlowEvent =
   | { type: 'war' }
   | { type: 'battle'; battle: Battle }
   | { type: 'battle-end'; battle: Battle; winner: string; loser: string }
-  | { type: 'speedup'; factor: number }
+  | { type: 'speedup'; factor: number; reason: 'viewer-lost' | 'overtime' }
   | { type: 'over'; winner: string; viewerWon: boolean };
 
 export class MatchFlow {
@@ -109,13 +109,9 @@ export class MatchFlow {
       return;
     }
 
-    if (this.time >= MATCH_SECONDS) {
-      if (this.battle) this.resolveBattle(events);
-      if (this.phase !== 'over') {
-        const best = [...this.alive].sort((a, b) => this.strength[b] - this.strength[a])[0];
-        this.finish(best, events);
-      }
-      return;
+    if (this.time >= MATCH_SECONDS && this.timeScale === 1) {
+      this.timeScale = LOSE_SPEEDUP;
+      events.push({ type: 'speedup', factor: LOSE_SPEEDUP, reason: 'overtime' });
     }
 
     if (this.battle) {
@@ -161,7 +157,7 @@ export class MatchFlow {
     }
     if (loser === this.setup.viewer && this.timeScale === 1) {
       this.timeScale = LOSE_SPEEDUP;
-      events.push({ type: 'speedup', factor: LOSE_SPEEDUP });
+      events.push({ type: 'speedup', factor: LOSE_SPEEDUP, reason: 'viewer-lost' });
     }
   }
 

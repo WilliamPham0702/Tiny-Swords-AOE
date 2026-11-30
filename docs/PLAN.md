@@ -27,7 +27,7 @@ Game chiến thuật kiểu Age of Empires trên bản đồ lục địa, chơi
   - **Chiến tranh:** hết 5 phút, game bốc ngẫu nhiên 1 nước còn sống đi đánh 1 nước còn sống khác. Quân hành quân tới thủ đô bên kia rồi giao chiến, bên thua bị loại. Xong lượt này mới tới lượt tiếp theo.
   - **Thắng:** khi nước của người xem là nước cuối cùng còn lại.
   - **Thua:** khi nước của người xem bị loại, game **tăng tốc 20 lần** để các nước còn lại đánh nhanh, kết thúc sớm.
-  - Hết 10 phút mà còn nhiều nước thì nước mạnh nhất thắng (giả định tạm, chờ chốt).
+  - **Hết 10 phút** mà còn nhiều nước: game cũng **tua nhanh 20 lần**, các nước đánh tiếp tới khi chỉ còn 1 nước (chốt 30/11/2026).
 - **Camera khi live** (chốt 30/11/2026): tập trung vào nước của người xem để người xem tương tác; lâu lâu lướt sang 4 nước còn lại rồi quay về nước chính. Khi nước người xem đánh hoặc bị đánh, camera theo trận đánh.
 - Không giới hạn số người xem trong mỗi phe.
 
@@ -96,8 +96,7 @@ Hai file zip nằm trong thư mục `Resources/`. Khi dựng M0 cần giải né
    - Sông rộng 1 ô, cứ khoảng 10 ô có một cầu; đảo nối vào đất liền bằng cầu.
    - Đã chốt: 15 nước chơi được, mỗi trận bốc 5 nước khớp 5 màu Tiny Swords, các nước còn lại là đất trung lập (xem mục 3). Chạm thẻ nước để lướt tới, có nút Toàn cảnh và bản đồ nhỏ.
    - Chưa có Iceland. Phần Bắc Phi và Tiểu Á hiện mờ, không đi được.
-6. Hết 10 phút mà vẫn còn nhiều nước thì xử lý thế nào (đang tạm cho nước mạnh nhất thắng).
-7. Thời gian lính donate tồn tại và giới hạn số đơn vị tối đa mỗi trận (chưa quyết định).
+6. Thời gian lính donate tồn tại và giới hạn số đơn vị tối đa mỗi trận (chưa quyết định).
 
 ## 8. Prompt để tiếp tục ở phiên khác
 

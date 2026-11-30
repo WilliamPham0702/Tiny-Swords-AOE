@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LOSE_SPEEDUP, MATCH_SECONDS, PREP_SECONDS } from '../src/game/config';
+import { LOSE_SPEEDUP, MATCH_SECONDS } from '../src/game/config';
 import { MatchFlow, type FlowEvent } from '../src/game/flow';
 import { createMatch } from '../src/game/match';
 import { mulberry32 } from '../src/game/rng';
@@ -12,7 +12,7 @@ function run(seed: number, tiles = 60) {
   const flow = new MatchFlow(setup, () => tiles, mulberry32(seed + 1));
   const events: FlowEvent[] = [];
   let real = 0;
-  while (flow.phase !== 'over' && real < 2 * MATCH_SECONDS) {
+  while (flow.phase !== 'over' && real < 4 * MATCH_SECONDS) {
     events.push(...flow.advance(1 / 30));
     real += 1 / 30;
   }
@@ -61,11 +61,20 @@ describe('diễn biến trận', () => {
     expect(sawLoss && sawWin).toBe(true);
   });
 
-  it('đường xa quá thì hết giờ, nước mạnh nhất thắng', () => {
-    const { flow } = run(3, 5000);
-    expect(flow.phase).toBe('over');
-    expect(flow.time).toBeGreaterThanOrEqual(MATCH_SECONDS);
-    expect(flow.time).toBeGreaterThan(PREP_SECONDS);
-    expect(flow.alive).toContain(flow.winner);
+  it('hết giờ mà còn nhiều nước thì tua nhanh, đánh tiếp tới khi còn 1 nước', () => {
+    let sawOvertime = false;
+    for (let seed = 1; seed <= 8; seed++) {
+      const { flow, events } = run(seed, 800);
+      if (events.some((e) => e.type === 'speedup' && e.reason === 'overtime')) sawOvertime = true;
+      expect(flow.phase).toBe('over');
+      expect(flow.time).toBeGreaterThan(MATCH_SECONDS);
+      const speedups = events.filter((e) => e.type === 'speedup');
+      // Chỉ tăng tốc một lần: do người xem thua trước, hoặc do hết giờ.
+      expect(speedups).toHaveLength(1);
+      expect(flow.timeScale).toBe(LOSE_SPEEDUP);
+      expect(flow.alive).toEqual([flow.winner]);
+      expect(flow.eliminated).toHaveLength(4);
+    }
+    expect(sawOvertime).toBe(true);
   });
 });

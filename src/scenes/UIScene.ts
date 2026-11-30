@@ -124,7 +124,7 @@ export class UIScene extends Phaser.Scene {
     const clock = (sec: number) => `${Math.floor(sec / 60)}:${Math.floor(sec % 60).toString().padStart(2, '0')}`;
     const boost = flow.timeScale > 1 ? `  ⏩x${flow.timeScale}` : '';
     if (flow.phase === 'prep') this.timerText.setText(`Chuẩn bị ${clock(flow.prepRemaining)}${boost}`);
-    else if (flow.phase === 'war') this.timerText.setText(`⚔ ${clock(flow.remaining)}${boost}`);
+    else if (flow.phase === 'war') this.timerText.setText(flow.remaining > 0 ? `⚔ ${clock(flow.remaining)}${boost}` : `Hết giờ${boost}`);
     else this.timerText.setText('Hết trận');
 
     let status = '';
@@ -148,7 +148,8 @@ export class UIScene extends Phaser.Scene {
   private onFlowEvent(e: FlowEvent): void {
     if (e.type === 'war') this.flash('Hết giờ chuẩn bị · Chiến tranh bắt đầu!');
     else if (e.type === 'battle-end') this.flash(`${this.name(e.winner)} thắng · ${this.name(e.loser)} bị loại`);
-    else if (e.type === 'speedup') this.flash(`Nước người xem đã thua · tua nhanh x${e.factor}`);
+    else if (e.type === 'speedup')
+      this.flash(e.reason === 'overtime' ? `Hết giờ · tua nhanh x${e.factor} tới khi còn 1 nước` : `Nước người xem đã thua · tua nhanh x${e.factor}`);
     else if (e.type === 'over') {
       const text = e.viewerWon
         ? `🏆 NGƯỜI XEM THẮNG!\n${this.name(e.winner)} là nước cuối cùng`
