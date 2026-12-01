@@ -20,7 +20,45 @@ struct MiniDot: Equatable {
     let viewer: Bool
 }
 
+/// Chọn lính để ra lệnh: một loại, hoặc tất cả.
+enum ArmyPick: Equatable {
+    case type(SoldierType)
+    case all
+
+    var soldierType: SoldierType? {
+        if case let .type(t) = self { return t }
+        return nil
+    }
+}
+
+/// Một dòng trong bảng xây dựng.
+struct BuildRow: Identifiable, Equatable {
+    let id: String
+    let action: BuildAction
+    let image: String
+    let title: String
+    let detail: String
+    let cost: Cost?
+    /// Lý do không xây / nâng được (nil = được, hoặc chỉ thiếu tài nguyên).
+    let status: String?
+    let enabled: Bool
+    let isNew: Bool
+}
+
 struct HUDSnapshot: Equatable {
+    /// Bảng xây dựng của nước bạn.
+    var build: [BuildRow] = []
+    var castleLevel = 1
+    var myWood = 0
+    var myMeat = 0
+    var soldierCap = 0
+    /// Kiếm sĩ, cung thủ, kỵ thương của nước bạn.
+    var army = [0, 0, 0]
+    var ordered = 0
+    var pick: ArmyPick?
+    var canCommand = false
+    var myTeam = TeamColor.blue
+    var onOwnMap = false
     var chips: [HUDChip] = []
     var focusColor: UInt32 = 0xFFFFFF
     var focusAlive = true
@@ -72,6 +110,8 @@ final class GameScene: SKScene {
     private var lastTouch: CGPoint?
     private var dragging = false
     private var focusCode: String?
+    /// Lính đang chọn để ra lệnh (chạm bản đồ để đi tới).
+    private(set) var pick: ArmyPick?
 
     init(viewSize: CGSize) {
         europe = EuropeMap.shared!
@@ -115,6 +155,7 @@ final class GameScene: SKScene {
         }
         overview.applyMatch(m)
         armyPath = []
+        pick = nil
         flow = MatchFlow(setup: m, travelTiles: { [unowned self] a, b in self.pathBetween(a, b).count }, rand: Mulberry32(seed: seed ^ 0x5EED))
         director = CameraDirector()
         space = ""
@@ -146,10 +187,13 @@ final class GameScene: SKScene {
         updateArmy()
         let simDt = min(0.5, dt * fast * flow.timeScale)
         for (code, lv) in locals {
-            lv.setSoldiers(flow.economy[code]?.soldiers ?? 0)
+            lv.setSoldiers(flow.economy[code] ?? Economy())
+            if let t = flow.towns[code] { lv.syncTown(t) }
             lv.setStrength(flow.strength[code] ?? 0)
             let war = flow.battle.map { $0.attacker == code || $0.defender == code } ?? false
-            lv.update(simDt, war: war, visible: space == code, now: now)
+            var sel: ((SoldierType) -> Bool)?
+            if lv.viewer, let p = pick { sel = { t in p == .all || p == .type(t) } }
+            lv.update(simDt, war: war, visible: space == code, now: now, selected: sel)
         }
         if let target = director.update(dt, flow) { steer(target, dt) }
         hudTimer += dt
@@ -318,6 +362,41 @@ final class GameScene: SKScene {
 
     func focus(_ code: String) { director.takeManual(.country(code)) }
 
+    // MARK: - Xây dựng, ra lệnh cho lính
+
+    /// Người chơi bấm xây / nâng cấp. Trả về câu báo kết quả.
+    func perform(_ action: BuildAction) -> String? {
+        guard let m = match, let flow, let b = flow.perform(m.viewer, action) else { return nil }
+        pushHUD()
+        return b.level == 1 ? "Đã xây \(b.kind.title)" : "\(b.kind.title) lên cấp \(b.level)"
+    }
+
+    /// Chọn lính (chạm lại đúng loại đang chọn thì bỏ chọn). Chọn thì camera về bản đồ nước bạn.
+    func select(_ p: ArmyPick?) {
+        pick = p == pick ? nil : p
+        if pick != nil, let m = match { director.takeManual(.country(m.viewer)) }
+        pushHUD()
+    }
+
+    /// Chụp ảnh kiểm tra trên CI: chọn tất cả lính và cho đi tới một chỗ cạnh thành.
+    func demoCommand() {
+        guard let m = match, let lv = locals[m.viewer] else { return }
+        pick = .all
+        let cap = lv.map.capital
+        for (dc, dr) in [(4, 4), (-4, 4), (3, 6), (-3, 6), (0, 6)] where lv.map.walkable(cap.col + dc, cap.row + dr) {
+            if lv.command(nil, at: CGPoint(x: CGFloat(cap.col + dc) * 64 + 32, y: -(CGFloat(cap.row + dr) * 64 + 32))) > 0 { break }
+        }
+        pushHUD()
+    }
+
+    /// Lính đang chọn thôi theo lệnh, về tuần tra.
+    func releasePick() {
+        guard let m = match, let lv = locals[m.viewer] else { return }
+        lv.sim.release(pick?.soldierType)
+        pick = nil
+        pushHUD()
+    }
+
     // MARK: - Kéo một ngón
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -342,6 +421,16 @@ final class GameScene: SKScene {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        // Chạm (không kéo) khi đang chọn lính, trên bản đồ nước bạn: lính đi tới chỗ chạm.
+        if !dragging, !switching, let p = pick, let t = touches.first, let m = match, space == m.viewer,
+           flow?.alive.contains(m.viewer) == true, let lv = locals[m.viewer] {
+            let n = lv.command(p.soldierType, at: t.location(in: lv.root))
+            if n > 0 {
+                director.takeManual(.country(m.viewer))
+            } else {
+                onFlash?("Lính không tới được chỗ đó")
+            }
+        }
         touchStart = nil
         lastTouch = nil
         dragging = false
@@ -350,6 +439,43 @@ final class GameScene: SKScene {
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { touchesEnded(touches, with: event) }
 
     // MARK: - HUD
+
+    private func buildRow(_ o: BuildOffer, _ t: Town, _ dir: String) -> BuildRow {
+        let img: String
+        switch o.kind {
+        case .castle: img = "Castle"
+        case .house: img = "House\(max(1, min(3, o.level)))"
+        case .barracks: img = "Barracks"
+        case .archery: img = "Archery"
+        case .tower: img = "Tower"
+        case .monastery: img = "Monastery"
+        }
+        let next = o.level + 1
+        var detail = o.kind.role
+        if o.kind.trains {
+            let now = o.level > 0 ? "Ra 1 lính mỗi \(Int(Town.spawnInterval(o.level))) giây" : "Ra 1 lính mỗi \(Int(Town.spawnInterval(1))) giây"
+            detail = o.kind == .barracks ? "\(now) · từ cấp 2 thêm Kỵ thương" : now
+            if o.level > 0 && next <= o.kind.maxLevel { detail += " · cấp \(next): \(Int(Town.spawnInterval(next))) giây" }
+        } else if o.kind == .castle {
+            detail = "Lính tối đa \(t.soldierCap) · mở khóa công trình"
+        }
+        var status: String?
+        switch o.block {
+        case .maxed: status = "Cấp tối đa"
+        case let .needCastle(n): status = "Cần Thành chính cấp \(n)"
+        case .limit: status = "Đủ nhà · lên cấp Thành để xây thêm"
+        case .closed: status = "Không xây được nữa"
+        case .resources, .none: status = nil
+        }
+        let title = o.level == 0 ? o.kind.title : "\(o.kind.title) · Cấp \(o.level)/\(o.kind.maxLevel)"
+        let id: String
+        switch o.action {
+        case let .build(k): id = "new-\(k.rawValue)-\(o.block == .limit ? "limit" : "ok")"
+        case let .upgrade(i): id = "b\(i)"
+        }
+        return BuildRow(id: id, action: o.action, image: "\(dir)/\(img).png", title: title, detail: detail,
+                        cost: o.block == .maxed ? nil : o.cost, status: status, enabled: o.block == nil, isNew: o.level == 0)
+    }
 
     private func clock(_ sec: Double) -> String {
         let s = Int(sec)
@@ -391,6 +517,21 @@ final class GameScene: SKScene {
         } else if flow.phase == .war {
             h.status = "Còn \(flow.alive.count) nước · chọn lượt đánh tiếp"
         }
+        let me = m.viewer
+        if let t = flow.towns[me], let e = flow.economy[me] {
+            let dir = "free/Buildings/\(m.country(me)?.color.rawValue ?? "Blue")_Buildings"
+            h.build = flow.offers(me).map { o in buildRow(o, t, dir) }
+            h.castleLevel = t.castleLevel
+            h.myTeam = m.country(me)?.color ?? .blue
+            h.myWood = Int(e.wood)
+            h.myMeat = Int(e.meat)
+            h.soldierCap = t.soldierCap
+            h.army = SoldierType.allCases.map { e.count($0) }
+        }
+        h.ordered = locals[me]?.sim.soldiers.filter { $0.order != nil }.count ?? 0
+        h.pick = pick
+        h.canCommand = flow.alive.contains(me) && flow.phase != .over
+        h.onOwnMap = space == me
         h.dots = m.countries.compactMap { mc in
             europe.info(mc.code).map { MiniDot(col: Double($0.capital.col), row: Double($0.capital.row), color: mc.color.rgb, viewer: mc.code == m.viewer) }
         }
