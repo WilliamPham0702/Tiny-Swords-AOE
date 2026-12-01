@@ -1,11 +1,12 @@
 // Xây dựng và thăng cấp công trình của một nước.
 //
 // - Thành chính có 5 cấp, mỗi cấp mở một loại nhà: 1 Nhà dân + Doanh trại, 2 Trường bắn, 3 Tháp canh,
-//   4 Tu viện, 5 Đồn gác. Cấp thành chỉ quyết định loại nhà nào xây được; nhà mới xây luôn cấp 1 và
-//   nâng cấp riêng từng nhà (chạm vào nhà), không phụ thuộc cấp thành. Thành luôn to hơn mọi nhà khác.
-// - Lính có 0 đến 3 sao theo cấp công trình ra lính lúc đó (lính ban đầu 0 sao); Vua có sao theo cấp thành.
+//   4 Tu viện, 5 Đồn gác. Thành càng cao xây được càng nhiều nhà mỗi loại. Nhà mới xây luôn cấp 1 và
+//   nâng cấp riêng từng nhà (chạm vào nhà). Thành luôn to hơn mọi nhà khác.
+// - Lính mua theo số lượng ở nhà luyện, ra lần lượt; nhà cấp càng cao luyện càng nhanh. Lính mới luôn cấp 1;
+//   nâng cấp theo loại lính (như nghiên cứu): mọi lính loại đó, cả lính luyện sau, cùng lên cấp. Vua có sao theo cấp thành.
 // - Công trình khác có 3 cấp. Mỗi lần xây / nâng cấp tốn gỗ và thịt khác nhau.
-// - Doanh trại ra Kiếm sĩ (từ cấp 2 xen thêm Kỵ thương), Trường bắn ra Cung thủ. Cấp càng cao ra lính càng nhanh.
+// - Doanh trại luyện Kiếm sĩ (từ cấp 2 thêm Kỵ thương), Trường bắn luyện Cung thủ.
 // - Nhà dân: thêm chỗ cho thợ và lính. Tháp canh, Tu viện: cộng sức mạnh.
 
 public struct Cost: Sendable, Equatable {
@@ -34,8 +35,8 @@ public enum BuildingKind: String, CaseIterable, Sendable {
         switch self {
         case .castle: return "Mở khóa công trình, thêm chỗ cho lính"
         case .house: return "Thêm thợ (gỗ, thịt) và chỗ cho lính"
-        case .barracks: return "Ra Kiếm sĩ, từ cấp 2 thêm Kỵ thương"
-        case .archery: return "Ra Cung thủ"
+        case .barracks: return "Luyện Kiếm sĩ, từ cấp 2 luyện thêm Kỵ thương"
+        case .archery: return "Luyện Cung thủ"
         case .tower: return "+\(Int(Kingdom.towerBonus)) sức mạnh mỗi cấp"
         case .monastery: return "+\(Int(Kingdom.monasteryBonus)) sức mạnh mỗi cấp"
         case .fort: return "+\(Int(Kingdom.fortBonus)) sức mạnh mỗi cấp"
@@ -81,9 +82,47 @@ public enum BuildingKind: String, CaseIterable, Sendable {
     public var trains: Bool { self == .barracks || self == .archery }
 }
 
+extension SoldierType {
+    public var title: String {
+        switch self {
+        case .warrior: return "Kiếm sĩ"
+        case .archer: return "Cung thủ"
+        case .lancer: return "Kỵ thương"
+        }
+    }
+
+    /// Giá luyện một lính.
+    public var cost: Cost {
+        switch self {
+        case .warrior: return Cost(30, 40)
+        case .archer: return Cost(45, 25)
+        case .lancer: return Cost(55, 55)
+        }
+    }
+
+    /// Công trình luyện loại lính này.
+    public var trainedAt: BuildingKind { self == .archer ? .archery : .barracks }
+
+    /// Cấp công trình cần có để luyện (Kỵ thương cần doanh trại cấp 2).
+    public var needsBuildingLevel: Int { self == .lancer ? 2 : 1 }
+
+    /// Giá nâng cả loại lính lên `level` (2 hoặc 3). Nâng một lần là mọi lính loại đó, cả lính luyện sau, đều lên cấp.
+    public func upgradeCost(level: Int) -> Cost? {
+        let table: [Cost]
+        switch self {
+        case .warrior: table = [Cost(200, 150), Cost(400, 300)]
+        case .archer: table = [Cost(220, 150), Cost(450, 300)]
+        case .lancer: table = [Cost(260, 200), Cost(500, 380)]
+        }
+        return level >= 2 && level <= 3 ? table[level - 2] : nil
+    }
+}
+
 public enum Kingdom {
-    /// Giây game giữa hai lính theo cấp công trình (chia cho hệ số Tốc độ).
-    public static let spawnSeconds = [40.0, 26.0, 16.0]
+    /// Giây game để luyện xong một lính theo cấp công trình (chia cho hệ số Tốc độ).
+    public static let spawnSeconds = [12.0, 8.0, 5.0]
+    /// Mua một lần tối đa bấy nhiêu lính.
+    public static let maxBatch = 10
     public static let towerBonus = 25.0
     public static let monasteryBonus = 20.0
     public static let fortBonus = 35.0
@@ -140,8 +179,10 @@ public struct Town: Sendable, Equatable {
     private var nextId = 0
     /// Giây đã tích luỹ của từng công trình ra lính (theo id).
     var timers: [Int: Double] = [:]
-    /// Số lính doanh trại đã ra (để xen Kỵ thương).
-    var barracksMade = 0
+    /// Hàng chờ luyện lính của từng công trình.
+    public private(set) var queues: [Int: [SoldierType]] = [:]
+    /// Cấp từng loại lính (1 đến 3), cũng là số sao.
+    public private(set) var unitLevels: [SoldierType: Int] = [:]
 
     public init() {
         add(.castle)
@@ -167,6 +208,12 @@ public struct Town: Sendable, Equatable {
         }
         buildings.remove(at: i)
         timers[id] = nil
+        // Lính đang chờ luyện ở nhà bị phá: hoàn tiền.
+        for t in queues[id] ?? [] {
+            e.wood += Double(t.cost.wood)
+            e.meat += Double(t.cost.meat)
+        }
+        queues[id] = nil
         e.wood += Double(wood)
         e.meat += Double(meat)
         return Cost(wood, meat)
@@ -185,7 +232,9 @@ public struct Town: Sendable, Equatable {
     public func maxCount(_ kind: BuildingKind) -> Int {
         switch kind {
         case .house: return castleLevel + 2
-        default: return 1
+        case .castle: return 1
+        // Thành càng cao xây được càng nhiều: mỗi cấp thành thêm một nhà mỗi loại đã mở.
+        default: return max(0, castleLevel - kind.unlockCastle + 1)
         }
     }
 
@@ -201,10 +250,51 @@ public struct Town: Sendable, Equatable {
             + Double(castleLevel - 1) * Kingdom.castleBonus
     }
 
-    /// Sao của lính `type` ra lúc này: cấp công trình ra loại lính đó (0 nếu chưa có), tối đa 3.
-    public func stars(for type: SoldierType) -> Int {
-        let kind: BuildingKind = type == .archer ? .archery : .barracks
-        return min(Kingdom.maxStars, buildings.filter { $0.kind == kind }.map(\.level).max() ?? 0)
+    /// Cấp (= số sao) của loại lính: mọi lính mới luyện đều cấp 1, nâng cấp theo loại.
+    public func unitLevel(_ type: SoldierType) -> Int { unitLevels[type] ?? 1 }
+
+    public func stars(for type: SoldierType) -> Int { unitLevel(type) }
+
+    /// Số lính đang chờ luyện.
+    public var queued: Int { queues.values.reduce(0) { $0 + $1.count } }
+
+    public func queued(_ type: SoldierType) -> Int { queues.values.reduce(0) { $0 + $1.filter { $0 == type }.count } }
+
+    /// Công trình luyện được loại lính này (đủ cấp).
+    public func trainers(_ type: SoldierType) -> [Building] {
+        buildings.filter { $0.kind == type.trainedAt && $0.level >= type.needsBuildingLevel }
+    }
+
+    /// Mua được tối đa bao nhiêu lính loại này lúc này (theo chỗ trống, tiền, tối đa một lần).
+    public func maxTrain(_ type: SoldierType, _ e: Economy) -> Int {
+        if trainers(type).isEmpty { return 0 }
+        let room = soldierCap - e.soldiers - queued
+        let c = type.cost
+        let money = min(c.wood > 0 ? Int(e.wood) / c.wood : 99, c.meat > 0 ? Int(e.meat) / c.meat : 99)
+        return max(0, min(room, money, Kingdom.maxBatch))
+    }
+
+    /// Mua `count` lính loại `type`: trả tiền, chia vào hàng chờ của các công trình luyện (nhà ngắn hàng nhất trước).
+    mutating func train(_ type: SoldierType, _ count: Int, _ e: inout Economy) -> Int {
+        let n = min(count, maxTrain(type, e))
+        guard n > 0 else { return 0 }
+        for _ in 0..<n {
+            guard let b = trainers(type).min(by: { (queues[$0.id]?.count ?? 0, -$0.level) < (queues[$1.id]?.count ?? 0, -$1.level) }) else { break }
+            queues[b.id, default: []].append(type)
+            e.wood -= Double(type.cost.wood)
+            e.meat -= Double(type.cost.meat)
+        }
+        return n
+    }
+
+    /// Nâng cấp cả loại lính. Trả về cấp mới.
+    mutating func research(_ type: SoldierType, _ e: inout Economy) -> Int? {
+        let next = unitLevel(type) + 1
+        guard count(type.trainedAt) > 0, let c = type.upgradeCost(level: next), e.afford(c) else { return nil }
+        e.wood -= Double(c.wood)
+        e.meat -= Double(c.meat)
+        unitLevels[type] = next
+        return next
     }
 
     /// Sao của Vua theo cấp thành: 1 → 0 sao, 2 → 1, 3 → 2, 4 và 5 → 3.
@@ -224,7 +314,8 @@ public struct Town: Sendable, Equatable {
             else if !e.afford(cost!) { block = .resources }
             out.append(BuildOffer(action: .upgrade(b.id), kind: b.kind, level: b.level, cost: cost, block: block))
         }
-        for k in BuildingKind.allCases where k != .castle && count(k) < maxCount(k) {
+        // Loại chưa mở vẫn hiện (khóa) để người chơi biết lên cấp thành sẽ có.
+        for k in BuildingKind.allCases where k != .castle && count(k) < max(maxCount(k), castleLevel < k.unlockCastle ? 1 : 0) {
             let cost = k.cost(level: 1)!
             var block: BuildBlock?
             if !open { block = .closed }
@@ -232,9 +323,11 @@ public struct Town: Sendable, Equatable {
             else if !e.afford(cost) { block = .resources }
             out.append(BuildOffer(action: .build(k), kind: k, level: 0, cost: cost, block: block))
         }
-        // Nhà dân đã đủ số lượng: cho biết lên cấp thành sẽ xây thêm được.
-        if count(.house) >= maxCount(.house) && castleLevel < BuildingKind.castle.maxLevel {
-            out.append(BuildOffer(action: .build(.house), kind: .house, level: 0, cost: BuildingKind.house.cost(level: 1), block: .limit))
+        // Loại đã đủ số lượng: cho biết lên cấp thành sẽ xây thêm được.
+        if castleLevel < BuildingKind.castle.maxLevel {
+            for k in BuildingKind.allCases where k != .castle && count(k) > 0 && count(k) >= maxCount(k) {
+                out.append(BuildOffer(action: .build(k), kind: k, level: 0, cost: k.cost(level: 1), block: .limit))
+            }
         }
         return out
     }
@@ -255,26 +348,53 @@ public struct Town: Sendable, Equatable {
         }
     }
 
-    /// Ra lính theo thời gian. `k` là hệ số Tốc độ.
-    mutating func train(_ dt: Double, _ k: Double, _ e: inout Economy) {
+    /// Luyện lính theo hàng chờ: mỗi công trình luyện lần lượt từng lính, cấp càng cao càng nhanh. `k` là hệ số Tốc độ.
+    mutating func step(_ dt: Double, _ k: Double, _ e: inout Economy) {
         for b in buildings where b.kind.trains {
+            guard let q = queues[b.id], let type = q.first else {
+                timers[b.id] = 0
+                continue
+            }
             let every = Town.spawnInterval(b.level)
             var t = (timers[b.id] ?? 0) + dt * k
-            if t >= every {
-                if e.soldiers < soldierCap {
-                    t -= every
-                    if b.kind == .archery {
-                        e.archers += 1
-                    } else {
-                        barracksMade += 1
-                        if b.level >= 2 && barracksMade % 3 == 0 { e.lancers += 1 } else { e.warriors += 1 }
-                    }
-                } else {
-                    t = every
+            if t >= every && e.soldiers < soldierCap {
+                t -= every
+                queues[b.id] = Array(q.dropFirst())
+                switch type {
+                case .warrior: e.warriors += 1
+                case .archer: e.archers += 1
+                case .lancer: e.lancers += 1
                 }
+            } else if t >= every {
+                t = every
             }
             timers[b.id] = t
         }
+    }
+
+    /// Thời gian còn lại để luyện xong toàn bộ hàng chờ (giây game).
+    public func queueSeconds(_ type: SoldierType? = nil) -> Double {
+        var worst = 0.0
+        for b in buildings where b.kind.trains {
+            let q = queues[b.id] ?? []
+            if q.isEmpty { continue }
+            if let type, !q.contains(type) { continue }
+            worst = max(worst, Double(q.count) * Town.spawnInterval(b.level) - (timers[b.id] ?? 0))
+        }
+        return max(0, worst)
+    }
+
+    /// Máy tự luyện lính và nâng cấp lính khi dư tiền.
+    func aiArmy(_ e: Economy, _ rand: () -> Double) -> (train: SoldierType?, research: SoldierType?) {
+        let kinds = SoldierType.allCases.filter { !trainers($0).isEmpty }
+        if let t = kinds.filter({ unitLevel($0) < 3 && (($0.upgradeCost(level: unitLevel($0) + 1).map { e.wood > Double($0.wood) * 1.6 && e.meat > Double($0.meat) * 1.6 }) ?? false) }).first {
+            return (nil, t)
+        }
+        if queued < 2, !kinds.isEmpty {
+            let t = kinds[Int(rand() * Double(kinds.count)) % kinds.count]
+            if maxTrain(t, e) > 0 && e.wood > Double(t.cost.wood) + 60 { return (t, nil) }
+        }
+        return (nil, nil)
     }
 
     /// Máy tự xây: mua món đầu tiên đủ tiền theo thứ tự ưu tiên, nhưng chừa tiền để lên cấp thành.

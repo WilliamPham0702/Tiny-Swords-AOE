@@ -44,12 +44,14 @@ public final class SimUnit {
     public var moving = false
     public var home: Pt
     public var escortCd = 0.0
+    /// Cận vệ đang bước theo Vua (để không giật khi gần tới chỗ).
+    public var escortMoving = false
     /// Vua đang đứng trên tường thành (vẽ đè lên thành).
     public var onWall = false
     /// Điểm người chơi ra lệnh đi tới (nil = tự do: tuần tra, hộ tống, tập hợp).
     public var order: Pt?
-    /// Sao 0 đến 3: mỗi sao thêm máu và sức đánh.
-    public var stars = 0
+    /// Sao (cấp) 1 đến 3 với lính, 1 đến 5 với Vua: mỗi sao trên 1 thêm máu và sức đánh.
+    public var stars = 1
     /// Giây kể từ lần đánh / bị đánh gần nhất (đủ lâu thì hồi máu).
     public var calm = 99.0
     /// Quãng đường lao tới mục tiêu (Kỵ thương lao đủ xa thì cú đâm đầu mạnh gấp đôi).
@@ -138,6 +140,10 @@ public enum SIM {
     public static let kingRoam = 3.0
     public static let kingSight = 3.0
     public static let escortRange = 2.5
+    /// Vòng hào quang: Vua Cung thủ hồi máu (phần máu mỗi giây), Vua Kiếm sĩ tăng sát thương, Vua Kỵ thương tăng tốc.
+    public static let auraHeal = 0.06
+    public static let auraDamage = 1.3
+    public static let auraSpeed = 1.3
     public static let escortMax = 6
     public static let escortFor = 25.0
     public static let escortCooldown = 20.0
@@ -147,7 +153,8 @@ public final class LocalSim {
     public private(set) var units: [SimUnit] = []
     /// Tổng số quái lính đã hạ.
     public private(set) var kills = 0
-    public let castle: (col: Int, row: Int)
+    /// Ô thành chính (đổi được khi người chơi dời thành).
+    public private(set) var castle: (col: Int, row: Int)
     private var nextId = 1
     private var ownCells: [(c: Int, r: Int)] = []
     private let grid: SimGrid
@@ -176,15 +183,70 @@ public final class LocalSim {
         return u
     }
 
+    /// Máu tối đa của lính theo cấp.
+    static func soldierHp(_ stars: Int) -> Double { SIM.soldierHp * (1 + Kingdom.starBonus * Double(max(0, stars - 1))) }
+
+    /// Thêm lính. `at`: chỗ lính xuất hiện (cửa nhà luyện); nil thì quanh cổng thành.
     @discardableResult
-    public func addSoldier(_ type: SoldierType, stars: Int = 0) -> SimUnit {
+    public func addSoldier(_ type: SoldierType, stars: Int = 1, at: Pt? = nil) -> SimUnit {
         let a = rand.next() * .pi * 2
-        let s = max(0, min(Kingdom.maxStars, stars))
-        let u = make(.soldier, type, Double(castle.col) + 0.5 + cos(a) * 1.5, Double(castle.row) + 1.5 + sin(a) * 0.8,
-                     SIM.soldierHp * (1 + Kingdom.starBonus * Double(s)))
+        let s = max(1, min(Kingdom.maxStars, stars))
+        let p = at ?? Pt(Double(castle.col) + 0.5 + cos(a) * 1.5, Double(castle.row) + 1.5 + sin(a) * 0.8)
+        let u = make(.soldier, type, p.x, p.y, LocalSim.soldierHp(s))
         u.stars = s
         u.home = gate
+        if at != nil {
+            // Mới ra khỏi nhà: đứng một chút trước cửa rồi mới đi.
+            u.wait = 0.8
+            u.state = .rest
+        }
         return u
+    }
+
+    /// Nâng cấp cả loại lính: mọi lính loại đó lên sao mới (giữ tỉ lệ máu).
+    public func setStars(_ type: SoldierType, _ stars: Int) {
+        let s = max(1, min(Kingdom.maxStars, stars))
+        for u in units where u.kind == .soldier && u.type == type && u.stars != s {
+            let mx = LocalSim.soldierHp(s)
+            u.hp = u.state == .dead ? u.hp : u.hp / u.maxHp * mx
+            u.maxHp = mx
+            u.stars = s
+        }
+    }
+
+    /// Dời thành chính sang ô khác: lính, Vua lấy cổng mới làm nhà.
+    public func moveCastle(to c: (col: Int, row: Int)) {
+        castle = c
+        let g = gate
+        for u in units where u.kind == .soldier { u.home = g }
+        if let k = king {
+            k.home = Pt(g.x, g.y + 0.3)
+            k.onWall = false
+            if k.order == nil {
+                k.path = []
+                if k.state != .dead { k.path = findPath(from: k.pos, to: (cell(g.x), cell(g.y))) }
+            }
+        }
+    }
+
+    // MARK: Vòng hào quang của Vua
+
+    /// Bán kính vòng hào quang dưới chân Vua (ô): sao càng nhiều vòng càng rộng.
+    public var auraRadius: Double {
+        guard let k = king, k.state != .dead else { return 0 }
+        return 1.6 + 0.4 * Double(k.stars)
+    }
+
+    /// Tâm vòng hào quang.
+    public var auraCenter: Pt? {
+        guard let k = king, k.state != .dead else { return nil }
+        return k.onWall ? gate : k.pos
+    }
+
+    /// Lính đứng trong vòng hào quang của Vua.
+    public func inAura(_ u: SimUnit) -> Bool {
+        guard u.kind == .soldier, u.state != .dead, let c = auraCenter else { return false }
+        return dist(u.pos, c) <= auraRadius
     }
 
     public func removeSoldier(_ type: SoldierType? = nil) {
@@ -266,7 +328,7 @@ public final class LocalSim {
     }
 
     /// Sao của Vua (theo cấp thành).
-    public func setKingStars(_ s: Int) { king?.stars = max(0, min(Kingdom.kingMaxStars, s)) }
+    public func setKingStars(_ s: Int) { king?.stars = max(1, min(Kingdom.kingMaxStars, s)) }
 
     /// Nước bị loại: Vua mất.
     public func removeKing() {
@@ -471,6 +533,8 @@ public final class LocalSim {
     private func stepSoldier(_ u: SimUnit, _ dt: Double, _ war: Bool) {
         // Không đánh nhau một lúc thì máu tự đầy dần.
         if u.calm >= SIM.calmAfter { u.hp = min(u.maxHp, u.hp + u.maxHp * SIM.regenFrac * dt) }
+        // Vua Cung thủ: vòng hồi máu, hồi cả lúc đang đánh.
+        if king?.type == .archer, inAura(u) { u.hp = min(u.maxHp, u.hp + u.maxHp * SIM.auraHeal * dt) }
         let tp = Temper.of(u.type)
 
         if u.order != nil {
@@ -516,6 +580,7 @@ public final class LocalSim {
         u.escortCd = max(0, u.escortCd - dt)
         let k = king
         let kingUp = k != nil && k!.state != .dead
+        let maxGuards = SIM.escortMax + (k?.stars ?? 0)
         if u.state == .escort {
             u.wait -= dt
             if !kingUp || u.wait <= 0 {
@@ -524,25 +589,32 @@ public final class LocalSim {
                 u.escortCd = SIM.escortCooldown
                 u.path = []
             } else if let k {
-                let guards = units.filter { $0.state == .escort }
+                // Chỗ đứng cố định theo id (không đổi khi lính khác vào / ra) quanh Vua.
+                let guards = units.filter { $0.state == .escort }.sorted { $0.id < $1.id }
                 let i = guards.firstIndex { $0 === u } ?? 0
                 let a = Double(i) / Double(max(1, guards.count)) * .pi * 2 + .pi / 2
                 let base = k.onWall ? gate : k.pos
-                let r = k.onWall ? 1.2 : 1.3
+                let r = min(auraRadius * 0.75, k.onWall ? 1.2 : 1.4)
                 let slot = Pt(base.x + cos(a) * r, base.y + 0.4 + sin(a) * r * 0.6)
                 let d = dist(u.pos, slot)
-                if d > 0.15 {
-                    moveTo(u, slot, d > 2 ? SIM.soldierSpeed * 1.3 : SIM.soldierSpeed, dt, free: dist(u.pos, base) < 3)
+                // Trễ (hysteresis): xa hơn 0.5 ô mới đi, tới gần 0.12 ô mới dừng, nên không giật.
+                if d > 0.5 || (u.escortMoving && d > 0.12) {
+                    u.escortMoving = true
+                    let speed = max(SIM.soldierSpeed, k.moving ? SIM.kingSpeed * 1.6 : 0) * (d > 2 ? 1.3 : 1)
+                    moveTo(u, slot, speed, dt, free: true)
+                    if d - speed * dt < 0.12 { u.escortMoving = false }
                 } else {
+                    u.escortMoving = false
                     u.faceLeft = k.faceLeft
                 }
                 return
             }
-        } else if let k, kingUp, u.escortCd <= 0,
-                  dist(u.pos, k.onWall ? gate : k.pos) < SIM.escortRange,
-                  units.filter({ $0.state == .escort }).count < SIM.escortMax {
+        } else if kingUp, u.escortCd <= 0, inAura(u),
+                  units.filter({ $0.state == .escort }).count < maxGuards {
+            // Ai bước vào vòng hào quang thì thành cận vệ, theo Vua.
             u.state = .escort
             u.wait = SIM.escortFor
+            u.escortMoving = true
             u.path = []
             return
         }
@@ -597,7 +669,7 @@ public final class LocalSim {
         }
         if d > reach {
             let before = u.pos
-            moveTo(u, t.pos, tp.chase, dt, free: true)
+            moveTo(u, t.pos, tp.chase * (king?.type == .lancer && inAura(u) ? SIM.auraSpeed : 1), dt, free: true)
             u.charge += dist(before, u.pos)
             return
         }
@@ -609,7 +681,11 @@ public final class LocalSim {
         attack(u, t, h)
     }
 
-    private func hit(_ u: SimUnit) -> Double { SIM.soldierHit * (1 + Kingdom.starBonus * Double(u.stars)) }
+    private func hit(_ u: SimUnit) -> Double {
+        let base = SIM.soldierHit * (1 + Kingdom.starBonus * Double(max(0, u.stars - 1)))
+        // Vua Kiếm sĩ: vòng tăng sát thương.
+        return king?.type == .warrior && inAura(u) ? base * SIM.auraDamage : base
+    }
 
     /// Người chơi ra lệnh cho Vua đi tới ô (c, r). Trả về true nếu đi được.
     @discardableResult

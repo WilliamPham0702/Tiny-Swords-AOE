@@ -139,38 +139,94 @@ final class KingdomTests: XCTestCase {
         XCTAssertEqual(BuildingKind.unlocked(at: 4), [.monastery])
         XCTAssertEqual(BuildingKind.unlocked(at: 5), [.fort])
         var t = Town()
-        XCTAssertEqual(t.stars(for: .warrior), 0)
+        // Lính mới luôn cấp 1, không phụ thuộc cấp nhà.
+        XCTAssertEqual(t.unitLevel(.warrior), 1)
         t.add(.barracks)
-        XCTAssertEqual(t.stars(for: .warrior), 1)
-        XCTAssertEqual(t.stars(for: .archer), 0)
+        let barracks = t.buildings.first { $0.kind == .barracks }!.id
+        t.raise(barracks)
+        t.raise(barracks)
+        XCTAssertEqual(t.unitLevel(.warrior), 1)
         XCTAssertEqual(t.kingStars, 1)
         let castle = t.buildings.first { $0.kind == .castle }!.id
         for _ in 0..<4 { t.raise(castle) }
         XCTAssertEqual(t.castleLevel, 5)
         XCTAssertEqual(t.kingStars, 5)
-        let barracks = t.buildings.first { $0.kind == .barracks }!.id
-        t.raise(barracks)
-        t.raise(barracks)
-        XCTAssertEqual(t.stars(for: .lancer), 3)
     }
 
-    func testHigherLevelTrainsFaster() {
+    func testCastleLevelAllowsMoreBuildings() {
+        var t = Town()
+        XCTAssertEqual(t.maxCount(.barracks), 1)
+        XCTAssertEqual(t.maxCount(.archery), 0)
+        let castle = t.buildings.first { $0.kind == .castle }!.id
+        t.raise(castle)
+        t.raise(castle)
+        XCTAssertEqual(t.maxCount(.barracks), 3)
+        XCTAssertEqual(t.maxCount(.archery), 2)
+        XCTAssertEqual(t.maxCount(.tower), 1)
+        var e = Economy()
+        e.wood = 5000
+        e.meat = 5000
+        XCTAssertNotNil(t.perform(.build(.barracks), &e))
+        XCTAssertNotNil(t.perform(.build(.barracks), &e))
+        XCTAssertNotNil(t.perform(.build(.barracks), &e))
+        XCTAssertNil(t.perform(.build(.barracks), &e))
+        XCTAssertEqual(t.count(.barracks), 3)
+        // Loại chưa mở vẫn hiện, khoá.
+        XCTAssertEqual(t.offers(e).first { $0.action == .build(.monastery) }?.block, .needCastle(4))
+    }
+
+    func testTrainQueueAndHigherLevelTrainsFaster() {
         var slow = Town(), fast = Town()
         slow.add(.barracks)
         fast.add(.barracks)
         let id = fast.buildings.first { $0.kind == .barracks }!.id
-        fast.raise(fast.buildings.first { $0.kind == .castle }!.id)
-        fast.raise(fast.buildings.first { $0.kind == .castle }!.id)
         fast.raise(id)
         fast.raise(id)
         var e1 = Economy(), e2 = Economy()
-        for _ in 0..<400 {
-            slow.train(0.25, 1, &e1)
-            fast.train(0.25, 1, &e2)
+        e1.wood = 1000; e1.meat = 1000
+        e2.wood = 1000; e2.meat = 1000
+        XCTAssertEqual(slow.maxTrain(.lancer, e1), 0)
+        XCTAssertEqual(slow.train(.warrior, 5, &e1), 5)
+        XCTAssertEqual(fast.train(.warrior, 5, &e2), 5)
+        XCTAssertEqual(e1.wood, 1000 - 5 * 30, accuracy: 0.001)
+        XCTAssertEqual(slow.queued, 5)
+        // 30 giây: cấp 1 (12 giây / lính) ra 2, cấp 3 (5 giây / lính) ra 5.
+        for _ in 0..<120 {
+            slow.step(0.25, 1, &e1)
+            fast.step(0.25, 1, &e2)
         }
-        XCTAssertEqual(e1.soldiers, 2)
-        XCTAssertEqual(e2.soldiers, 6)
-        XCTAssertGreaterThan(e2.lancers, 1)
+        XCTAssertEqual(e1.warriors, 2)
+        XCTAssertEqual(e2.warriors, 5)
+        XCTAssertEqual(fast.queued, 0)
+        XCTAssertGreaterThan(fast.maxTrain(.lancer, e2), 0)
+        // Phá nhà còn hàng chờ: hoàn tiền lính chưa ra.
+        let woodBefore = e1.wood
+        _ = slow.demolish(slow.buildings.first { $0.kind == .barracks }!.id, &e1)
+        XCTAssertEqual(e1.wood, woodBefore + 150 + 3 * 30, accuracy: 0.001)
+    }
+
+    func testResearchRaisesWholeType() {
+        let (f, me) = flow()
+        f.economy[me]!.wood = 5000
+        f.economy[me]!.meat = 5000
+        XCTAssertNil(f.research(me, .warrior))
+        f.perform(me, .build(.barracks))
+        XCTAssertEqual(f.train(me, .warrior, count: 3), 3)
+        let before = f.strength[me]!
+        f.advance(40)
+        let mid = f.strength[me]!
+        XCTAssertEqual(f.research(me, .warrior), 2)
+        XCTAssertEqual(f.towns[me]!.unitLevel(.warrior), 2)
+        XCTAssertGreaterThan(f.strength[me]!, mid)
+        XCTAssertGreaterThan(mid, before)
+        XCTAssertEqual(f.research(me, .warrior), 3)
+        XCTAssertNil(f.research(me, .warrior))
+        let sim = LocalSim(grid: SimGrid(cols: 10, rows: 10, step: { _, _, _, _ in true }, own: { _, _ in true }), castle: (5, 3), rand: Mulberry32(1))
+        let u = sim.addSoldier(.warrior)
+        XCTAssertEqual(u.stars, 1)
+        sim.setStars(.warrior, 3)
+        XCTAssertEqual(u.stars, 3)
+        XCTAssertGreaterThan(u.maxHp, SIM.soldierHp)
     }
 
     func testMachinesBuildByThemselves() {
@@ -213,6 +269,8 @@ final class UnitsTests: XCTestCase {
         XCTAssertEqual(k.maxHp, 1500)
         s.setKingStrength(300)
         XCTAssertEqual(s.king?.maxHp, 3000)
+        s.setKingStars(3)
+        XCTAssertEqual(s.auraRadius, 2.8, accuracy: 0.001)
         for _ in 0..<4 { s.addSoldier(.archer) }
         var escorted = false
         for _ in 0..<1200 {
@@ -220,6 +278,9 @@ final class UnitsTests: XCTestCase {
             if s.soldiers.contains(where: { $0.state == .escort }) { escorted = true }
         }
         XCTAssertTrue(escorted)
+        // Dời thành: lính lấy cổng mới làm nhà.
+        s.moveCastle(to: (s.castle.col + 1, s.castle.row))
+        XCTAssertTrue(s.soldiers.allSatisfy { $0.home == s.gate })
         s.removeKing()
         XCTAssertNil(s.king)
     }

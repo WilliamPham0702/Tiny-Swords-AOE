@@ -55,11 +55,39 @@ struct BuildRow: Identifiable, Equatable {
     var needCastle: Int?
     /// Thành chính: cấp kế tiếp mở loại nhà nào.
     var unlock: String?
+    var kind = BuildingKind.house
     /// Phá dỡ thì được hoàn lại bấy nhiêu (nil = không phá được: thành chính, hoặc chưa xây).
     var refund: Cost?
 }
 
+/// Một loại lính của nước bạn: số lượng, hàng chờ, cấp (sao), mua, nâng cấp.
+struct UnitInfo: Equatable, Identifiable {
+    let type: SoldierType
+    var id: String { type.rawValue }
+    var count = 0
+    var queued = 0
+    var level = 1
+    /// Mua tối đa được bấy nhiêu lúc này.
+    var maxTrain = 0
+    var cost = Cost(0, 0)
+    /// Giá nâng lên cấp kế tiếp (nil = đã tối đa).
+    var upgrade: Cost?
+    /// Đã có nhà luyện loại này (đủ cấp).
+    var canTrain = false
+    /// Có nhà luyện (để nâng cấp loại lính).
+    var hasHome = false
+    /// Giây luyện một lính ở nhà nhanh nhất; giây còn lại của hàng chờ.
+    var seconds = 0
+    var queueSeconds = 0
+    /// Vì sao chưa luyện được.
+    var needs: String?
+}
+
 struct HUDSnapshot: Equatable {
+    /// Lính từng loại: Kiếm sĩ, Cung thủ, Kỵ thương.
+    var units: [UnitInfo] = []
+    /// Còn chỗ cho bấy nhiêu lính (trừ lính đang chờ luyện).
+    var room = 0
     /// Bảng xây dựng của nước bạn.
     var build: [BuildRow] = []
     var castleLevel = 1
@@ -105,6 +133,8 @@ final class GameScene: SKScene {
     var onFlash: ((String) -> Void)?
     /// Người chơi chạm vào một công trình của mình (mã công trình) để mở bảng thăng cấp.
     var onBuildingTap: ((Int) -> Void)?
+    /// Người chơi chạm vào một lính của mình (mở bảng nâng cấp loại lính).
+    var onUnitTap: ((SoldierType) -> Void)?
     var onBanner: ((String?, Bool) -> Void)?
     /// Tua nhanh do người chơi chọn (1, 10, 30).
     var fast = 1.0
@@ -441,6 +471,24 @@ final class GameScene: SKScene {
         return b.level == 1 ? "Đã xây \(b.kind.title)" : "\(b.kind.title) lên cấp \(b.level)"
     }
 
+    /// Mua `count` lính loại `type` ở nhà luyện. Trả về câu báo.
+    func train(_ type: SoldierType, _ count: Int) -> String? {
+        guard let m = match, let flow else { return nil }
+        let n = flow.train(m.viewer, type, count: count)
+        pushHUD()
+        guard n > 0 else { return "Chưa mua được \(type.title)" }
+        let sec = Int((flow.towns[m.viewer]?.queueSeconds(type) ?? 0).rounded(.up))
+        return "Đã mua \(n) \(type.title) · xong sau \(sec) giây"
+    }
+
+    /// Nâng cấp cả loại lính (mọi lính loại đó, cả lính luyện sau).
+    func research(_ type: SoldierType) -> String? {
+        guard let m = match, let flow, let l = flow.research(m.viewer, type) else { return nil }
+        if let lv = locals[m.viewer], let e = flow.economy[m.viewer] { lv.setSoldiers(e, town: flow.towns[m.viewer]) }
+        pushHUD()
+        return "Mọi \(type.title) lên \(l) sao"
+    }
+
     /// Chọn lính (chạm lại đúng loại đang chọn thì bỏ chọn). Chọn thì camera về bản đồ nước bạn.
     func select(_ p: ArmyPick?) {
         pick = p == pick ? nil : p
@@ -656,7 +704,7 @@ final class GameScene: SKScene {
         pressId = nil
         if (event?.allTouches?.count ?? 1) == 1, pick == nil, let t = touches.first, let m = match, space == m.viewer,
            flow?.alive.contains(m.viewer) == true, let lv = locals[m.viewer],
-           let id = lv.buildingId(at: t.location(in: lv.root)), id != lv.castleBuildingId {
+           let id = lv.buildingId(at: t.location(in: lv.root)) {
             pressId = id
             pressAt = now
         }
@@ -722,6 +770,10 @@ final class GameScene: SKScene {
                   flow?.alive.contains(m.viewer) == true, let lv = locals[m.viewer], let id = lv.buildingId(at: t.location(in: lv.root)) {
             // Chạm vào công trình của mình: mở bảng thăng cấp.
             onBuildingTap?(id)
+        } else if !dragging, !switching, touches.count == 1, pick == nil, let t = touches.first, let m = match, space == m.viewer,
+                  flow?.alive.contains(m.viewer) == true, let lv = locals[m.viewer], let type = lv.soldierType(at: t.location(in: lv.root)) {
+            // Chạm vào lính của mình: mở bảng nâng cấp loại lính đó.
+            onUnitTap?(type)
         }
         touchStart = nil
         lastTouch = nil
@@ -743,11 +795,13 @@ final class GameScene: SKScene {
         let next = o.level + 1
         var detail = o.kind.role
         if o.kind.trains {
-            let now = o.level > 0 ? "Ra 1 lính mỗi \(Int(Town.spawnInterval(o.level))) giây" : "Ra 1 lính mỗi \(Int(Town.spawnInterval(1))) giây"
-            detail = o.kind == .barracks ? "\(now) · từ cấp 2 thêm Kỵ thương" : now
+            let now = "Luyện 1 lính mất \(Int(Town.spawnInterval(max(1, o.level)))) giây"
+            detail = o.kind == .barracks ? "\(now) · từ cấp 2 luyện thêm Kỵ thương" : now
             if o.level > 0 && next <= o.kind.maxLevel { detail += " · cấp \(next): \(Int(Town.spawnInterval(next))) giây" }
         } else if o.kind == .castle {
-            detail = "Lính tối đa \(t.soldierCap) · mỗi cấp mở một loại nhà"
+            detail = "Lính tối đa \(t.soldierCap) · mỗi cấp mở loại nhà mới, xây thêm được nhiều nhà hơn"
+        } else if o.level == 0 && o.block != .limit {
+            detail += " · có \(t.count(o.kind))/\(t.maxCount(o.kind))"
         }
         var status: String?
         switch o.block {
@@ -765,6 +819,7 @@ final class GameScene: SKScene {
         }
         var row = BuildRow(id: id, action: o.action, image: LocalView.buildingImage(o.kind, max(1, o.level), color), title: title, detail: detail,
                            cost: o.block == .maxed ? nil : o.cost, status: status, enabled: o.block == nil, isNew: o.level == 0)
+        row.kind = o.kind
         row.name = o.kind.title
         row.level = o.level
         row.maxLevel = o.kind.maxLevel
@@ -827,6 +882,27 @@ final class GameScene: SKScene {
             h.myMeat = Int(e.meat)
             h.soldierCap = t.soldierCap
             h.army = SoldierType.allCases.map { e.count($0) }
+            h.room = max(0, t.soldierCap - e.soldiers - t.queued)
+            h.units = SoldierType.allCases.map { type in
+                var u = UnitInfo(type: type)
+                u.count = e.count(type)
+                u.queued = t.queued(type)
+                u.level = t.unitLevel(type)
+                u.maxTrain = flow.canBuild(me) ? t.maxTrain(type, e) : 0
+                u.cost = type.cost
+                u.upgrade = type.upgradeCost(level: u.level + 1)
+                let homes = t.trainers(type)
+                u.canTrain = !homes.isEmpty
+                u.hasHome = t.count(type.trainedAt) > 0
+                u.seconds = Int(Town.spawnInterval(homes.map(\.level).max() ?? 1))
+                u.queueSeconds = Int(t.queueSeconds(type).rounded(.up))
+                if !u.hasHome {
+                    u.needs = "Cần \(type.trainedAt.title)"
+                } else if !u.canTrain {
+                    u.needs = "Cần \(type.trainedAt.title) cấp \(type.needsBuildingLevel)"
+                }
+                return u
+            }
         }
         h.ordered = locals[me]?.sim.soldiers.filter { $0.order != nil }.count ?? 0
         h.villagers = flow.economy[me]?.workers ?? 0
