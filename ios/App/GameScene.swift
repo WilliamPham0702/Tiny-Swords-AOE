@@ -93,6 +93,11 @@ struct HUDSnapshot: Equatable {
     var castleLevel = 1
     var myWood = 0
     var myMeat = 0
+    var myGold = 0
+    var myStone = 0
+    /// Số dân từng việc (theo Job.allCases).
+    var jobs = [0, 0, 0, 0, 0]
+    var warOn = false
     var soldierCap = 0
     /// Kiếm sĩ, cung thủ, kỵ thương của nước bạn.
     var army = [0, 0, 0]
@@ -263,8 +268,12 @@ final class GameScene: SKScene {
             let war = flow.battle.map { $0.attacker == code || $0.defender == code } ?? false
             var sel: ((SoldierType) -> Bool)?
             if lv.viewer, let p = pick { sel = { t in p == .all || p == .type(t) } }
-            lv.kingPicked = lv.viewer && pick == .king
-            lv.setVillagers(flow.economy[code]?.workers ?? 0)
+            lv.kingPicked = lv.viewer && (pick == .king || pick == .all)
+            lv.villagersPicked = lv.viewer && pick == .villagers
+            lv.setVillagers(flow.economy[code]?.jobs() ?? [:])
+            // Thịt lính mang về từ quái.
+            let meat = lv.sim.takeMeat()
+            if meat > 0 { flow.grant(code, meat: Double(meat)) }
             lv.update(simDt, war: war, visible: space == code, now: now, selected: sel)
         }
         if let target = director.update(dt, flow) { steer(target, dt) }
@@ -519,6 +528,9 @@ final class GameScene: SKScene {
         switch pick {
         case .king?: lv.sim.releaseKing()
         case .villagers?: lv.freeVillagers()
+        case .all?:
+            lv.sim.release(nil)
+            lv.sim.releaseKing()
         default: lv.sim.release(pick?.soldierType)
         }
         lv.clearMarker()
@@ -526,12 +538,34 @@ final class GameScene: SKScene {
         pushHUD()
     }
 
-    /// Quà thử nghiệm: +1000 gỗ, +1000 thịt cho nước bạn.
+    /// Quà thử nghiệm: +1000 gỗ, +1000 thịt, +500 vàng, +500 đá cho nước bạn.
     func gift() -> String? {
         guard let m = match, let flow, flow.alive.contains(m.viewer) else { return nil }
-        flow.grant(m.viewer, wood: 1000, meat: 1000)
+        flow.grant(m.viewer, wood: 1000, meat: 1000, gold: 500, stone: 500)
         pushHUD()
-        return "🎁 +1000 gỗ, +1000 thịt"
+        return "🎁 +1000 gỗ, +1000 thịt, +500 vàng, +500 đá"
+    }
+
+    /// Chia việc cho dân làng nước bạn.
+    func setJobs(_ plan: [Job: Int]) {
+        guard let m = match, let flow else { return }
+        flow.setJobs(m.viewer, plan)
+        pushHUD()
+    }
+
+    /// Bật / tắt chế độ chiến tranh của nước bạn.
+    func toggleWar() -> String? {
+        guard let m = match, let flow, flow.alive.contains(m.viewer), flow.phase != .over else { return nil }
+        let on = !flow.warMode.contains(m.viewer)
+        flow.setWarMode(m.viewer, on)
+        pushHUD()
+        return on ? "⚔️ Chế độ chiến tranh: sắp đánh nước gần nhất" : "Tắt chế độ chiến tranh"
+    }
+
+    /// Về nước mình (camera về bản đồ nước bạn).
+    func goHome() {
+        guard let m = match else { return }
+        director.takeManual(.country(m.viewer))
     }
 
     /// Phá dỡ công trình của nước bạn, hoàn lại tài nguyên.
@@ -880,6 +914,11 @@ final class GameScene: SKScene {
             h.myTeam = m.country(me)?.color ?? .blue
             h.myWood = Int(e.wood)
             h.myMeat = Int(e.meat)
+            h.myGold = Int(e.gold)
+            h.myStone = Int(e.stone)
+            let jobs = e.jobs()
+            h.jobs = Job.allCases.map { jobs[$0] ?? 0 }
+            h.warOn = flow.warMode.contains(me)
             h.soldierCap = t.soldierCap
             h.army = SoldierType.allCases.map { e.count($0) }
             h.room = max(0, t.soldierCap - e.soldiers - t.queued)

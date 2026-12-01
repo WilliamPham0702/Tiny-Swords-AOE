@@ -100,10 +100,12 @@ enum Art {
         case ("Warrior", "attack"): file = "Warrior_Attack1"
         case ("Archer", "attack"): file = "Archer_Shoot"
         case ("Lancer", "attack"): file = "Lancer_Right_Attack"
+        case ("Pawn", let a) where a.hasPrefix("Pawn_"): file = a
         case (_, "run"): file = "\(unit)_Run"
         default: file = "\(unit)_Idle"
         }
-        let a = Anim(frames: strip("\(dir)/\(file).png", size: size), fps: anim == "run" ? 12 : anim == "attack" ? 10 : 8)
+        let fast = anim == "run" || anim.hasPrefix("Pawn_Run")
+        let a = Anim(frames: strip("\(dir)/\(file).png", size: size), fps: fast ? 12 : anim == "attack" || anim.hasPrefix("Pawn_Interact") ? 10 : 8)
         anims[key] = a
         return a
     }

@@ -40,7 +40,6 @@ final class LocalView {
     /// Mã công trình thành chính trong `Town` (để chạm vào thành mở bảng thăng cấp).
     private var castleId = 0
     private let kingBar = HPBar(width: 80, height: 9, color: SKColor(rgb: 0xFFD23F))
-    private var pawns: [SKSpriteNode] = []
     private var eliminated = false
     private var clock = 0.0
     private var fight: LocalBattle?
@@ -74,10 +73,9 @@ final class LocalView {
     /// Vua đang được chọn để ra lệnh (vẽ vòng dưới chân).
     var kingPicked = false
     /// Chỗ người chơi chỉ cho dân làng tới làm (toạ độ kiểu web); nil = chặt gỗ ở rừng gần thành.
-    private(set) var villagerSite: CGPoint?
-    private var forestSites: [CGPoint] = []
-    private var pawnHome = CGPoint.zero
-    private var pawnRand = Mulberry32(1)
+    var villagerSite: Pt? { sim.villagerSite }
+    /// Dân làng đang được chọn để ra lệnh (vẽ vòng dưới chân).
+    var villagersPicked = false
     var castleBuildingId: Int { castleId }
 
     init?(code: String, name: String, color: TeamColor, viewer: Bool) {
@@ -403,6 +401,10 @@ final class LocalView {
             }
             if lifted?.id == id { lifted = nil }
         }
+        sim.houses = town.buildings.filter { $0.kind == .house }.compactMap { spotOf[$0.id] }.map { sp in
+            let q = at(sp.col, sp.row)
+            return Pt(Double(q.x - 32) / 64, Double(q.y) / 64 + 0.25)
+        }
         for b in town.buildings where b.kind != .castle {
             built[b.id] = b
             if let have = buildingNodes[b.id], have.level == b.level { continue }
@@ -554,7 +556,6 @@ final class LocalView {
         castleSpot = spot
         spotOf[castleId] = spot
         castlePos = at(spot.col, spot.row)
-        pawnHome = castlePos
         sim.moveCastle(to: spot)
         placeCastleNode()
         placeCastleStars()
@@ -959,6 +960,7 @@ final class LocalView {
             let mx = q.x + 32
             dropShadow(mx, q.y + 32, 2)
             still(path("update010/Resources/Gold_Mine/GoldMine_Active.png"), mx, q.y + 32, origin: CGPoint(x: 0.5, y: 0.92), scale: 0.8)
+            sim.sites[.gold, default: []].append(Pt(Double(k.c) + 1, Double(k.r) + 1.6))
             for dc in [0, 1] { for dr in [0, -1] { used.insert(idx(k.c + dc, k.r + dr)) } }
             let around = freeSpots { c, r in abs(c - k.c) <= 2 && abs(r - k.r) <= 2 }
             for s in pick(around, 3, 1, rand) {
@@ -967,6 +969,22 @@ final class LocalView {
                     rand.next() < 0.3 ? 0.45 : 0.5, rnd() * 20)
                 used.insert(idx(s.c, s.r))
             }
+        }
+
+        // Mỏ đá: cụm đá to ở gần núi hoặc đồi, một mỏ trong khung nhìn mặc định.
+        let quarrySpots = freeSpots { c, r in [0, 1].allSatisfy { dc in self.free(c + dc, r) } }
+        var quarries = pick(quarrySpots.filter { view($0.c, $0.r) && !mines.contains(where: { m in abs(m.c - $0.c) < 4 && abs(m.r - $0.r) < 4 }) }, 1, 0, rand)
+        quarries += pick(quarrySpots.filter { near($0.c, $0.r, .mountain, 3) || near($0.c, $0.r, .steppe, 1) }, 1, 0, rand)
+        if quarries.isEmpty { quarries = pick(quarrySpots, 2, 6, rand) }
+        for k in quarries.prefix(2) {
+            let q = tileXY(k.c, k.r)
+            dropShadow(q.x + 32, q.y + 26, 1.6)
+            let rocks: [(CGFloat, CGFloat, CGFloat, Int)] = [(0, 0, 1.7, 1), (50, 8, 1.4, 3), (24, -18, 1.2, 2), (-26, 14, 1.0, 4), (70, -10, 0.9, 2)]
+            for (dx, dy, sc, n) in rocks {
+                still(path("free/Terrain/Decorations/Rocks/Rock\(n).png"), q.x + dx, q.y + 24 + dy, origin: CGPoint(x: 0.5, y: 0.85), scale: sc)
+            }
+            for dc in [0, 1] { used.insert(idx(k.c + dc, k.r)) }
+            sim.sites[.stone, default: []].append(Pt(Double(k.c) + 1, Double(k.r) + 1.4))
         }
 
         // Gỗ: gốc cây và đống gỗ ở bìa rừng.
@@ -983,6 +1001,7 @@ final class LocalView {
         // Thịt: đống thịt ở đồng cỏ.
         for s in pick(freeSpots { m.terrainAt($0, $1) != .dry }, 4, 5, rand) {
             put(s.c, s.r, "update010/Resources/Resources/M_Idle.png", 0.5)
+            sim.sites[.hunt, default: []].append(Pt(Double(s.c) + 0.5, Double(s.r) + 1))
             used.insert(idx(s.c, s.r))
         }
 
@@ -994,6 +1013,7 @@ final class LocalView {
                 put(f.c + d, f.r, "update010/Deco/12.png", 0.8, rnd() * 30, -18)
             }
             for d in [-1, 0, 1] { used.insert(idx(f.c + d, f.r)) }
+            sim.sites[.farm, default: []].append(contentsOf: [Pt(Double(f.c) - 0.5, Double(f.r) + 1.2), Pt(Double(f.c) + 1.5, Double(f.r) + 1.2)])
         }
 
         // Biển chỉ đường.
@@ -1074,8 +1094,7 @@ final class LocalView {
         }
     }
 
-    /// Dân làng đi chặt gỗ ở khu rừng gần thành rồi mang về. Số dân theo kinh tế (`setVillagers`):
-    /// mỗi cấp nhà dân có một dân.
+    /// Chỗ làm của dân: rừng gần thành (đốn củi); mỏ vàng, mỏ đá, ruộng do `drawResources` ghi.
     private func addWorkers(_ rand: Mulberry32) {
         let m = map, cap = m.capital
         var forests: [(c: Int, r: Int, d: Double)] = []
@@ -1085,81 +1104,32 @@ final class LocalView {
             }
         }
         forests.sort { $0.d < $1.d }
-        forestSites = forests.prefix(12).enumerated().filter { $0.offset % 2 == 0 }.map { tileXY($0.element.c, $0.element.r) }
-        pawnHome = castlePos
-        pawnRand = rand
+        sim.sites[.wood] = forests.prefix(12).enumerated().filter { $0.offset % 2 == 0 }.map { Pt(Double($0.element.c) + 0.5, Double($0.element.r) + 0.5) }
+        if sim.sites[.farm]?.isEmpty ?? true { sim.sites[.farm] = [Pt(Double(cap.col) + 3.5, Double(cap.row) + 4.5)] }
+        if sim.sites[.hunt]?.isEmpty ?? true { sim.sites[.hunt] = sim.sites[.farm] }
+        for j in [Job.gold, .stone] where sim.sites[j]?.isEmpty ?? true { sim.sites[j] = sim.sites[.wood] }
     }
 
-    /// Đồng bộ số dân làng đang đi lại trên bản đồ.
-    func setVillagers(_ n: Int) {
-        let want = eliminated ? 0 : max(0, min(24, n))
-        while pawns.count < want { addPawn(pawns.count) }
-        while pawns.count > want { pawns.removeLast().removeFromParent() }
-    }
-
-    private func addPawn(_ k: Int) {
-        let idle = Art.unit(color, "Pawn", "idle")
-        let pawn = SKSpriteNode(texture: idle.frames[0])
-        pawn.setScale(0.8)
-        pawn.position = pt(pawnHome.x + CGFloat(pawnRand.next() - 0.5) * 100, pawnHome.y + 40)
-        root.addChild(pawn)
-        pawns.append(pawn)
-        Art.animate(pawn, idle.frames, fps: idle.fps, start: k)
-        pawn.run(.wait(forDuration: Double(k % 4) * 0.7)) { [weak self, weak pawn] in
-            guard let self, let pawn else { return }
-            self.walk(pawn, k, toSite: true)
-        }
-    }
-
-    /// Một chuyến đi của dân: tới chỗ làm (rừng, hoặc chỗ người chơi chỉ) rồi về thành, lặp lại.
-    private func walk(_ pawn: SKSpriteNode, _ k: Int, toSite: Bool) {
-        guard pawn.parent != nil else { return }
-        let run = Art.unit(color, "Pawn", "run"), idle = Art.unit(color, "Pawn", "idle")
-        let site = villagerSite ?? (forestSites.isEmpty ? pawnHome : forestSites[k % forestSites.count])
-        let spread: CGFloat = villagerSite == nil ? 40 : 90
-        let to = toSite
-            ? CGPoint(x: site.x + CGFloat(pawnRand.next() - 0.5) * spread, y: site.y + 20 + CGFloat(pawnRand.next() - 0.5) * spread * 0.5)
-            : CGPoint(x: pawnHome.x + CGFloat(pawnRand.next() - 0.5) * 120, y: pawnHome.y + 40)
-        // Về nhà là đi vào cổng thành (mở cửa, khuất vào trong), rồi lại ra cửa đi làm.
-        let gateP = CGPoint(x: pawnHome.x + CGFloat(pawnRand.next() - 0.5) * 16, y: pawnHome.y + 6)
-        let dest = toSite ? pt(to.x, to.y) : pt(gateP.x, gateP.y)
-        if toSite && pawn.alpha < 0.5 {
-            pawn.position = pt(gateP.x, gateP.y)
-            door(CGPoint(x: pawnHome.x, y: pawnHome.y + 2))
-            pawn.run(.fadeIn(withDuration: 0.35))
-        }
-        pawn.xScale = (dest.x < pawn.position.x ? -1 : 1) * 0.8
-        Art.animate(pawn, run.frames, fps: run.fps)
-        let d = hypot(dest.x - pawn.position.x, dest.y - pawn.position.y)
-        pawn.run(.move(to: dest, duration: max(0.6, Double(d) / 110))) { [weak self, weak pawn] in
-            guard let self, let pawn else { return }
-            Art.animate(pawn, idle.frames, fps: idle.fps)
-            if !toSite {
-                self.door(CGPoint(x: self.pawnHome.x, y: self.pawnHome.y + 2))
-                pawn.run(.sequence([.wait(forDuration: 0.15), .fadeOut(withDuration: 0.3)]))
-            }
-            pawn.run(.wait(forDuration: (toSite ? 1.2 : 2.0) + self.pawnRand.next() * 1.5)) { [weak self, weak pawn] in
-                guard let self, let pawn else { return }
-                self.walk(pawn, k, toSite: !toSite)
-            }
-        }
+    /// Đồng bộ dân làng với kinh tế: số người từng việc.
+    func setVillagers(_ jobs: [Job: Int]) {
+        sim.setVillagers(eliminated ? [:] : jobs)
     }
 
     /// Người chơi chỉ chỗ cho dân làng tới làm (toạ độ cảnh của bản đồ này).
     func sendVillagers(at p: CGPoint) -> Bool {
         let c = Int(floor(p.x / 64)), r = Int(floor(-p.y / 64))
-        guard c >= 0, r >= 0, c < map.cols, r < map.rows, map.walkable(c, r), map.ownerAt(c, r) == .own, !pawns.isEmpty else { return false }
-        villagerSite = tileXY(c, r)
-        for (k, pawn) in pawns.enumerated() {
-            pawn.removeAllActions()
-            walk(pawn, k, toSite: true)
+        guard c >= 0, r >= 0, c < map.cols, r < map.rows, map.walkable(c, r), map.ownerAt(c, r) == .own, !sim.villagers.isEmpty else { return false }
+        sim.villagerSite = Pt(Double(c) + 0.5, Double(r) + 0.5)
+        for v in sim.villagers {
+            v.goal = nil
+            v.working = 0
         }
         showMarker(CGPoint(x: CGFloat(c) * 64 + 32, y: CGFloat(r) * 64 + 40))
         return true
     }
 
-    /// Dân làng về chặt gỗ ở rừng gần thành như cũ.
-    func freeVillagers() { villagerSite = nil }
+    /// Dân làng về làm việc của mình như cũ.
+    func freeVillagers() { sim.villagerSite = nil }
 
     /// Người chơi ra lệnh cho Vua đi tới chỗ chạm.
     func commandKing(at p: CGPoint) -> Bool {
@@ -1233,7 +1203,9 @@ final class LocalView {
     func command(_ type: SoldierType?, at p: CGPoint) -> Int {
         let c = Int(floor(p.x / 64)), r = Int(floor(-p.y / 64))
         guard c >= 0, r >= 0, c < map.cols, r < map.rows else { return 0 }
-        let n = sim.command(type, to: (c, r))
+        var n = sim.command(type, to: (c, r))
+        // Chọn tất cả: Vua cũng đi cùng quân.
+        if type == nil && sim.commandKing(to: (c, r)) { n += 1 }
         if n > 0 { showMarker(CGPoint(x: CGFloat(c) * 64 + 32, y: CGFloat(r) * 64 + 40)) }
         return n
     }
@@ -1293,8 +1265,8 @@ final class LocalView {
             }
             if visible {
                 draw(n, u)
-                let picked = u.kind == .king ? kingPicked : (u.type.map { selected?($0) ?? false } ?? false)
-                n.ring.isHidden = !((u.kind == .soldier || u.kind == .king) && u.state != .dead && picked)
+                let picked = u.kind == .king ? kingPicked : u.kind == .villager ? villagersPicked : (u.type.map { selected?($0) ?? false } ?? false)
+                n.ring.isHidden = !((u.kind == .soldier || u.kind == .king || u.kind == .villager) && u.state != .dead && picked)
                 n.ring.strokeColor = u.order != nil ? SKColor(rgb: 0xFFE066) : .white
                 n.ring.setScale(u.kind == .king ? 1.6 : 1)
             }
@@ -1304,7 +1276,7 @@ final class LocalView {
             unitNodes[id] = nil
         }
         guard visible else { return }
-        for p in pawns { p.zPosition = -p.position.y / 10 }
+        for d in sim.takeDoors() { door(CGPoint(x: CGFloat(d.x) * 64, y: CGFloat(d.y) * 64 - 30)) }
         drawKingExtras()
     }
 
@@ -1326,6 +1298,27 @@ final class LocalView {
             key = u.swing > 0 ? "goblin-attack" : u.moving ? "goblin-run" : "goblin-idle"
             anim = Art.creature(key)
             scale = 0.85
+        case .villager:
+            // Dân cầm dụng cụ theo việc, mang đồ về thì vác gỗ / thịt / vàng (đá: vác tảng đá trên đầu).
+            let tool: String
+            switch u.job ?? .wood {
+            case .wood: tool = "Axe"
+            case .farm: tool = "Hammer"
+            case .hunt: tool = "Knife"
+            case .gold, .stone: tool = "Pickaxe"
+            }
+            let file: String
+            if let c = u.carry {
+                let item = c == .wood ? "Wood" : c == .gold ? "Gold" : c == .stone ? "" : "Meat"
+                file = item.isEmpty ? (u.moving ? "Pawn_Run" : "Pawn_Idle") : (u.moving ? "Pawn_Run_\(item)" : "Pawn_Idle_\(item)")
+            } else if u.working > 0 || u.swing > 0 {
+                file = "Pawn_Interact_\(u.swing > 0 ? "Axe" : tool)"
+            } else {
+                file = u.moving ? "Pawn_Run_\(tool)" : "Pawn_Idle_\(tool)"
+            }
+            key = "pawn-\(file)"
+            anim = Art.unit(color, "Pawn", file)
+            scale = 0.8
         case .soldier, .king:
             let t = (u.type ?? .warrior).rawValue
             let a = u.swing > 0 ? "attack" : u.moving ? "run" : "idle"
@@ -1334,8 +1327,19 @@ final class LocalView {
             if u.type == .lancer { scale = 0.55 }
             if u.kind == .king { scale *= 2 }
         }
-        let dead = u.state == .dead
+        let dead = u.state == .dead || u.inside
         n.node.isHidden = dead
+        // Đá vác trên đầu (dân đục đá), thịt trên vai lính vừa hạ quái.
+        let load: String? = u.carry == .stone ? "free/Terrain/Decorations/Rocks/Rock2.png" : (u.kind == .soldier && u.carry != nil ? "update010/Resources/Resources/M_Idle.png" : nil)
+        if n.loadKey != load {
+            n.loadKey = load
+            n.load.texture = load.map { path($0) }
+            n.load.setScale(1)
+            n.load.size = n.load.texture?.size() ?? .zero
+            n.load.setScale(u.kind == .soldier ? 0.35 : 0.8)
+            n.load.isHidden = load == nil
+        }
+        n.load.position = CGPoint(x: 0, y: u.kind == .soldier ? 40 : 34)
         if dead { return }
         if n.animKey != key {
             n.animKey = key
@@ -1351,7 +1355,7 @@ final class LocalView {
         n.node.zPosition = (u.onWall ? castlePos.y + 3 : y) / 10
         n.sprite.xScale = scale * (u.faceLeft ? -1 : 1)
         n.sprite.yScale = scale
-        let hurt = u.kind != .sheep && u.kind != .king && u.hp < u.maxHp
+        let hurt = u.kind != .sheep && u.kind != .king && u.hp < u.maxHp - 0.5
         n.hp.isHidden = !hurt
         if hurt {
             n.hp.fg.color = u.kind == .goblin ? SKColor(rgb: 0xE2504C) : SKColor(rgb: 0x6AD35A)
@@ -1567,6 +1571,7 @@ final class LocalView {
     func eliminate() {
         eliminated = true
         setSoldiers(Economy())
+        sim.setVillagers([:])
         sim.removeKing()
         castle?.color = .gray
         castle?.colorBlendFactor = 0.7
@@ -1594,6 +1599,9 @@ final class UnitNode {
     /// Sao 1 đến 3 nhỏ trên đầu.
     let stars = SKSpriteNode()
     var starCount = 0
+    /// Đồ đang vác (đá, thịt).
+    let load = SKSpriteNode()
+    var loadKey: String?
     var animKey = ""
 
     init() {
@@ -1614,6 +1622,9 @@ final class UnitNode {
         stars.zPosition = 49
         stars.isHidden = true
         node.addChild(stars)
+        load.zPosition = 48
+        load.isHidden = true
+        node.addChild(load)
         hp.position = CGPoint(x: -22, y: 62)
         hp.zPosition = 50
         hp.isHidden = true
