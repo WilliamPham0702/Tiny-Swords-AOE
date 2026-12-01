@@ -352,9 +352,11 @@ final class GameScene: SKScene {
         guard s != space else { return }
         space = s
         world.removeAllChildren()
+        backgroundColor = SKColor(rgb: 0x47ABA9)
         if let lv = locals[s] {
             world.addChild(lv.root)
         } else if s == "world", let w = worldView {
+            backgroundColor = SKColor(rgb: 0x2C6F86)
             world.addChild(w.root)
             w.fit(camScale: cam.xScale)
         } else {
