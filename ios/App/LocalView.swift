@@ -302,10 +302,10 @@ final class LocalView {
         let roof = castlePos.y - LocalView.visible["Castle"]!.1 * s
         castleStars.texture = Art.stars(castleLevel)
         castleStars.size = castleStars.texture?.size() ?? .zero
-        castleStars.setScale(1.7)
+        castleStars.setScale(2.6)
         castleStars.anchorPoint = CGPoint(x: 0.5, y: 0)
-        castleStars.position = pt(castlePos.x, roof - 4)
-        label.position = pt(castlePos.x, roof - 34)
+        castleStars.position = pt(castlePos.x, roof + 10)
+        label.position = pt(castlePos.x, roof - 30)
     }
 
     /// Công trình ở điểm chạm (toạ độ cảnh của bản đồ này): mã công trình trong `Town`, nil nếu không trúng.
@@ -382,7 +382,7 @@ final class LocalView {
         // Sao cấp (pixel) sát mái: phần có hình của ảnh, không theo khung ảnh có viền trống.
         let stars = SKSpriteNode(texture: Art.stars(b.level))
         stars.anchorPoint = CGPoint(x: 0.5, y: 0)
-        stars.setScale(1.3)
+        stars.setScale(1.6)
         let visibleH = (LocalView.visible[img]?.1 ?? sprite.size.height / sc) * sc
         stars.position = pt(x, q.y - visibleH * 0.92 - 4)
         stars.zPosition = 1880
@@ -877,7 +877,7 @@ final class LocalView {
             n.starCount = st
             n.stars.texture = Art.stars(st)
             n.stars.size = n.stars.texture.map { $0.size() } ?? .zero
-            n.stars.setScale(0.75)
+            n.stars.setScale(0.9)
             n.stars.isHidden = st == 0
         }
         n.stars.position = CGPoint(x: 0, y: u.type == .lancer ? 50 : 46)
