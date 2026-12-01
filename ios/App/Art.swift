@@ -17,9 +17,28 @@ enum Art {
         return t
     }
 
+    private static var images: [String: UIImage] = [:]
+
     static func image(_ path: String) -> UIImage {
+        if let i = images[path] { return i }
         let url = Bundle.main.resourceURL!.appendingPathComponent("Assets").appendingPathComponent(path)
-        return UIImage(contentsOfFile: url.path) ?? UIImage()
+        let i = UIImage(contentsOfFile: url.path) ?? UIImage()
+        images[path] = i
+        return i
+    }
+
+    /// Chân dung lính cho nút chọn lính: khung đầu của ảnh đứng yên, cắt phần giữa.
+    static func portrait(_ color: TeamColor, _ unit: String) -> UIImage {
+        let key = "portrait-\(color.rawValue)-\(unit)"
+        if let i = images[key] { return i }
+        let size: CGFloat = unit == "Lancer" ? 320 : 192
+        let full = image("free/Units/\(color.rawValue)_Units/\(unit)/\(unit)_Idle.png")
+        let s = full.scale
+        let box = size * (unit == "Lancer" ? 0.36 : 0.5)
+        let rect = CGRect(x: (size - box) / 2 * s, y: (size - box) / 2 * s, width: box * s, height: box * s)
+        let out = full.cgImage?.cropping(to: rect).map { UIImage(cgImage: $0, scale: s, orientation: .up) } ?? full
+        images[key] = out
+        return out
     }
 
     /// Khung thứ `index` trong lưới `cols` x `rows` của ảnh (đếm từ trái sang, trên xuống).

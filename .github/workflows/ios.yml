@@ -57,6 +57,12 @@ jobs:
           sleep 15
           mkdir -p shots
           xcrun simctl io "$UDID" screenshot shots/iphone.png
+          for D in army build; do
+            xcrun simctl terminate "$UDID" com.williampham.tinyswordsaoe || true
+            xcrun simctl launch "$UDID" com.williampham.tinyswordsaoe -demo "$D"
+            sleep 12
+            xcrun simctl io "$UDID" screenshot "shots/iphone-$D.png"
+          done
           xcrun simctl spawn "$UDID" log show --last 1m --predicate 'process == "TinySwordsAOE"' --style compact | tail -50 > shots/app-log.txt || true
       - name: Build file .ipa chưa ký
         run: |

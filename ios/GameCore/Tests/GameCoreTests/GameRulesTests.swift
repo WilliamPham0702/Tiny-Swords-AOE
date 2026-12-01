@@ -32,21 +32,18 @@ final class GameRulesTests: XCTestCase {
         let path = { (a: String, b: String) -> Int in
             m.findPath(from: m.info(a)!.capital, to: m.info(b)!.capital)?.count ?? 1
         }
+        // Luật trận đã khác bản web (xây dựng, ra lính theo công trình): chỉ kiểm trận kết thúc đúng cách.
         let flow = MatchFlow(setup: match, travelTiles: path, rand: Mulberry32(seed: match.seed ^ 0x5EED))
-        var log: [String] = []
+        var ends = 0
         var i = 0
         while i < 20000 && flow.phase != .over {
-            for e in flow.advance(0.5) {
-                switch e {
-                case let .battleEnd(_, winner, loser): log.append("\(winner)>\(loser)")
-                case let .over(winner, _): log.append("over:\(winner)")
-                default: break
-                }
-            }
+            for e in flow.advance(0.5) { if case .battleEnd = e { ends += 1 } }
             i += 1
         }
-        XCTAssertEqual(log.joined(separator: " "), "FRA>ITA ESP>DEU ESP>FRA GBR>ESP over:GBR")
-        XCTAssertEqual(flow.time, 502, accuracy: 0.01)
+        XCTAssertEqual(flow.phase, .over)
+        XCTAssertEqual(ends, 4)
+        XCTAssertEqual(flow.alive.count, 1)
+        XCTAssertEqual(flow.alive.first, flow.winner)
     }
 
     func testPrepThenWarAndEconomyGrows() {
@@ -71,6 +68,76 @@ final class GameRulesTests: XCTestCase {
         XCTAssertEqual(d.update(1, flow), .overview)
         _ = d.update(CameraDirector.manualHold, flow)
         XCTAssertNotNil(d.update(0.1, flow))
+    }
+}
+
+/// Xây dựng, thăng cấp, ra lính.
+final class KingdomTests: XCTestCase {
+    private func flow(_ seed: UInt32 = 7) -> (MatchFlow, String) {
+        let match = createMatch(seed: seed, playable: playableCountries.map(\.code))
+        return (MatchFlow(setup: match, travelTiles: { _, _ in 40 }, rand: Mulberry32(1)), match.viewer)
+    }
+
+    func testStartTownAndCosts() {
+        let (f, me) = flow()
+        let t = f.towns[me]!
+        XCTAssertEqual(t.castleLevel, 1)
+        XCTAssertEqual(t.count(.house), 2)
+        XCTAssertEqual(t.count(.barracks), 1)
+        XCTAssertEqual(f.economy[me]!.soldiers, 5)
+        XCTAssertEqual(t.soldierCap, 12)
+        // Chưa có tiền: không xây được.
+        XCTAssertNil(f.perform(me, .build(.house)))
+        let offers = f.offers(me)
+        XCTAssertEqual(offers.first { $0.action == .build(.archery) }?.block, .needCastle(2))
+        XCTAssertEqual(offers.first { $0.kind == .house && $0.level == 0 }?.block, .resources)
+    }
+
+    func testBuildAndUpgradeSpendResources() {
+        let (f, me) = flow()
+        f.advance(120)
+        let before = f.economy[me]!
+        let castle = f.towns[me]!.buildings.first { $0.kind == .castle }!
+        XCTAssertNotNil(f.perform(me, .upgrade(castle.id)))
+        XCTAssertEqual(f.towns[me]!.castleLevel, 2)
+        XCTAssertEqual(f.economy[me]!.wood, before.wood - 150, accuracy: 0.001)
+        XCTAssertEqual(f.economy[me]!.meat, before.meat - 100, accuracy: 0.001)
+        // Cấp công trình không vượt cấp thành.
+        let barracks = f.towns[me]!.buildings.first { $0.kind == .barracks }!
+        f.advance(60)
+        XCTAssertNotNil(f.perform(me, .upgrade(barracks.id)))
+        XCTAssertEqual(f.offers(me).first { $0.action == .upgrade(barracks.id) }?.block, .needCastle(3))
+        XCTAssertEqual(f.towns[me]!.maxCount(.house), 4)
+    }
+
+    func testHigherLevelTrainsFaster() {
+        var slow = Town(), fast = Town()
+        let id = fast.buildings.first { $0.kind == .barracks }!.id
+        fast.raise(fast.buildings.first { $0.kind == .castle }!.id)
+        fast.raise(fast.buildings.first { $0.kind == .castle }!.id)
+        fast.raise(id)
+        fast.raise(id)
+        var e1 = Economy(), e2 = Economy()
+        for _ in 0..<400 {
+            slow.train(0.25, 1, &e1)
+            fast.train(0.25, 1, &e2)
+        }
+        XCTAssertEqual(e1.soldiers, 5 + 2)
+        XCTAssertEqual(e2.soldiers, 5 + 6)
+        XCTAssertGreaterThan(e2.lancers, 1)
+    }
+
+    func testMachinesBuildByThemselves() {
+        let (f, me) = flow()
+        f.advance(290)
+        let others = f.setup.countries.map(\.code).filter { $0 != me }
+        for c in others {
+            let t = f.towns[c]!
+            XCTAssertGreaterThan(t.buildings.reduce(0) { $0 + $1.level }, 4 + 3, c)
+        }
+        // Người chơi không tự xây.
+        XCTAssertEqual(f.towns[me]!.buildings.count, 4)
+        XCTAssertEqual(f.towns[me]!.castleLevel, 1)
     }
 }
 
@@ -118,5 +185,27 @@ final class UnitsTests: XCTestCase {
         for _ in 0..<400 { s.step(0.1, war: true) }
         let gate = Pt(Double(m.capital.col) + 0.5, Double(m.capital.row) + 1.5)
         for u in s.soldiers { XCTAssertLessThan(hypot(u.x - gate.x, u.y - gate.y), 5) }
+    }
+
+    func testOrderedSoldiersGoToTappedSpotAndStay() throws {
+        let (s, m) = try sim()
+        for t in SoldierType.allCases { s.addSoldier(t); s.addSoldier(t) }
+        let cap = m.capital
+        // Ô đi được cách thành vài ô.
+        var goal = (c: cap.col, r: cap.row + 4)
+        search: for d in 4...10 {
+            for (dc, dr) in [(d, 0), (-d, 0), (0, d), (0, -d)] where m.walkable(cap.col + dc, cap.row + dr) && m.ownerAt(cap.col + dc, cap.row + dr) == .own {
+                goal = (cap.col + dc, cap.row + dr)
+                break search
+            }
+        }
+        XCTAssertEqual(s.command(.archer, to: goal), 2)
+        for _ in 0..<400 { s.step(0.1, war: true) }
+        let g = Pt(Double(goal.c) + 0.5, Double(goal.r) + 0.5)
+        for u in s.soldiers where u.type == .archer && u.state != .dead { XCTAssertLessThan(hypot(u.x - g.x, u.y - g.y), 2.5) }
+        // Lệnh tất cả.
+        XCTAssertEqual(s.command(nil, to: goal), s.soldiers.filter { $0.state != .dead }.count)
+        s.release(nil)
+        XCTAssertTrue(s.soldiers.allSatisfy { $0.order == nil })
     }
 }

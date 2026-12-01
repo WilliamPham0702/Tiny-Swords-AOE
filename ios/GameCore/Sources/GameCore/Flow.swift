@@ -13,10 +13,22 @@ public struct Economy: Sendable, Equatable {
     public var meat = 0.0
     public var gold = 0.0
     public var workers = Config.startWorkers
-    public var houses = 1
-    public var soldiers = Config.startSoldiers
+    public var houses = 2
+    public var warriors = 3
+    public var archers = 1
+    public var lancers = 1
 
     public init() {}
+
+    public var soldiers: Int { warriors + archers + lancers }
+
+    public func count(_ t: SoldierType) -> Int {
+        switch t {
+        case .warrior: return warriors
+        case .archer: return archers
+        case .lancer: return lancers
+        }
+    }
 }
 
 public struct Battle: Sendable, Equatable {
@@ -50,10 +62,15 @@ public final class MatchFlow {
     public private(set) var alive: [String]
     public private(set) var strength: [String: Double] = [:]
     public private(set) var economy: [String: Economy] = [:]
+    public private(set) var towns: [String: Town] = [:]
     public private(set) var battle: Battle?
     public private(set) var winner: String?
     public private(set) var eliminated: [String] = []
     private var gap = 0.0
+    /// Sức mạnh tự tăng theo thời gian (chưa cộng lính và công trình).
+    private var growth: [String: Double] = [:]
+    private var workerTimer: [String: Double] = [:]
+    private var aiTimer = 0.0
     private var speeds: [String: Double] = [:]
     private let travelTiles: (String, String) -> Int
     private let rand: Mulberry32
@@ -64,10 +81,38 @@ public final class MatchFlow {
         self.rand = rand
         alive = setup.countries.map(\.code)
         for c in setup.countries {
-            strength[c.code] = Config.baseStrength
+            growth[c.code] = Config.baseStrength
             speeds[c.code] = Double(c.speed)
             economy[c.code] = Economy()
+            towns[c.code] = Town()
+            updateStrength(c.code)
         }
+    }
+
+    private func updateStrength(_ code: String) {
+        let e = economy[code] ?? Economy()
+        strength[code] = (growth[code] ?? Config.baseStrength) + Double(e.soldiers) * Kingdom.strengthPerSoldier + (towns[code]?.bonusStrength ?? 0)
+    }
+
+    /// Được xây / nâng cấp không (còn sống, chưa hết trận).
+    public func canBuild(_ code: String) -> Bool { phase != .over && alive.contains(code) }
+
+    /// Bảng xây dựng của một nước.
+    public func offers(_ code: String) -> [BuildOffer] {
+        guard let t = towns[code] else { return [] }
+        return t.offers(economy[code] ?? Economy(), open: canBuild(code))
+    }
+
+    /// Xây / nâng cấp cho một nước (người chơi bấm, hoặc máy tự xây). Trả về công trình sau khi đổi.
+    @discardableResult
+    public func perform(_ code: String, _ action: BuildAction) -> Building? {
+        guard canBuild(code), var t = towns[code], var e = economy[code] else { return nil }
+        guard let b = t.perform(action, &e) else { return nil }
+        e.houses = t.count(.house)
+        towns[code] = t
+        economy[code] = e
+        updateStrength(code)
+        return b
     }
 
     public var remaining: Double { max(0, Config.matchSeconds - time) }
@@ -92,17 +137,38 @@ public final class MatchFlow {
         time += dt
         for code in alive {
             let k = (speeds[code] ?? 100) / 100
-            strength[code, default: Config.baseStrength] += Config.strengthPerSec * k * dt
+            growth[code, default: Config.baseStrength] += Config.strengthPerSec * k * dt
             var e = economy[code] ?? Economy()
+            var t = towns[code] ?? Town()
             let w = Double(e.workers)
             e.wood += w * Config.yieldWood * k * dt
             e.meat += w * Config.yieldMeat * k * dt
             e.gold += w * Config.yieldGold * k * dt
-            e.workers = min(Config.maxWorkers, Config.startWorkers + Int((time * k / Config.workerEvery).rounded(.down)))
-            e.houses = 1 + Int((e.wood / Config.woodPerHouse).rounded(.down))
-            let extra = Int((((strength[code] ?? 0) - Config.baseStrength) / Config.strengthPerSoldier).rounded(.down))
-            e.soldiers = min(Config.maxSoldiers, Config.startSoldiers + extra)
+            // Thêm thợ đều đặn, tới mức nhà dân chứa được.
+            var wt = (workerTimer[code] ?? 0) + dt * k
+            if wt >= Config.workerEvery {
+                if e.workers < t.workerCap {
+                    e.workers += 1
+                    wt -= Config.workerEvery
+                } else {
+                    wt = Config.workerEvery
+                }
+            }
+            workerTimer[code] = wt
+            t.train(dt, k, &e)
+            e.houses = t.count(.house)
+            towns[code] = t
             economy[code] = e
+            updateStrength(code)
+        }
+
+        // Các nước máy tự xây, nâng cấp mỗi 4 giây game.
+        aiTimer += dt
+        if aiTimer >= 4 {
+            aiTimer = 0
+            for code in alive where code != setup.viewer {
+                if let t = towns[code], let a = t.aiChoice(economy[code] ?? Economy()) { perform(code, a) }
+            }
         }
 
         if phase == .prep {
@@ -150,9 +216,19 @@ public final class MatchFlow {
         let attackerWins = rand.next() < sa / max(0.0001, sa + sd)
         let winner = attackerWins ? b.attacker : b.defender
         let loser = attackerWins ? b.defender : b.attacker
-        strength[winner] = max(Config.baseStrength * 0.5, (strength[winner] ?? 0) - (strength[loser] ?? 0) * Config.battleAttrition)
+        growth[winner] = max(Config.baseStrength * 0.5, (growth[winner] ?? 0) - (strength[loser] ?? 0) * Config.battleAttrition)
+        if var e = economy[winner] {
+            let keep = { (n: Int) in Int((Double(n) * Kingdom.survivors).rounded()) }
+            e.warriors = keep(e.warriors)
+            e.archers = keep(e.archers)
+            e.lancers = keep(e.lancers)
+            economy[winner] = e
+        }
+        updateStrength(winner)
         alive.removeAll { $0 == loser }
-        economy[loser]?.soldiers = 0
+        economy[loser]?.warriors = 0
+        economy[loser]?.archers = 0
+        economy[loser]?.lancers = 0
         eliminated.append(loser)
         gap = Config.battleGap
         events.append(.battleEnd(b, winner: winner, loser: loser))

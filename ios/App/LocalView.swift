@@ -38,6 +38,11 @@ final class LocalView {
     private var eliminated = false
     private var clock = 0.0
     private var fight: LocalBattle?
+    /// Chỗ dành sẵn cho từng loại công trình (xây dần trong trận).
+    private var slots: [BuildingKind: [(col: Int, row: Int)]] = [:]
+    private var buildingNodes: [Int: (node: SKNode, level: Int)] = [:]
+    private var castleLevel = 1
+    private let marker = SKNode()
 
     init?(code: String, name: String, color: TeamColor, viewer: Bool) {
         guard let m = LocalMaps.all[code] else { return nil }
@@ -63,7 +68,7 @@ final class LocalView {
         root.addChild(crown)
         kingBar.zPosition = 1990
         root.addChild(kingBar)
-        setSoldiers(5)
+        setSoldiers(Economy())
     }
 
     var width: CGFloat { CGFloat(map.cols) * LocalView.tile }
@@ -79,13 +84,13 @@ final class LocalView {
 
     /// Ảnh đứng yên. `origin` như bản web (0.5, 0.9 = chân ảnh); `depth` mặc định = y.
     @discardableResult
-    private func still(_ tex: SKTexture, _ x: CGFloat, _ y: CGFloat, origin: CGPoint = CGPoint(x: 0.5, y: 0.5), scale: CGFloat = 1, depth: CGFloat? = nil) -> SKSpriteNode {
+    private func still(_ tex: SKTexture, _ x: CGFloat, _ y: CGFloat, origin: CGPoint = CGPoint(x: 0.5, y: 0.5), scale: CGFloat = 1, depth: CGFloat? = nil, in parent: SKNode? = nil) -> SKSpriteNode {
         let n = SKSpriteNode(texture: tex)
         n.anchorPoint = CGPoint(x: origin.x, y: 1 - origin.y)
         n.position = pt(x, y)
         n.setScale(scale)
         n.zPosition = (depth ?? y) / 10
-        root.addChild(n)
+        (parent ?? root).addChild(n)
         return n
     }
 
@@ -201,8 +206,8 @@ final class LocalView {
     }
 
     /// Bóng đổ dẹt dưới chân công trình (2,5D).
-    private func dropShadow(_ x: CGFloat, _ y: CGFloat, _ widthTiles: CGFloat) {
-        let s = still(path("free/Terrain/Tileset/Shadow.png"), x + 14, y - 6, depth: -800)
+    private func dropShadow(_ x: CGFloat, _ y: CGFloat, _ widthTiles: CGFloat, in parent: SKNode? = nil) {
+        let s = still(path("free/Terrain/Tileset/Shadow.png"), x + 14, y - 6, depth: -800, in: parent)
         s.xScale = widthTiles * 64 / 150
         s.yScale = 0.32
         s.alpha = 0.75
@@ -211,8 +216,8 @@ final class LocalView {
     private func findSpot(_ w: Int, _ h: Int, _ rand: Mulberry32) -> (col: Int, row: Int)? {
         let cap = map.capital
         var best: (col: Int, row: Int, d: Double)?
-        for row in (cap.row - 7)...(cap.row + 8) {
-            for col in (cap.col - 8)...(cap.col + 8) where fits(col, row, w, h) {
+        for row in (cap.row - 9)...(cap.row + 10) {
+            for col in (cap.col - 10)...(cap.col + 10) where fits(col, row, w, h) {
                 let d = hypot(Double(col - cap.col), Double(row - cap.row) * 1.2) + rand.next() * 1.5
                 if best == nil || d < best!.d { best = (col, row, d) }
             }
@@ -240,32 +245,107 @@ final class LocalView {
         castle = still(path("\(b)/Castle.png"), p.x, p.y, origin: CGPoint(x: 0.5, y: 0.9), scale: LocalView.castleScale)
         castleTorches(p)
 
-        let plan: [(String, String)] = [
-            ("House1", "house"), ("Barracks", "Barracks"), ("House2", "house"), ("Archery", "Archery"),
-            ("House3", "house"), ("Tower", "Tower"), ("Monastery", "Monastery"), ("House1", "house"), ("House2", "house"),
-        ]
-        for (img, kind) in plan {
-            let fp = LocalView.footprint[kind]!
+        // Dành sẵn chỗ cho mọi công trình có thể xây trong trận (để cây cối, tài nguyên không mọc vào đó).
+        let plan: [BuildingKind] = [.house, .barracks, .house, .archery, .house, .tower, .monastery, .house, .house, .house, .house]
+        for kind in plan {
+            let fp = LocalView.footprint[LocalView.footKey(kind)]!
             guard let spot = findSpot(fp.0, fp.1, rand) else { continue }
             claim(spot.col, spot.row, fp.0, fp.1, pad: 1)
-            let q = at(spot.col, spot.row)
-            if kind == "house" {
-                // Nhà ở hai ô bên trái, ô bên phải là bếp.
-                let hx = q.x - 32
-                dropShadow(hx, q.y, 1.5)
-                still(path("\(b)/\(img).png"), hx, q.y, origin: CGPoint(x: 0.5, y: 0.92), scale: buildingScale(img))
-                kitchen(houseX: hx, x: q.x + 64 * 0.7, y: q.y, rand)
-                continue
-            }
-            dropShadow(q.x, q.y, CGFloat(fp.0))
-            still(path("\(b)/\(img).png"), q.x, q.y, origin: CGPoint(x: 0.5, y: 0.92), scale: buildingScale(img))
+            slots[kind, default: []].append(spot)
         }
 
-        setLabel("\(viewer ? "★ " : "")\(name)", color: viewer ? SKColor(rgb: 0xFFE066) : .white)
+        updateLabel()
         label.position = pt(p.x, p.y - 215)
         label.verticalAlignmentMode = .bottom
         label.zPosition = 1900
         root.addChild(label)
+    }
+
+    private func updateLabel() {
+        if eliminated {
+            setLabel("✗ \(name) · Bị loại", color: SKColor(white: 0.69, alpha: 1))
+        } else {
+            setLabel("\(viewer ? "★ " : "")\(name) \(String(repeating: "⭑", count: castleLevel))", color: viewer ? SKColor(rgb: 0xFFE066) : .white)
+        }
+    }
+
+    static func footKey(_ k: BuildingKind) -> String {
+        switch k {
+        case .castle: return "castle"
+        case .house: return "house"
+        case .barracks: return "Barracks"
+        case .archery: return "Archery"
+        case .tower: return "Tower"
+        case .monastery: return "Monastery"
+        }
+    }
+
+    /// Vẽ công trình theo thành phố trong trận: công trình mới hiện ra (có hiệu ứng), lên cấp thì vẽ lại.
+    /// Nhà dân cấp 1/2/3 dùng ba kiểu nhà; công trình khác có sao cấp trên mái.
+    func syncTown(_ town: Town) {
+        if town.castleLevel != castleLevel {
+            castleLevel = town.castleLevel
+            updateLabel()
+            castle?.run(.sequence([.scale(to: LocalView.castleScale * 1.08, duration: 0.15), .scale(to: LocalView.castleScale, duration: 0.25)]))
+        }
+        var order: [BuildingKind: Int] = [:]
+        for b in town.buildings where b.kind != .castle {
+            let i = order[b.kind, default: 0]
+            order[b.kind] = i + 1
+            if let have = buildingNodes[b.id], have.level == b.level { continue }
+            guard let list = slots[b.kind], i < list.count else { continue }
+            let fresh = buildingNodes[b.id] == nil
+            buildingNodes[b.id]?.node.removeFromParent()
+            let n = drawBuilding(b, at: list[i])
+            buildingNodes[b.id] = (n, b.level)
+            if fresh {
+                n.alpha = 0
+                n.run(.fadeIn(withDuration: 0.5))
+            }
+        }
+    }
+
+    private func drawBuilding(_ b: Building, at spot: (col: Int, row: Int)) -> SKNode {
+        let n = SKNode()
+        root.addChild(n)
+        let dir = "free/Buildings/\(color.rawValue)_Buildings"
+        let fp = LocalView.footprint[LocalView.footKey(b.kind)]!
+        let q = at(spot.col, spot.row)
+        var x = q.x
+        let img: String
+        switch b.kind {
+        case .house: img = "House\(min(3, b.level))"
+        case .barracks: img = "Barracks"
+        case .archery: img = "Archery"
+        case .tower: img = "Tower"
+        case .monastery: img = "Monastery"
+        case .castle: img = "Castle"
+        }
+        if b.kind == .house {
+            // Nhà ở hai ô bên trái, ô bên phải là bếp.
+            x = q.x - 32
+            dropShadow(x, q.y, 1.5, in: n)
+            kitchen(houseX: x, x: q.x + 64 * 0.7, y: q.y, Mulberry32(codeSeed(code) &+ 17 &* (b.id + 1)), in: n)
+        } else {
+            dropShadow(x, q.y, CGFloat(fp.0), in: n)
+        }
+        let sc = buildingScale(img) * (b.kind == .house ? 1 : 1 + 0.06 * CGFloat(b.level - 1))
+        let sprite = still(path("\(dir)/\(img).png"), x, q.y, origin: CGPoint(x: 0.5, y: 0.92), scale: sc, in: n)
+        // Sao cấp phía trên công trình.
+        let stars = SKLabelNode()
+        stars.attributedText = NSAttributedString(string: String(repeating: "★", count: b.level), attributes: [
+            .font: UIFont.systemFont(ofSize: 22, weight: .heavy),
+            .foregroundColor: SKColor(rgb: 0xFFE066),
+            .strokeColor: SKColor(rgb: 0x1B1B1B),
+            .strokeWidth: -6,
+        ])
+        stars.verticalAlignmentMode = .bottom
+        // Đặt sát mái (phần có hình của ảnh), không theo khung ảnh có viền trống.
+        let visibleH = (LocalView.visible[img]?.1 ?? sprite.size.height / sc) * sc
+        stars.position = pt(x, q.y - visibleH * 0.92 - 2)
+        stars.zPosition = 1880
+        n.addChild(stars)
+        return n
     }
 
     private func setLabel(_ text: String, color: SKColor) {
@@ -330,16 +410,16 @@ final class LocalView {
     }
 
     /// Khu bếp cạnh nhà dân: đống thịt (hoặc gỗ), bí ngô, bếp lửa, khói bốc lên từ mái.
-    private func kitchen(houseX: CGFloat, x: CGFloat, y: CGFloat, _ rand: Mulberry32) {
+    private func kitchen(houseX: CGFloat, x: CGFloat, y: CGFloat, _ rand: Mulberry32, in parent: SKNode) {
         let fy = y - 64 * 0.35
-        still(path(rand.next() < 0.6 ? "update010/Resources/Resources/M_Idle.png" : "update010/Resources/Resources/W_Idle.png"), x - 6, fy - 4, scale: 0.42)
-        still(path("update010/Deco/12.png"), x + 18, y - 8)
+        still(path(rand.next() < 0.6 ? "update010/Resources/Resources/M_Idle.png" : "update010/Resources/Resources/W_Idle.png"), x - 6, fy - 4, scale: 0.42, in: parent)
+        still(path("update010/Deco/12.png"), x + 18, y - 8, in: parent)
         let fire = Art.strip("update010/Effects/Fire/Fire.png", size: 128)
-        let f = still(fire[0], x + 2, y + 2, origin: CGPoint(x: 0.5, y: 0.9), scale: 0.26)
+        let f = still(fire[0], x + 2, y + 2, origin: CGPoint(x: 0.5, y: 0.9), scale: 0.26, in: parent)
         Art.animate(f, fire, fps: 10, start: rand.int(7))
         let smokeFrames = Art.strip("free/Particle_FX/Dust_01.png", size: 64)
         let sy = y - 108
-        let smoke = still(smokeFrames[0], houseX + 14, sy, scale: 0.7, depth: y + 1)
+        let smoke = still(smokeFrames[0], houseX + 14, sy, scale: 0.7, depth: y + 1, in: parent)
         smoke.alpha = 0.85
         Art.animate(smoke, smokeFrames, fps: 8, start: rand.int(8))
         let start = smoke.position
@@ -614,18 +694,50 @@ final class LocalView {
 
     // MARK: - Lính, Vua (vẽ theo mô phỏng)
 
-    /// Số lính tuần tra theo kinh tế của nước.
-    func setSoldiers(_ n: Int) {
-        let n = eliminated ? 0 : n
-        while sim.soldiers.count < n { sim.addSoldier(SoldierType.allCases[sim.soldiers.count % 3]) }
-        while sim.soldiers.count > n { sim.removeSoldier() }
+    /// Số lính từng loại theo kinh tế của nước.
+    func setSoldiers(_ e: Economy) {
+        for t in SoldierType.allCases {
+            let want = eliminated ? 0 : e.count(t)
+            var have = sim.soldiers.filter { $0.type == t }.count
+            while have < want { sim.addSoldier(t); have += 1 }
+            while have > want { sim.removeSoldier(t); have -= 1 }
+        }
+    }
+
+    /// Ra lệnh cho lính đi tới chỗ chạm (toạ độ cảnh SpriteKit của bản đồ này). `type` nil = tất cả.
+    @discardableResult
+    func command(_ type: SoldierType?, at p: CGPoint) -> Int {
+        let c = Int(floor(p.x / 64)), r = Int(floor(-p.y / 64))
+        guard c >= 0, r >= 0, c < map.cols, r < map.rows else { return 0 }
+        let n = sim.command(type, to: (c, r))
+        if n > 0 { showMarker(CGPoint(x: CGFloat(c) * 64 + 32, y: CGFloat(r) * 64 + 40)) }
+        return n
+    }
+
+    /// Dấu đích đến: vòng tròn co lại rồi mờ dần.
+    private func showMarker(_ p: CGPoint) {
+        marker.removeAllChildren()
+        marker.removeAllActions()
+        if marker.parent == nil { root.addChild(marker) }
+        marker.position = pt(p.x, p.y)
+        marker.zPosition = 1850
+        marker.alpha = 1
+        for (i, r) in [CGFloat(30), 18].enumerated() {
+            let ring = SKShapeNode(ellipseOf: CGSize(width: r * 2, height: r * 1.1))
+            ring.strokeColor = SKColor(rgb: 0xFFE066)
+            ring.lineWidth = 4
+            ring.fillColor = i == 1 ? SKColor(rgb: 0xFFE066, alpha: 0.25) : .clear
+            marker.addChild(ring)
+        }
+        marker.setScale(1.6)
+        marker.run(.sequence([.scale(to: 1, duration: 0.25), .wait(forDuration: 1.2), .fadeOut(withDuration: 0.5)]))
     }
 
     /// Máu và sức mạnh Vua bằng sức mạnh nước.
     func setStrength(_ s: Double) { sim.setKingStrength(s) }
 
     /// Chạy mô phỏng; vẽ lại nếu đang hiện.
-    func update(_ dt: Double, war: Bool, visible: Bool, now: Double) {
+    func update(_ dt: Double, war: Bool, visible: Bool, now: Double, selected: ((SoldierType) -> Bool)? = nil) {
         sim.step(dt, war: war)
         clock = now
         var alive = Set<Int>()
@@ -639,7 +751,11 @@ final class LocalView {
                 unitNodes[u.id] = n
                 root.addChild(n.node)
             }
-            if visible { draw(n, u) }
+            if visible {
+                draw(n, u)
+                n.ring.isHidden = !(u.kind == .soldier && u.state != .dead && (u.type.map { selected?($0) ?? false } ?? false))
+                n.ring.strokeColor = u.order != nil ? SKColor(rgb: 0xFFE066) : .white
+            }
         }
         for (id, n) in unitNodes where !alive.contains(id) {
             n.node.removeFromParent()
@@ -696,6 +812,7 @@ final class LocalView {
             n.hp.set(u.hp / u.maxHp)
         }
         n.pk.isHidden = !(u.kind == .soldier && u.pk)
+        n.flag.isHidden = !(u.kind == .soldier && u.order != nil)
     }
 
     private func headOffset(_ u: SimUnit, _ scale: CGFloat) -> CGFloat { u.type == .lancer ? 112 * scale : 48 * scale }
@@ -829,11 +946,11 @@ final class LocalView {
 
     func eliminate() {
         eliminated = true
-        setSoldiers(0)
+        setSoldiers(Economy())
         sim.removeKing()
         castle?.color = .gray
         castle?.colorBlendFactor = 0.7
-        setLabel("✗ \(name) · Bị loại", color: SKColor(white: 0.69, alpha: 1))
+        updateLabel()
     }
 }
 
@@ -850,9 +967,25 @@ final class UnitNode {
     let sprite = SKSpriteNode()
     let hp = HPBar(width: 44, height: 7, color: SKColor(rgb: 0x6AD35A))
     let pk = SKLabelNode(text: "⚔")
+    /// Vòng chọn dưới chân (lính đang được chọn để ra lệnh).
+    let ring = SKShapeNode(ellipseOf: CGSize(width: 58, height: 24))
+    /// Cờ nhỏ trên đầu lính đang theo lệnh.
+    let flag = SKLabelNode(text: "🚩")
     var animKey = ""
 
     init() {
+        ring.lineWidth = 3
+        ring.strokeColor = .white
+        ring.fillColor = SKColor(white: 1, alpha: 0.15)
+        ring.position = CGPoint(x: 0, y: -26)
+        ring.zPosition = -1
+        ring.isHidden = true
+        node.addChild(ring)
+        flag.fontSize = 18
+        flag.position = CGPoint(x: 16, y: 58)
+        flag.zPosition = 50
+        flag.isHidden = true
+        node.addChild(flag)
         node.addChild(sprite)
         hp.position = CGPoint(x: -22, y: 62)
         hp.zPosition = 50

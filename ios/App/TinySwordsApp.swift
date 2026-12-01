@@ -50,6 +50,13 @@ final class GameModel: ObservableObject {
     }
 
     func newMatch() { scene.newMatch() }
+
+    func perform(_ a: BuildAction) {
+        if let msg = scene.perform(a) { flash(msg) }
+    }
+
+    func select(_ p: ArmyPick?) { scene.select(p) }
+    func releasePick() { scene.releasePick() }
     func overview() { scene.showOverview() }
     func focus(_ code: String) { scene.focus(code) }
 
@@ -75,6 +82,7 @@ struct GameView: View {
     @StateObject private var model = GameModel()
     @StateObject private var updater = Updater()
     @State private var showSettings = false
+    @State private var showBuild = false
 
     var body: some View {
         ZStack {
@@ -98,6 +106,7 @@ struct GameView: View {
                 }
                 .padding(.horizontal, 8)
                 Spacer(minLength: 0)
+                if model.hud.canCommand { ArmyBar(model: model) }
                 bottomBar
             }
             flashLayer
@@ -105,10 +114,44 @@ struct GameView: View {
         }
         .sheet(isPresented: $showSettings) { SettingsView(updater: updater) }
         .task { if !updater.manifestURL.isEmpty { await updater.check() } }
+        .task { await demo() }
+    }
+
+    /// Ảnh kiểm tra trên CI: `-demo build` mở bảng xây dựng, `-demo army` chọn lính và ra lệnh.
+    private func demo() async {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "-demo"), i + 1 < args.count else { return }
+        try? await Task.sleep(nanoseconds: 4_000_000_000)
+        switch args[i + 1] {
+        case "build": showBuild = true
+        case "army": model.scene.demoCommand()
+        default: break
+        }
     }
 
     private var bottomBar: some View {
         HStack(alignment: .bottom, spacing: 6) {
+            // Nút đầu tiên: ngôi nhà, mở bảng xây dựng.
+            Button { showBuild = true } label: {
+                Image(systemName: "house.fill")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(Color(rgb: 0x3A2A10))
+                    .frame(width: 44, height: 44)
+                    .background(gold, in: Circle())
+                    .overlay(Circle().stroke(.white.opacity(0.8), lineWidth: 2))
+                    .overlay(alignment: .topTrailing) {
+                        if model.hud.build.contains(where: \.enabled) {
+                            Circle().fill(Color(rgb: 0x4CD964)).frame(width: 12, height: 12)
+                                .overlay(Circle().stroke(.white, lineWidth: 1.5))
+                        }
+                    }
+            }
+            .accessibilityLabel("Xây dựng")
+            .sheet(isPresented: $showBuild) {
+                BuildSheet(model: model)
+                    .presentationDetents([.medium, .large])
+                    .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+            }
             SmallButton(title: "Ván mới") { model.newMatch() }
             SmallButton(title: "Toàn cảnh") { model.overview() }
             SmallButton(title: "Tua x\(model.fast)") { model.toggleFast() }
@@ -338,5 +381,157 @@ struct MiniMapView: View {
             .contentShape(Rectangle())
             .onTapGesture(perform: onTap)
             .accessibilityLabel("Bản đồ châu Âu, chạm để xem toàn cảnh")
+    }
+}
+
+
+/// Thanh chọn lính ngay trên menu dưới: từng loại lính hoặc tất cả. Đang chọn thì chạm bản đồ để lính đi tới.
+struct ArmyBar: View {
+    @ObservedObject var model: GameModel
+
+    var body: some View {
+        let h = model.hud
+        VStack(alignment: .leading, spacing: 4) {
+            if h.pick != nil {
+                HStack(spacing: 6) {
+                    Text(h.onOwnMap ? "👆 Chạm bản đồ để lính đi tới" : "Đang về bản đồ nước bạn…")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(Color(rgb: 0x14232E, opacity: 0.85), in: Capsule())
+                    if h.ordered > 0 {
+                        Button { model.releasePick() } label: {
+                            Text("Thả tự do")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 5)
+                                .background(Color(rgb: 0x8A3B2E, opacity: 0.9), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            HStack(spacing: 5) {
+                unit(.warrior, "Warrior", "Kiếm sĩ", h.army[0])
+                unit(.archer, "Archer", "Cung thủ", h.army[1])
+                unit(.lancer, "Lancer", "Kỵ thương", h.army[2])
+                pickButton(.all, selected: h.pick == .all) {
+                    Text("👥").font(.system(size: 18))
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Tất cả").font(.system(size: 11, weight: .bold))
+                        Text("\(h.army.reduce(0, +))/\(h.soldierCap)").font(.system(size: 11, weight: .heavy).monospacedDigit())
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 8)
+    }
+
+    private func unit(_ t: SoldierType, _ art: String, _ title: String, _ n: Int) -> some View {
+        pickButton(.type(t), selected: model.hud.pick == .type(t)) {
+            Image(uiImage: Art.portrait(model.hud.myTeam, art))
+                .interpolation(.none)
+                .resizable()
+                .frame(width: 30, height: 30)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title).font(.system(size: 11, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
+                Text("\(n)").font(.system(size: 12, weight: .heavy).monospacedDigit())
+            }
+        }
+    }
+
+    private func pickButton<C: View>(_ p: ArmyPick, selected: Bool, @ViewBuilder _ content: () -> C) -> some View {
+        Button { model.select(p) } label: {
+            HStack(spacing: 3) { content() }
+                .foregroundStyle(selected ? Color(rgb: 0x3A2A10) : .white)
+                .padding(.horizontal, 5)
+                .frame(maxWidth: .infinity, minHeight: 40, maxHeight: 40, alignment: .leading)
+                .background(selected ? gold : Color(rgb: 0x14232E, opacity: 0.85), in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(selected ? .white : Color(rgb: 0x2F6F8F), lineWidth: selected ? 2 : 1))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Bảng xây dựng (mở bằng nút ngôi nhà): công trình đang có để nâng cấp, công trình mới để xây.
+struct BuildSheet: View {
+    @ObservedObject var model: GameModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let h = model.hud
+        NavigationStack {
+            List {
+                Section {
+                    HStack(spacing: 14) {
+                        ResIcon(path: "free/Terrain/Resources/Wood/Wood_Resource/Wood_Resource.png", size: 20, value: h.myWood)
+                        ResIcon(path: "free/Terrain/Resources/Meat/Meat_Resource/Meat_Resource.png", size: 20, value: h.myMeat)
+                        EmojiStat(emoji: "⚔️", value: h.army.reduce(0, +))
+                        Text("/ \(h.soldierCap) lính").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
+                        Spacer()
+                    }
+                }
+                Section("Công trình đang có") {
+                    ForEach(h.build.filter { !$0.isNew }) { row in BuildRowView(row: row, wood: h.myWood, meat: h.myMeat) { model.perform(row.action) } }
+                }
+                let fresh = h.build.filter(\.isNew)
+                if !fresh.isEmpty {
+                    Section("Xây mới") {
+                        ForEach(fresh) { row in BuildRowView(row: row, wood: h.myWood, meat: h.myMeat) { model.perform(row.action) } }
+                    }
+                }
+            }
+            .navigationTitle("Xây dựng · Thành cấp \(h.castleLevel)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Xong") { dismiss() } } }
+        }
+    }
+}
+
+struct BuildRowView: View {
+    let row: BuildRow
+    let wood: Int
+    let meat: Int
+    let action: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(uiImage: Art.image(row.image))
+                .interpolation(.none)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 50, height: 50)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.title).font(.system(size: 15, weight: .bold))
+                Text(row.detail).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if let st = row.status {
+                    Text(st).font(.system(size: 12, weight: .semibold)).foregroundStyle(Color(rgb: 0xFFB74D))
+                }
+            }
+            Spacer(minLength: 4)
+            if let c = row.cost {
+                Button(action: action) {
+                    VStack(spacing: 2) {
+                        Text(row.isNew ? "Xây" : "Nâng cấp").font(.system(size: 13, weight: .heavy))
+                        HStack(spacing: 6) {
+                            Text("🪵\(c.wood)").foregroundStyle(wood >= c.wood ? Color.primary : Color(rgb: 0xFF6B6B))
+                            Text("🍖\(c.meat)").foregroundStyle(meat >= c.meat ? Color.primary : Color(rgb: 0xFF6B6B))
+                        }
+                        .font(.system(size: 11, weight: .bold).monospacedDigit())
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .frame(minWidth: 84)
+                    .background(row.enabled ? gold.opacity(0.9) : Color.gray.opacity(0.25), in: RoundedRectangle(cornerRadius: 8))
+                    .foregroundStyle(row.enabled ? Color(rgb: 0x3A2A10) : .secondary)
+                }
+                .buttonStyle(.plain)
+                .disabled(!row.enabled)
+            }
+        }
+        .padding(.vertical, 2)
+        .opacity(row.status != nil && row.status != "Cấp tối đa" ? 0.7 : 1)
     }
 }
