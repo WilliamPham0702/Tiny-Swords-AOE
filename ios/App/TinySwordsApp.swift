@@ -128,6 +128,7 @@ struct GameView: View {
         case "world": model.scene.zoomTo(4)
         case "continent": model.scene.zoomTo(3)
         case "region": model.scene.zoomTo(2)
+        case "nation": model.scene.zoomTo(1)
         default: break
         }
     }

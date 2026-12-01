@@ -78,9 +78,12 @@ final class OverviewView {
     private var fixedLabels: [SKNode] = []
     /// Tên mờ các nước chơi được không tham gia trận.
     private var faint: [SKNode] = []
+    /// Bản đồ vẽ bằng tile Tiny Swords khi zoom vào (mức Châu lục trở xuống).
+    let detail: WorldDetail
 
     init(map: EuropeMap) {
         self.map = map
+        detail = WorldDetail(map: map, px: OverviewView.px)
         // Mỗi ô vẽ 4x4 điểm ảnh, viền tối giữa hai nước khác nhau.
         let k = 4
         let img = PixelImage.make(cols: map.cols, rows: map.rows, scale: k, { (PixelImage.terrainRGB(map.terrainAt($0, $1)) << 8) | 0xFF },
@@ -102,6 +105,8 @@ final class OverviewView {
         base.size = CGSize(width: CGFloat(map.cols) * OverviewView.px, height: CGFloat(map.rows) * OverviewView.px)
         base.zPosition = -100
         root.addChild(base)
+        detail.root.zPosition = -95
+        root.addChild(detail.root)
         tint.anchorPoint = CGPoint(x: 0, y: 1)
         tint.size = base.size
         tint.zPosition = -90
@@ -143,6 +148,13 @@ final class OverviewView {
         for l in names.values { l.setScale(k) }
         for c in castles.values { c.setScale(0.16 * k) }
         for l in faint { l.setScale(k); l.isHidden = s > 6 }
+    }
+
+    /// Gọi mỗi khung hình: `rect` là vùng màn hình (toạ độ cảnh), `screenScale` điểm ảnh thật mỗi điểm.
+    func updateDetail(view rect: CGRect, camScale s: CGFloat, screenScale: CGFloat) {
+        detail.update(view: rect, devicePxPerTile: OverviewView.px * screenScale / s)
+        // Bản đồ chi tiết đã có màu đội và viền đội, bỏ lớp tô màu phẳng.
+        tint.isHidden = detail.visible
     }
 
     var width: CGFloat { CGFloat(map.cols) * OverviewView.px }
@@ -203,6 +215,7 @@ final class OverviewView {
     }
 
     private func redrawTint() {
+        detail.setTeams(colors.mapValues { $0 >> 8 })
         let img = PixelImage.make(cols: map.cols, rows: map.rows) { c, r in self.colors[self.map.countryAt(c, r)] }
         tint.texture = nil
         let tex = SKTexture(image: img)

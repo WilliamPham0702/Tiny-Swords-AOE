@@ -210,7 +210,12 @@ final class GameScene: SKScene {
             lv.update(simDt, war: war, visible: space == code, now: now, selected: sel)
         }
         if let target = director.update(dt, flow) { steer(target, dt) }
-        if space == "europe" { overview.fit(camScale: cam.xScale) }
+        if space == "europe" {
+            overview.fit(camScale: cam.xScale)
+            let w = size.width * cam.xScale, h = size.height * cam.yScale
+            overview.updateDetail(view: CGRect(x: cam.position.x - w / 2, y: cam.position.y - h / 2, width: w, height: h),
+                                  camScale: cam.xScale, screenScale: screenScale)
+        }
         hudTimer += dt
         if hudTimer >= 0.25 {
             hudTimer = 0
