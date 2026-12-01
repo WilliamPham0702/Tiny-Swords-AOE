@@ -31,6 +31,8 @@ final class GameModel: ObservableObject {
     @Published var fast = 1
     /// Công trình người chơi vừa chạm vào (mở bảng thăng cấp).
     @Published var upgrade: UpgradeTarget?
+    /// Loại lính người chơi vừa chạm vào (mở bảng nâng cấp lính).
+    @Published var unitPanel: SoldierType?
     let scene = GameScene(viewSize: CGSize(width: 390, height: 844))
 
     init() {
@@ -39,7 +41,14 @@ final class GameModel: ObservableObject {
             self.hud = h
         }
         scene.onFlash = { [weak self] text in self?.flash(text) }
-        scene.onBuildingTap = { [weak self] id in self?.upgrade = UpgradeTarget(id: id) }
+        scene.onBuildingTap = { [weak self] id in
+            self?.unitPanel = nil
+            self?.upgrade = UpgradeTarget(id: id)
+        }
+        scene.onUnitTap = { [weak self] t in
+            self?.upgrade = nil
+            self?.unitPanel = t
+        }
         scene.onBanner = { [weak self] text, won in self?.banner = text.map { Banner(text: $0, won: won) } }
     }
 
@@ -65,6 +74,8 @@ final class GameModel: ObservableObject {
         upgrade = nil
     }
     func releasePick() { scene.releasePick() }
+    func train(_ t: SoldierType, _ n: Int) { if let msg = scene.train(t, n) { flash(msg) } }
+    func research(_ t: SoldierType) { if let msg = scene.research(t) { flash(msg) } }
     func overview() { scene.showOverview() }
     func focus(_ code: String) { scene.focus(code) }
 
@@ -96,7 +107,7 @@ struct GameView: View {
     @State private var showArmy = false
     @State private var mapOpen = true
 
-    private var panelOpen: Bool { showBuild || model.upgrade != nil }
+    private var panelOpen: Bool { showBuild || model.upgrade != nil || model.unitPanel != nil }
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -130,11 +141,8 @@ struct GameView: View {
                             }
                             .transition(.scale(scale: 0.2, anchor: .topTrailing).combined(with: .opacity))
                     } else {
-                        IconButton(size: 40, action: { mapOpen = true }) {
-                            Image(systemName: "map.fill").font(.system(size: 17, weight: .bold)).outlined()
-                        }
-                        .padding(6)
-                        .accessibilityLabel("Mở bản đồ")
+                        MiniMapTab(hud: model.hud) { mapOpen = true }
+                            .transition(.scale(scale: 0.6, anchor: .topTrailing).combined(with: .opacity))
                     }
                 }
                 .padding(.horizontal, 8)
@@ -151,6 +159,12 @@ struct GameView: View {
             }
             if let t = model.upgrade {
                 UpgradePanel(model: model, buildingId: t.id) { model.upgrade = nil }
+                    .padding(.horizontal, 6)
+                    .padding(.bottom, 4)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            if let t = model.unitPanel {
+                UnitPanel(model: model, type: t) { model.unitPanel = nil }
                     .padding(.horizontal, 6)
                     .padding(.bottom, 4)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -175,7 +189,11 @@ struct GameView: View {
         .animation(.easeOut(duration: 0.2), value: mapOpen)
         .animation(.easeOut(duration: 0.15), value: showArmy)
         .animation(.easeOut(duration: 0.2), value: model.upgrade)
+        .animation(.easeOut(duration: 0.2), value: model.unitPanel)
         .onChange(of: model.upgrade) { _, new in
+            if new != nil { showBuild = false }
+        }
+        .onChange(of: model.unitPanel) { _, new in
             if new != nil { showBuild = false }
         }
         .sheet(isPresented: $showSettings) { SettingsView(updater: updater, onNewMatch: { model.newMatch() }) }
@@ -198,6 +216,16 @@ struct GameView: View {
         case "region": model.scene.zoomTo(2)
         case "nation": model.scene.zoomTo(1)
         case "upgrade": model.upgrade = model.scene.viewerCastleId.map(UpgradeTarget.init)
+        case "train":
+            // Ảnh kiểm tra: có doanh trại, mở bảng doanh trại (thanh trượt mua lính).
+            model.gift()
+            model.perform(.build(.barracks))
+            model.train(.warrior, 3)
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            if let row = model.hud.build.first(where: { $0.kind == .barracks && !$0.isNew }), case let .upgrade(id) = row.action {
+                model.upgrade = UpgradeTarget(id: id)
+            }
+        case "unit": model.unitPanel = .warrior
         default: break
         }
     }
@@ -206,6 +234,7 @@ struct GameView: View {
         HStack(alignment: .bottom, spacing: 18) {
             IconButton(size: 46, action: {
                 model.upgrade = nil
+                model.unitPanel = nil
                 showBuild.toggle()
             }) {
                 PixelIcon(image: Art.icon(1), size: 28)
@@ -439,6 +468,15 @@ struct ArmyBar: View {
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
                         .background(SkinView(skin: .paper, px: 0.16))
+                    if let t = p.soldierType {
+                        Button { model.unitPanel = t } label: {
+                            HStack(spacing: 3) {
+                                Image(uiImage: Art.starImage).interpolation(.none).resizable().frame(width: 14, height: 14)
+                                Text("Nâng cấp").font(.system(size: 12, weight: .heavy, design: .rounded)).outlined()
+                            }
+                        }
+                        .buttonStyle(GameButtonStyle())
+                    }
                     if sent(p, h) {
                         Button { model.releasePick() } label: {
                             Text("Thả tự do").font(.system(size: 12, weight: .heavy, design: .rounded)).outlined()
@@ -672,42 +710,218 @@ struct UpgradePanel: View {
                     }
                 }
             }
-            if let c = row.cost {
-                HStack(spacing: 12) {
-                    Amount(icon: 2, value: h.myWood, need: c.wood, size: 22, onPaper: false)
-                    Amount(icon: 4, value: h.myMeat, need: c.meat, size: 22, onPaper: false)
+            // Giá, Thăng cấp và Phá dỡ cùng một dòng.
+            HStack(spacing: 8) {
+                if let c = row.cost {
+                    Amount(icon: 2, value: h.myWood, need: c.wood, size: 20, onPaper: false)
+                    Amount(icon: 4, value: h.myMeat, need: c.meat, size: 20, onPaper: false)
                     Spacer(minLength: 0)
                     Button { model.perform(row.action) } label: {
-                        Text("Thăng cấp \(row.level + 1)").font(.system(size: 15, weight: .heavy, design: .rounded)).outlined()
+                        Text("Thăng cấp \(row.level + 1)").font(.system(size: 14, weight: .heavy, design: .rounded)).outlined()
+                            .lineLimit(1).fixedSize()
                     }
                     .buttonStyle(GameButtonStyle(enabled: row.enabled))
                     .disabled(!row.enabled)
-                }
-            } else {
-                Text("Đã đạt cấp tối đa")
-                    .font(.system(size: 15, weight: .heavy, design: .rounded))
-                    .outlined(Ink.gold)
-            }
-            if let r = row.refund {
-                HStack(spacing: 8) {
-                    Text("Giữ và kéo nhà để dời chỗ")
-                        .font(.system(size: 11, weight: .bold, design: .rounded))
-                        .outlined()
-                        .lineLimit(2)
+                } else {
+                    Text("Cấp tối đa")
+                        .font(.system(size: 15, weight: .heavy, design: .rounded))
+                        .outlined(Ink.gold)
                     Spacer(minLength: 0)
+                }
+                if row.refund != nil {
                     Button {
                         if confirmDemolish { model.demolish(buildingId) } else { confirmDemolish = true }
                     } label: {
-                        VStack(spacing: 1) {
-                            Text(confirmDemolish ? "Bấm lần nữa để phá" : "Phá dỡ")
-                                .font(.system(size: 12, weight: .heavy, design: .rounded))
-                                .outlined()
-                            Text("hoàn \(r.wood) gỗ · \(r.meat) thịt")
-                                .font(.system(size: 9, weight: .bold, design: .rounded))
-                                .outlined()
-                        }
+                        Text(confirmDemolish ? "Chắc chưa?" : "Phá dỡ").font(.system(size: 14, weight: .heavy, design: .rounded)).outlined()
+                            .lineLimit(1).fixedSize()
                     }
                     .buttonStyle(GameButtonStyle(red: true))
+                }
+            }
+            Text(row.refund.map { "Giữ và kéo nhà để dời chỗ · phá dỡ hoàn \($0.wood) gỗ, \($0.meat) thịt" } ?? "Giữ và kéo nhà để dời chỗ")
+                .font(.system(size: 11, weight: .bold, design: .rounded))
+                .outlined(confirmDemolish ? Color(rgb: 0xFF8A7A) : .white)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            // Nhà luyện lính: mua lính bằng thanh trượt, nâng cấp loại lính.
+            if row.kind.trains {
+                let units = h.units.filter { $0.type.trainedAt == row.kind }
+                ScrollView {
+                    VStack(spacing: 6) {
+                        ForEach(units) { u in TrainCard(model: model, unit: u, team: h.myTeam, room: h.room) }
+                    }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxHeight: 250)
+            }
+        }
+    }
+}
+
+/// Bản đồ nhỏ đã thu gọn: một tấm gỗ nhỏ có hình thu nhỏ của bản đồ, chạm để mở lại.
+struct MiniMapTab: View {
+    let hud: HUDSnapshot
+    let onOpen: () -> Void
+
+    var body: some View {
+        let map = EuropeMap.world ?? EuropeMap.shared
+        let reg = MiniMapView.region(hud.dots, cols: CGFloat(map?.cols ?? 888), rows: CGFloat(map?.rows ?? 569))
+        Button(action: onOpen) {
+            Image(uiImage: MiniMapView.crop(reg, cols: CGFloat(map?.cols ?? 888)))
+                .interpolation(.none)
+                .resizable()
+                .frame(width: 48, height: 32)
+                .overlay {
+                    Canvas { ctx, size in
+                        let s = size.width / reg.width
+                        for d in hud.dots {
+                            let p = CGPoint(x: (CGFloat(d.col + 0.5) - reg.minX) * s, y: (CGFloat(d.row + 0.5) - reg.minY) * s)
+                            let r = CGRect(x: p.x - 2.5, y: p.y - 2.5, width: 5, height: 5)
+                            ctx.fill(Path(ellipseIn: r), with: .color(d.alive ? Color(rgb: d.color) : Color(rgb: 0x7A7A7A)))
+                        }
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 3))
+                .padding(6)
+                .background(SkinView(skin: .wood, px: 0.1))
+                .overlay(alignment: .bottomTrailing) {
+                    Image(systemName: "plus.magnifyingglass").font(.system(size: 10, weight: .black)).outlined()
+                        .padding(3)
+                        .background(Circle().fill(Color(rgb: 0x3C6FD1)))
+                        .offset(x: 4, y: 4)
+                }
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 2)
+        .accessibilityLabel("Mở bản đồ")
+    }
+}
+
+/// Một loại lính trong nhà luyện: số có, đang luyện; thanh trượt chọn số lính mua, giá, thời gian; nút Mua và Nâng cấp.
+struct TrainCard: View {
+    @ObservedObject var model: GameModel
+    let unit: UnitInfo
+    let team: TeamColor
+    let room: Int
+    @State private var n = 1.0
+
+    var body: some View {
+        let u = unit
+        let k = max(1, min(Int(n), u.maxTrain))
+        PaperCard {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Image(uiImage: Art.portrait(team, u.type.rawValue)).interpolation(.none).resizable().frame(width: 34, height: 34)
+                    VStack(alignment: .leading, spacing: 1) {
+                        HStack(spacing: 4) {
+                            Text(u.type.title).font(.system(size: 14, weight: .heavy, design: .rounded)).foregroundStyle(Ink.dark)
+                            StarRow(count: u.level, size: 12)
+                        }
+                        Text(u.queued > 0 ? "Có \(u.count) · đang luyện \(u.queued) · xong sau \(u.queueSeconds) giây" : "Có \(u.count) · \(u.seconds) giây mỗi lính")
+                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                            .foregroundStyle(Ink.soft)
+                    }
+                    Spacer(minLength: 0)
+                    if u.hasHome {
+                        Button {
+                            model.upgrade = nil
+                            model.unitPanel = u.type
+                        } label: {
+                            Image(uiImage: Art.starImage).interpolation(.none).resizable().frame(width: 16, height: 16)
+                        }
+                        .buttonStyle(GameButtonStyle())
+                        .accessibilityLabel("Nâng cấp \(u.type.title)")
+                    }
+                }
+                if let needs = u.needs {
+                    Text(needs).font(.system(size: 12, weight: .bold, design: .rounded)).foregroundStyle(Ink.soft)
+                } else if u.maxTrain == 0 {
+                    Text(room == 0 ? "Hết chỗ cho lính: xây thêm Nhà dân hoặc lên cấp Thành" : "Chưa đủ gỗ, thịt để mua")
+                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .foregroundStyle(Ink.bad)
+                } else {
+                    HStack(spacing: 8) {
+                        if u.maxTrain > 1 {
+                            Slider(value: $n, in: 1...Double(u.maxTrain), step: 1)
+                                .tint(Color(rgb: 0x3E8E2F))
+                        } else {
+                            Spacer(minLength: 0)
+                        }
+                        Text("x\(k)").font(.system(size: 14, weight: .black, design: .rounded).monospacedDigit()).foregroundStyle(Ink.dark)
+                            .frame(width: 34)
+                    }
+                    HStack(spacing: 6) {
+                        CostTag(icon: 2, cost: u.cost.wood * k, have: model.hud.myWood)
+                        CostTag(icon: 4, cost: u.cost.meat * k, have: model.hud.myMeat)
+                        Text("· \(u.seconds * k) giây").font(.system(size: 11, weight: .bold, design: .rounded)).foregroundStyle(Ink.soft)
+                        Spacer(minLength: 0)
+                        Button {
+                            model.train(u.type, k)
+                            n = 1
+                        } label: {
+                            Text("Mua \(k)").font(.system(size: 14, weight: .heavy, design: .rounded)).outlined().fixedSize()
+                        }
+                        .buttonStyle(GameButtonStyle())
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Bảng nâng cấp một loại lính (chạm vào lính trên bản đồ, nút sao ở nhà luyện, hoặc Nâng cấp ở hàng chọn quân).
+/// Nâng cấp theo loại: mọi lính loại đó, cả lính luyện sau, cùng lên sao. Không phải chọn từng người.
+struct UnitPanel: View {
+    @ObservedObject var model: GameModel
+    let type: SoldierType
+    let onClose: () -> Void
+
+    var body: some View {
+        let h = model.hud
+        let u = h.units.first { $0.type == type } ?? UnitInfo(type: type)
+        GamePanel(title: type.title, team: h.myTeam, onClose: onClose) {
+            VStack(spacing: 10) {
+                PaperCard {
+                    HStack(spacing: 12) {
+                        Image(uiImage: Art.portrait(h.myTeam, type.rawValue)).interpolation(.none).resizable().frame(width: 64, height: 64)
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 6) {
+                                Text("Cấp \(u.level)/3").font(.system(size: 15, weight: .heavy, design: .rounded)).foregroundStyle(Ink.dark)
+                                StarRow(count: u.level, size: 15)
+                            }
+                            Text("Có \(u.count) lính\(u.queued > 0 ? " · đang luyện \(u.queued)" : "") · máu và sức đánh +\(Int(Kingdom.starBonus * 100 * Double(u.level - 1)))%")
+                                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                .foregroundStyle(Ink.soft)
+                            Text("Nâng cấp áp dụng cho mọi \(type.title), cả lính luyện sau.")
+                                .font(.system(size: 12, weight: .heavy, design: .rounded))
+                                .foregroundStyle(Ink.good)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                HStack(spacing: 8) {
+                    if let c = u.upgrade {
+                        Amount(icon: 2, value: h.myWood, need: c.wood, size: 20, onPaper: false)
+                        Amount(icon: 4, value: h.myMeat, need: c.meat, size: 20, onPaper: false)
+                        Spacer(minLength: 0)
+                        let ok = u.hasHome && h.myWood >= c.wood && h.myMeat >= c.meat
+                        Button { model.research(type) } label: {
+                            Text("Lên \(u.level + 1) sao").font(.system(size: 14, weight: .heavy, design: .rounded)).outlined().fixedSize()
+                        }
+                        .buttonStyle(GameButtonStyle(enabled: ok))
+                        .disabled(!ok)
+                    } else {
+                        Text("Đã đạt 3 sao").font(.system(size: 15, weight: .heavy, design: .rounded)).outlined(Ink.gold)
+                        Spacer(minLength: 0)
+                    }
+                }
+                if !u.hasHome {
+                    Text("Cần \(type.trainedAt.title) để luyện và nâng cấp \(type.title)")
+                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                        .outlined()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    TrainCard(model: model, unit: u, team: h.myTeam, room: h.room)
                 }
             }
         }

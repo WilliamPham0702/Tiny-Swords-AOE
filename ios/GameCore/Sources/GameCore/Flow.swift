@@ -95,8 +95,8 @@ public final class MatchFlow {
     private func updateStrength(_ code: String) {
         let e = economy[code] ?? Economy()
         let t = towns[code] ?? Town()
-        // Lính mạnh hơn theo sao (cấp doanh trại / trường bắn).
-        let star = { (n: Int, type: SoldierType) in Double(n) * (1 + Kingdom.starBonus * Double(t.stars(for: type))) }
+        // Lính mạnh hơn theo cấp loại lính (cấp 1 là gốc).
+        let star = { (n: Int, type: SoldierType) in Double(n) * (1 + Kingdom.starBonus * Double(t.unitLevel(type) - 1)) }
         let army = star(e.warriors, .warrior) + star(e.archers, .archer) + star(e.lancers, .lancer)
         strength[code] = (growth[code] ?? Config.baseStrength) + army * Kingdom.strengthPerSoldier + t.bonusStrength
     }
@@ -133,6 +133,27 @@ public final class MatchFlow {
         economy[code] = e
         updateStrength(code)
         return refund
+    }
+
+    /// Mua `count` lính loại `type` ở các nhà luyện. Trả về số lính đã mua.
+    @discardableResult
+    public func train(_ code: String, _ type: SoldierType, count: Int) -> Int {
+        guard canBuild(code), var t = towns[code], var e = economy[code] else { return 0 }
+        let n = t.train(type, count, &e)
+        towns[code] = t
+        economy[code] = e
+        return n
+    }
+
+    /// Nâng cấp cả loại lính (mọi lính loại đó, cả lính luyện sau). Trả về cấp mới.
+    @discardableResult
+    public func research(_ code: String, _ type: SoldierType) -> Int? {
+        guard canBuild(code), var t = towns[code], var e = economy[code] else { return nil }
+        guard let l = t.research(type, &e) else { return nil }
+        towns[code] = t
+        economy[code] = e
+        updateStrength(code)
+        return l
     }
 
     /// Quà thử nghiệm: cộng thêm tài nguyên cho một nước.
@@ -183,7 +204,7 @@ public final class MatchFlow {
                 }
             }
             workerTimer[code] = wt
-            t.train(dt, k, &e)
+            t.step(dt, k, &e)
             e.houses = t.count(.house)
             towns[code] = t
             economy[code] = e
@@ -196,6 +217,11 @@ public final class MatchFlow {
             aiTimer = 0
             for code in alive where code != setup.viewer {
                 if let t = towns[code], let a = t.aiChoice(economy[code] ?? Economy()) { perform(code, a) }
+                if let t = towns[code] {
+                    let plan = t.aiArmy(economy[code] ?? Economy()) { rand.next() }
+                    if let r = plan.research { research(code, r) }
+                    if let tr = plan.train { train(code, tr, count: 1 + Int(rand.next() * 3)) }
+                }
             }
         }
 
