@@ -102,10 +102,7 @@ struct GameView: View {
                             .allowsHitTesting(false)
                     }
                     Spacer(minLength: 0)
-                    VStack(alignment: .trailing, spacing: 6) {
-                        MiniMapView(hud: model.hud) { model.overview() }
-                        ZoomBar(level: model.hud.zoom) { model.scene.zoomTo($0) }
-                    }
+                    MiniMapView(hud: model.hud, onTap: { model.overview() }, onZoom: { model.scene.zoomStep($0) })
                 }
                 .padding(.horizontal, 8)
                 Spacer(minLength: 0)
@@ -128,8 +125,9 @@ struct GameView: View {
         switch args[i + 1] {
         case "build": showBuild = true
         case "army": model.scene.demoCommand()
-        case "world": model.scene.zoomTo(3)
-        case "unit": model.scene.zoomTo(0)
+        case "world": model.scene.zoomTo(4)
+        case "continent": model.scene.zoomTo(3)
+        case "region": model.scene.zoomTo(2)
         default: break
         }
     }
@@ -351,41 +349,68 @@ struct SmallButton: View {
     }
 }
 
-/// Bản đồ nhỏ châu Âu: chấm màu ở thủ đô 5 nước (vòng vàng là nước của bạn), khung trắng là chỗ đang xem.
-/// Chạm để xem toàn cảnh.
+/// Bản đồ nhỏ cả thế giới: chấm màu ở thủ đô 5 nước (vòng vàng là nước của bạn), khung trắng là chỗ đang xem.
+/// Hai góc có kính lúp: phóng to (vào gần) và thu nhỏ (ra xa) qua 5 mức: Toàn thế giới, Châu lục,
+/// Vùng đất 5 nước, Quốc gia, Bản đồ vùng game. Chạm vào giữa bản đồ để xem vùng 5 nước.
 struct MiniMapView: View {
     let hud: HUDSnapshot
     let onTap: () -> Void
+    let onZoom: (Int) -> Void
 
     var body: some View {
-        let cols = CGFloat(EuropeMap.shared?.cols ?? 127), rows = CGFloat(EuropeMap.shared?.rows ?? 145)
-        let w: CGFloat = 100, h = w * rows / cols
-        Image(uiImage: PixelImage.minimap)
-            .interpolation(.none)
-            .resizable()
-            .frame(width: w, height: h)
-            .overlay {
-                Canvas { ctx, size in
-                    let s = size.width / cols
-                    for d in hud.dots {
-                        let p = CGPoint(x: CGFloat(d.col + 0.5) * s, y: CGFloat(d.row + 0.5) * s)
-                        ctx.fill(Path(ellipseIn: CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6)), with: .color(Color(rgb: d.color)))
-                        if d.viewer {
-                            ctx.stroke(Path(ellipseIn: CGRect(x: p.x - 5, y: p.y - 5, width: 10, height: 10)), with: .color(gold), lineWidth: 1.5)
+        let map = EuropeMap.world ?? EuropeMap.shared
+        let cols = CGFloat(map?.cols ?? 888), rows = CGFloat(map?.rows ?? 569)
+        let w: CGFloat = 150, h = w * rows / cols
+        VStack(alignment: .trailing, spacing: 3) {
+            Image(uiImage: PixelImage.minimap)
+                .interpolation(.none)
+                .resizable()
+                .frame(width: w, height: h)
+                .overlay {
+                    Canvas { ctx, size in
+                        let s = size.width / cols
+                        for d in hud.dots {
+                            let p = CGPoint(x: CGFloat(d.col + 0.5) * s, y: CGFloat(d.row + 0.5) * s)
+                            ctx.fill(Path(ellipseIn: CGRect(x: p.x - 2.5, y: p.y - 2.5, width: 5, height: 5)), with: .color(Color(rgb: d.color)))
+                            if d.viewer {
+                                ctx.stroke(Path(ellipseIn: CGRect(x: p.x - 4.5, y: p.y - 4.5, width: 9, height: 9)), with: .color(gold), lineWidth: 1.5)
+                            }
                         }
+                        let v = hud.view
+                        let r = CGRect(x: v.minX * s, y: v.minY * s, width: max(3, v.width * s), height: max(3, v.height * s))
+                        ctx.stroke(Path(r), with: .color(.white), lineWidth: 1.5)
                     }
-                    let v = hud.view
-                    ctx.stroke(Path(CGRect(x: v.minX * s, y: v.minY * s, width: v.width * s, height: v.height * s)), with: .color(.white), lineWidth: 1.5)
                 }
-            }
-            .clipped()
-            .opacity(0.92)
-            .padding(3)
-            .background(Color(rgb: 0x0B151B, opacity: 0.85))
-            .overlay(Rectangle().stroke(Color(rgb: 0x9FD3EA), lineWidth: 1.5))
-            .contentShape(Rectangle())
-            .onTapGesture(perform: onTap)
-            .accessibilityLabel("Bản đồ châu Âu, chạm để xem toàn cảnh")
+                .clipped()
+                .contentShape(Rectangle())
+                .onTapGesture(perform: onTap)
+                .overlay(alignment: .topLeading) { lens("plus.magnifyingglass", "Phóng to") { onZoom(-1) } }
+                .overlay(alignment: .bottomLeading) { lens("minus.magnifyingglass", "Thu nhỏ") { onZoom(1) } }
+                .padding(3)
+                .background(Color(rgb: 0x0B151B, opacity: 0.85))
+                .overlay(Rectangle().stroke(Color(rgb: 0x9FD3EA), lineWidth: 1.5))
+                .accessibilityLabel("Bản đồ thế giới")
+            Text(GameScene.zoomNames[max(0, min(4, hud.zoom))])
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Color(rgb: 0x0B151B, opacity: 0.8), in: Capsule())
+        }
+    }
+
+    private func lens(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(Color(rgb: 0x3A2A10))
+                .frame(width: 30, height: 30)
+                .background(gold, in: Circle())
+                .overlay(Circle().stroke(.white, lineWidth: 1.5))
+        }
+        .buttonStyle(.plain)
+        .padding(2)
+        .accessibilityLabel(label)
     }
 }
 
@@ -538,36 +563,5 @@ struct BuildRowView: View {
         }
         .padding(.vertical, 2)
         .opacity(row.status != nil && row.status != "Cấp tối đa" ? 0.7 : 1)
-    }
-}
-
-
-/// Thanh zoom bên phải: 4 cấp từ gần tới xa. Chạm để nhảy cấp; hoặc dùng hai ngón chụm/mở trên bản đồ
-/// để zoom liền mạch qua các cấp.
-struct ZoomBar: View {
-    let level: Int
-    let onPick: (Int) -> Void
-    private let items: [(icon: String, title: String)] = [("figure.fencing", "Lính"), ("house.lodge.fill", "Nước"), ("map.fill", "Vùng"), ("globe.europe.africa.fill", "Thế giới")]
-
-    var body: some View {
-        VStack(spacing: 2) {
-            Image(systemName: "plus.magnifyingglass").font(.system(size: 11, weight: .bold)).foregroundStyle(.white.opacity(0.7))
-            ForEach(items.indices, id: \.self) { i in
-                Button { onPick(i) } label: {
-                    VStack(spacing: 1) {
-                        Image(systemName: items[i].icon).font(.system(size: 15, weight: .semibold))
-                        Text(items[i].title).font(.system(size: 9, weight: .bold)).lineLimit(1).fixedSize()
-                    }
-                    .foregroundStyle(level == i ? Color(rgb: 0x3A2A10) : .white)
-                    .frame(width: 50, height: 40)
-                    .background(level == i ? gold : Color(rgb: 0x14232E, opacity: 0.85), in: RoundedRectangle(cornerRadius: 7))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Zoom \(items[i].title)")
-            }
-            Image(systemName: "minus.magnifyingglass").font(.system(size: 11, weight: .bold)).foregroundStyle(.white.opacity(0.7))
-        }
-        .padding(4)
-        .background(Color(rgb: 0x0B151B, opacity: 0.55), in: RoundedRectangle(cornerRadius: 10))
     }
 }
