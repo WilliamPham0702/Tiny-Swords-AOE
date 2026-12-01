@@ -9,14 +9,17 @@ public enum Phase: Sendable { case prep, war, over }
 
 /// Tài nguyên và dân số của một nước (hiện trên HUD khi xem nước đó).
 public struct Economy: Sendable, Equatable {
-    public var wood = 0.0
-    public var meat = 0.0
+    /// Vốn đầu ván đủ xây ngay một doanh trại.
+    public var wood = Config.startWood
+    public var meat = Config.startMeat
     public var gold = 0.0
+    /// Dân làng: mỗi cấp nhà dân có một dân (đầu ván 2 nhà cấp 1 = 2 dân).
     public var workers = Config.startWorkers
     public var houses = 2
-    public var warriors = 3
-    public var archers = 1
-    public var lancers = 1
+    /// Đầu ván chưa có lính: phải xây doanh trại.
+    public var warriors = 0
+    public var archers = 0
+    public var lancers = 0
 
     public init() {}
 
@@ -117,6 +120,27 @@ public final class MatchFlow {
         economy[code] = e
         updateStrength(code)
         return b
+    }
+
+    /// Phá dỡ một công trình (không phá được thành chính): hoàn lại toàn bộ gỗ, thịt đã bỏ ra cho mọi cấp.
+    @discardableResult
+    public func demolish(_ code: String, _ id: Int) -> Cost? {
+        guard canBuild(code), var t = towns[code], var e = economy[code] else { return nil }
+        guard let refund = t.demolish(id, &e) else { return nil }
+        e.houses = t.count(.house)
+        e.workers = min(e.workers, t.workerCap)
+        towns[code] = t
+        economy[code] = e
+        updateStrength(code)
+        return refund
+    }
+
+    /// Quà thử nghiệm: cộng thêm tài nguyên cho một nước.
+    public func grant(_ code: String, wood: Double, meat: Double) {
+        guard var e = economy[code] else { return }
+        e.wood += wood
+        e.meat += meat
+        economy[code] = e
     }
 
     public var remaining: Double { max(0, Config.matchSeconds - time) }

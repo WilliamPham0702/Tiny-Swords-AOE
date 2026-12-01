@@ -14,11 +14,13 @@ public enum Config {
     public static let fightSeconds = 40.0
     public static let baseStrength = 100.0
     public static let strengthPerSec = 0.2
-    public static let startWorkers = 4
+    public static let startWorkers = 2
+    public static let startWood = 200.0
+    public static let startMeat = 120.0
     public static let maxWorkers = 30
     public static let workerEvery = 20.0
-    public static let yieldWood = 0.5
-    public static let yieldMeat = 0.35
+    public static let yieldWood = 1.3
+    public static let yieldMeat = 0.9
     public static let yieldGold = 0.15
     public static let startSoldiers = 5
     public static let strengthPerSoldier = 25.0

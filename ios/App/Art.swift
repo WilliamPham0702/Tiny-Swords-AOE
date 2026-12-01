@@ -239,3 +239,31 @@ enum Art {
         return t
     }
 }
+
+extension Art {
+    private static var flagCache: [TeamColor: [SKTexture]] = [:]
+
+    /// Lá cờ pixel màu đội (hai khung bay phấp phới): đánh dấu chỗ người chơi chạm để ra lệnh.
+    static func flag(_ team: TeamColor) -> [SKTexture] {
+        if let f = flagCache[team] { return f }
+        let c = team.rgb
+        func shade(_ k: Double) -> UInt32 {
+            let r = Double((c >> 16) & 0xFF), g = Double((c >> 8) & 0xFF), b = Double(c & 0xFF)
+            let f = { (v: Double) in UInt32(max(0, min(255, k >= 1 ? v + (255 - v) * (k - 1) : v * k))) }
+            return (f(r) << 16) | (f(g) << 8) | f(b)
+        }
+        let pal: [Character: UInt32] = ["o": 0x2B1B10, "p": 0x9A6A35, "c": c, "h": shade(1.45), "d": shade(0.65), "y": 0xFFD23F]
+        let pole = Array(repeating: "op..........", count: 7) + ["oo.........."]
+        let a = ["oy..........", "opoooooooo..", "opocchccccoo", "opochhccccco",
+                 "opocccccccdo", "opoccccccddo", "opooccccddo.", "op..oooooo.."] + pole
+        let b = ["oy..........", "opooooooo...", "opochccccco.", "opohhccccco.", "opocccccccoo",
+                 "opoccccccddo", "opocccccddo.", "opoooooooo.."] + pole
+        let out = [a, b].map { rows -> SKTexture in
+            let t = SKTexture(image: pixelArt(rows, pal))
+            t.filteringMode = .nearest
+            return t
+        }
+        flagCache[team] = out
+        return out
+    }
+}

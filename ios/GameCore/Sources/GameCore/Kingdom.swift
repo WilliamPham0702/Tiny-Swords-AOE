@@ -91,6 +91,8 @@ public enum Kingdom {
     public static let castleBonus = 20.0
     /// Sao tối đa của lính, Vua.
     public static let maxStars = 3
+    /// Vua và thành chính: 5 sao (5 cấp).
+    public static let kingMaxStars = 5
     /// Mỗi sao cộng thêm bấy nhiêu phần máu và sức đánh.
     public static let starBonus = 0.15
     public static let strengthPerSoldier = 12.0
@@ -145,12 +147,29 @@ public struct Town: Sendable, Equatable {
         add(.castle)
         add(.house)
         add(.house)
-        add(.barracks)
     }
 
     mutating func add(_ kind: BuildingKind) {
         buildings.append(Building(id: nextId, kind: kind, level: 1))
         nextId += 1
+    }
+
+    /// Phá dỡ: trả lại tổng giá mọi cấp đã xây. Không phá thành chính.
+    mutating func demolish(_ id: Int, _ e: inout Economy) -> Cost? {
+        guard let i = buildings.firstIndex(where: { $0.id == id }), buildings[i].kind != .castle else { return nil }
+        let b = buildings[i]
+        var wood = 0, meat = 0
+        for l in 1...max(1, b.level) {
+            if let c = b.kind.cost(level: l) {
+                wood += c.wood
+                meat += c.meat
+            }
+        }
+        buildings.remove(at: i)
+        timers[id] = nil
+        e.wood += Double(wood)
+        e.meat += Double(meat)
+        return Cost(wood, meat)
     }
 
     mutating func raise(_ id: Int) {
@@ -174,7 +193,7 @@ public struct Town: Sendable, Equatable {
     public var soldierCap: Int { min(Kingdom.maxSoldiers, 6 + 2 * castleLevel + 2 * levels(.house)) }
 
     /// Số thợ tối đa.
-    public var workerCap: Int { min(Config.maxWorkers, Config.startWorkers + 2 * levels(.house)) }
+    public var workerCap: Int { min(Config.maxWorkers, levels(.house)) }
 
     /// Sức mạnh cộng thêm từ tháp canh, tu viện.
     public var bonusStrength: Double {
@@ -189,7 +208,7 @@ public struct Town: Sendable, Equatable {
     }
 
     /// Sao của Vua theo cấp thành: 1 → 0 sao, 2 → 1, 3 → 2, 4 và 5 → 3.
-    public var kingStars: Int { min(Kingdom.maxStars, castleLevel - 1) }
+    public var kingStars: Int { min(Kingdom.kingMaxStars, castleLevel) }
 
     /// Giây giữa hai lính của một công trình ra lính (chưa tính Tốc độ).
     public static func spawnInterval(_ level: Int) -> Double { Kingdom.spawnSeconds[max(0, min(Kingdom.spawnSeconds.count - 1, level - 1))] }
@@ -263,6 +282,8 @@ public struct Town: Sendable, Equatable {
         let list = offers(e)
         let castle = list.first { $0.kind == .castle }
         let reserve = castle?.cost.map { castle?.block == .maxed ? 0 : Double($0.wood) * 0.5 } ?? 0
+        // Chưa có doanh trại thì xây ngay (đầu ván chưa có lính).
+        if count(.barracks) == 0, let b = list.first(where: { $0.action == .build(.barracks) && $0.block == nil }) { return b.action }
         if let c = castle, c.block == nil { return c.action }
         let order: [BuildingKind] = [.barracks, .house, .archery, .tower, .monastery, .fort]
         let candidates = list.filter { $0.block == nil && $0.kind != .castle }

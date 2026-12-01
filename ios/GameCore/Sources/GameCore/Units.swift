@@ -50,6 +50,12 @@ public final class SimUnit {
     public var order: Pt?
     /// Sao 0 đến 3: mỗi sao thêm máu và sức đánh.
     public var stars = 0
+    /// Giây kể từ lần đánh / bị đánh gần nhất (đủ lâu thì hồi máu).
+    public var calm = 99.0
+    /// Quãng đường lao tới mục tiêu (Kỵ thương lao đủ xa thì cú đâm đầu mạnh gấp đôi).
+    public var charge = 0.0
+    /// Giây còn lại của động tác mừng thắng (nhảy lên) sau khi hạ quái.
+    public var cheer = 0.0
 
     init(id: Int, kind: UnitKind, type: SoldierType?, x: Double, y: Double, hp: Double, wait: Double) {
         self.id = id
@@ -83,6 +89,26 @@ public struct SimGrid {
 }
 
 /// Thông số (đơn vị ô, giây).
+/// Cá tính từng loại lính: tầm nhìn, đuổi xa bao nhiêu, chạy nhanh bao nhiêu, hay đi săn quái cỡ nào.
+public struct Temper: Sendable {
+    public let sight: Double
+    public let leash: Double
+    public let chase: Double
+    /// Khả năng tự đi săn quái mỗi lần rảnh (0..1).
+    public let hunt: Double
+
+    public static func of(_ t: SoldierType?) -> Temper {
+        switch t {
+        // Kiếm sĩ: máu chiến, hay chém chí mạng.
+        case .warrior?: return Temper(sight: 5, leash: 11, chase: 2.0, hunt: 0.35)
+        // Kỵ thương: hiếu thắng, thấy xa, lao nhanh, cú đâm đầu mạnh gấp đôi.
+        case .lancer?: return Temper(sight: 6.5, leash: 13, chase: 2.6, hunt: 0.5)
+        // Cung thủ: bắn từ xa, lùi lại khi bị áp sát.
+        default: return Temper(sight: 5.5, leash: 10, chase: 1.7, hunt: 0.2)
+        }
+    }
+}
+
 public enum SIM {
     public static let soldierSpeed = 1.3
     public static let chaseSpeed = 1.8
@@ -100,6 +126,10 @@ public enum SIM {
     public static let goblinHit = 9.0
     public static let hitEvery = 0.9
     public static let regen = 4.0
+    /// Hết đánh nhau bấy nhiêu giây thì bắt đầu hồi máu; mỗi giây hồi bấy nhiêu phần máu tối đa.
+    public static let calmAfter = 2.0
+    public static let regenFrac = 0.08
+    public static let critChance = 0.2
     public static let soldierRespawn = 15.0
     public static let goblinRespawn = 25.0
     public static let kingSpeed = 0.7
@@ -236,7 +266,7 @@ public final class LocalSim {
     }
 
     /// Sao của Vua (theo cấp thành).
-    public func setKingStars(_ s: Int) { king?.stars = max(0, min(Kingdom.maxStars, s)) }
+    public func setKingStars(_ s: Int) { king?.stars = max(0, min(Kingdom.kingMaxStars, s)) }
 
     /// Nước bị loại: Vua mất.
     public func removeKing() {
@@ -259,6 +289,8 @@ public final class LocalSim {
         for u in units {
             u.swing = max(0, u.swing - dt)
             u.cooldown = max(0, u.cooldown - dt)
+            u.cheer = max(0, u.cheer - dt)
+            u.calm += dt
             u.moving = false
             if u.state == .dead {
                 u.wait -= dt
@@ -387,6 +419,8 @@ public final class LocalSim {
         u.cooldown = SIM.hitEvery
         u.swing = 0.5
         u.faceLeft = t.x < u.x
+        u.calm = 0
+        t.calm = 0
         t.hp -= hit
         if t.hp <= 0 {
             t.hp = 0
@@ -397,6 +431,7 @@ public final class LocalSim {
             t.onWall = false
             if t.kind == .goblin { kills += 1 }
             u.target = nil
+            u.cheer = 0.8
         }
     }
 
@@ -434,7 +469,9 @@ public final class LocalSim {
     }
 
     private func stepSoldier(_ u: SimUnit, _ dt: Double, _ war: Bool) {
-        if !u.pk { u.hp = min(u.maxHp, u.hp + SIM.regen * dt) }
+        // Không đánh nhau một lúc thì máu tự đầy dần.
+        if u.calm >= SIM.calmAfter { u.hp = min(u.maxHp, u.hp + u.maxHp * SIM.regenFrac * dt) }
+        let tp = Temper.of(u.type)
 
         if u.order != nil {
             stepOrdered(u, dt)
@@ -442,15 +479,10 @@ public final class LocalSim {
         }
         var t = byId(u.target)
         let castlePt = gate
-        if let tt = t, dist(tt.pos, castlePt) > SIM.leash { t = nil }
-        if t == nil, let seen = nearest(u, .goblin, SIM.sight), dist(seen.pos, castlePt) <= SIM.leash { t = seen }
+        if let tt = t, dist(tt.pos, castlePt) > tp.leash { t = nil }
+        if t == nil, let seen = nearest(u, .goblin, tp.sight), dist(seen.pos, castlePt) <= tp.leash { t = seen }
         if let t {
-            u.pk = true
-            u.target = t.id
-            u.state = .fight
-            u.path = []
-            let reach = u.type == .archer ? SIM.archerReach : SIM.reach
-            if dist(u.pos, t.pos) > reach { moveTo(u, t.pos, SIM.chaseSpeed, dt, free: true) } else { attack(u, t, SIM.soldierHit * (1 + Kingdom.starBonus * Double(u.stars))) }
+            fight(u, t, tp, dt)
             return
         }
         if u.pk {
@@ -519,12 +551,19 @@ public final class LocalSim {
         if u.state == .patrol {
             if followPath(u, SIM.soldierSpeed, dt) {
                 u.state = .rest
-                u.wait = 1 + rand.next() * 2.5
+                u.wait = 0.5 + rand.next() * 1.5
             }
             return
         }
         u.wait -= dt
         if u.wait > 0 { return }
+        // Máu chiến: rảnh tay và còn khoẻ thì tự đi săn quái trong vùng.
+        if u.hp > u.maxHp * 0.7, rand.next() < tp.hunt,
+           let prey = nearest(u, .goblin, tp.leash), dist(prey.pos, castlePt) <= tp.leash {
+            u.target = prey.id
+            u.charge = 0
+            return
+        }
         for _ in 0..<6 {
             guard let goal = patrolGoal(u) else { break }
             let path = findPath(from: u.pos, to: goal)
@@ -538,21 +577,106 @@ public final class LocalSim {
         u.wait = 1
     }
 
+    /// Đánh một mục tiêu theo cá tính: Kỵ thương lao tới (đâm đầu gấp đôi), Kiếm sĩ có đòn chí mạng,
+    /// Cung thủ lùi lại khi quái áp sát.
+    private func fight(_ u: SimUnit, _ t: SimUnit, _ tp: Temper, _ dt: Double) {
+        if u.target != t.id { u.charge = 0 }
+        u.pk = true
+        u.target = t.id
+        u.state = .fight
+        u.path = []
+        let reach = u.type == .archer ? SIM.archerReach : SIM.reach
+        let d = dist(u.pos, t.pos)
+        if u.type == .archer && d < 1.0 {
+            // Lùi ra xa rồi bắn tiếp.
+            let away = Pt(u.x + (u.x - t.x) / max(0.01, d) * 1.5, u.y + (u.y - t.y) / max(0.01, d) * 1.5)
+            moveTo(u, away, SIM.soldierSpeed * 1.2, dt)
+            u.faceLeft = t.x < u.x
+            if u.cooldown <= 0 { attack(u, t, hit(u)) }
+            return
+        }
+        if d > reach {
+            let before = u.pos
+            moveTo(u, t.pos, tp.chase, dt, free: true)
+            u.charge += dist(before, u.pos)
+            return
+        }
+        if u.cooldown > 0 { return }
+        var h = hit(u)
+        if u.type == .lancer && u.charge >= 1.5 { h *= 2 }
+        if u.type == .warrior && rand.next() < SIM.critChance { h *= 1.8 }
+        u.charge = 0
+        attack(u, t, h)
+    }
+
+    private func hit(_ u: SimUnit) -> Double { SIM.soldierHit * (1 + Kingdom.starBonus * Double(u.stars)) }
+
+    /// Người chơi ra lệnh cho Vua đi tới ô (c, r). Trả về true nếu đi được.
+    @discardableResult
+    public func commandKing(to goal: (c: Int, r: Int)) -> Bool {
+        guard let k = king, k.state != .dead else { return false }
+        let path = findPath(from: k.onWall ? gate : k.pos, to: goal)
+        if path.isEmpty && (cell(k.x) != goal.c || cell(k.y) != goal.r) { return false }
+        let wasOnWall = k.onWall
+        k.onWall = false
+        k.order = Pt(Double(goal.c) + 0.5, Double(goal.r) + 0.5)
+        k.path = (wasOnWall ? [gate] : []) + path
+        k.state = .patrol
+        k.target = nil
+        return true
+    }
+
+    /// Bỏ lệnh của Vua: về đi dạo quanh cổng thành.
+    public func releaseKing() {
+        guard let k = king else { return }
+        k.order = nil
+        k.path = []
+        k.state = .rest
+        k.wait = 0.5
+    }
+
+    /// Vua theo lệnh: tới chỗ được chỉ, đánh quái quanh đó rồi đứng giữ chỗ.
+    private func stepKingOrdered(_ u: SimUnit, _ dt: Double) {
+        guard let spot = u.order else { return }
+        var t = byId(u.target)
+        if let tt = t, dist(tt.pos, spot) > 5 { t = nil }
+        if t == nil, let seen = nearest(u, .goblin, SIM.kingSight + 1), dist(seen.pos, spot) <= 5 { t = seen }
+        if let t {
+            u.target = t.id
+            u.state = .fight
+            u.path = []
+            let reach = u.type == .archer ? SIM.archerReach : SIM.reach * 1.5
+            if dist(u.pos, t.pos) > reach {
+                moveTo(u, t.pos, SIM.kingSpeed * 1.6, dt, free: true)
+            } else {
+                attack(u, t, (u.maxHp / SIM.kingHpPerStrength) * SIM.kingHitPerStrength)
+            }
+            return
+        }
+        if u.state == .fight {
+            u.target = nil
+            let back = findPath(from: u.pos, to: (cell(spot.x), cell(spot.y)))
+            u.path = back.isEmpty ? [spot] : back
+        }
+        if let p = u.path.first {
+            u.state = .patrol
+            if moveTo(u, p, SIM.kingSpeed * 1.3, dt, free: true) { u.path.removeFirst() }
+            return
+        }
+        u.state = .rest
+    }
+
     /// Lính theo lệnh: đi tới điểm được chỉ rồi đứng giữ chỗ; quái tới gần thì đánh nhưng không đuổi xa
     /// khỏi chỗ được giao, đánh xong quay về.
     private func stepOrdered(_ u: SimUnit, _ dt: Double) {
         guard let spot = u.order else { return }
-        let leash = 4.0
+        let leash = u.type == .lancer ? 7.0 : 6.0
         var t = byId(u.target)
+        let tp = Temper.of(u.type)
         if let tt = t, dist(tt.pos, spot) > leash { t = nil }
-        if t == nil, let seen = nearest(u, .goblin, SIM.sight), dist(seen.pos, spot) <= leash { t = seen }
+        if t == nil, let seen = nearest(u, .goblin, tp.sight), dist(seen.pos, spot) <= leash { t = seen }
         if let t {
-            u.pk = true
-            u.target = t.id
-            u.state = .fight
-            u.path = []
-            let reach = u.type == .archer ? SIM.archerReach : SIM.reach
-            if dist(u.pos, t.pos) > reach { moveTo(u, t.pos, SIM.chaseSpeed, dt, free: true) } else { attack(u, t, SIM.soldierHit * (1 + Kingdom.starBonus * Double(u.stars))) }
+            fight(u, t, tp, dt)
             return
         }
         if u.pk {
@@ -584,7 +708,15 @@ public final class LocalSim {
     /// Vua: đánh quái tới gần thành; chiến tranh thì đứng trước cổng; lúc thường đi dạo quanh cổng
     /// hoặc lên tường thành đứng nhìn.
     private func stepKing(_ u: SimUnit, _ dt: Double, _ war: Bool) {
-        u.hp = min(u.maxHp, u.hp + u.maxHp * 0.01 * dt)
+        if u.calm >= SIM.calmAfter { u.hp = min(u.maxHp, u.hp + u.maxHp * 0.03 * dt) }
+        if u.order != nil && !war {
+            stepKingOrdered(u, dt)
+            return
+        }
+        if war && u.order != nil {
+            u.order = nil
+            u.path = []
+        }
         let g = gate
         var t = byId(u.target)
         if let tt = t, dist(tt.pos, g) > SIM.kingRoam + 2 { t = nil }
