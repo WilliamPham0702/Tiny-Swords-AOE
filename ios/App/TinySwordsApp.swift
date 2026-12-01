@@ -274,19 +274,21 @@ struct MiniMapView: View {
     var body: some View {
         let map = EuropeMap.world ?? EuropeMap.shared
         let cols = CGFloat(map?.cols ?? 888), rows = CGFloat(map?.rows ?? 569)
-        let w: CGFloat = 140, h = w * rows / cols
-        let s = w / cols
-        Image(uiImage: PixelImage.minimap)
+        // Chỉ vẽ vùng quanh 5 nước trong trận để các điểm đánh dấu tách nhau, dễ chạm.
+        let reg = MiniMapView.region(hud.dots, cols: cols, rows: rows)
+        let w: CGFloat = 150, h = w * reg.height / reg.width
+        let s = w / reg.width
+        Image(uiImage: MiniMapView.crop(reg, cols: cols))
             .interpolation(.none)
             .resizable()
             .frame(width: w, height: h)
             .overlay {
                 Canvas { ctx, _ in
                     let v = hud.view
-                    let r = CGRect(x: v.minX * s, y: v.minY * s, width: max(3, v.width * s), height: max(3, v.height * s))
+                    let r = CGRect(x: (v.minX - reg.minX) * s, y: (v.minY - reg.minY) * s, width: max(3, v.width * s), height: max(3, v.height * s))
                     ctx.stroke(Path(r), with: .color(.white.opacity(0.9)), lineWidth: 1.5)
                     for d in hud.dots {
-                        let p = CGPoint(x: CGFloat(d.col + 0.5) * s, y: CGFloat(d.row + 0.5) * s)
+                        let p = CGPoint(x: (CGFloat(d.col + 0.5) - reg.minX) * s, y: (CGFloat(d.row + 0.5) - reg.minY) * s)
                         let dot = CGRect(x: p.x - 6, y: p.y - 6, width: 12, height: 12)
                         if d.viewer {
                             ctx.fill(Path(ellipseIn: dot.insetBy(dx: -4, dy: -4)), with: .color(Ink.gold))
@@ -307,7 +309,7 @@ struct MiniMapView: View {
             }
             .clipped()
             .contentShape(Rectangle())
-            .onTapGesture { p in tap(p, s) }
+            .onTapGesture { p in tap(p, s, reg.origin) }
             .overlay(alignment: .bottomLeading) { lens("minus.magnifyingglass", "Thu nhỏ") { onZoom(1) } }
             .overlay(alignment: .bottomTrailing) { lens("plus.magnifyingglass", "Phóng to") { onZoom(-1) } }
             .padding(9)
@@ -315,8 +317,37 @@ struct MiniMapView: View {
             .accessibilityLabel("Bản đồ thế giới")
     }
 
-    private func tap(_ p: CGPoint, _ s: CGFloat) {
-        func dist(_ d: MiniDot) -> CGFloat { hypot(CGFloat(d.col + 0.5) * s - p.x, CGFloat(d.row + 0.5) * s - p.y) }
+    /// Vùng (đơn vị ô) bao 5 thủ đô, chừa lề, theo tỉ lệ khung bản đồ nhỏ.
+    static func region(_ dots: [MiniDot], cols: CGFloat, rows: CGFloat) -> CGRect {
+        guard !dots.isEmpty else { return CGRect(x: 0, y: 0, width: cols, height: rows) }
+        let pad: CGFloat = 28, aspect: CGFloat = 1.5
+        let xs = dots.map { CGFloat($0.col) }, ys = dots.map { CGFloat($0.row) }
+        let x0 = xs.min()! - pad, x1 = xs.max()! + pad, y0 = ys.min()! - pad, y1 = ys.max()! + pad
+        var w = x1 - x0, h = y1 - y0
+        if w / h < aspect { w = h * aspect } else { h = w / aspect }
+        w = min(w, cols).rounded()
+        h = min(h, rows).rounded()
+        let ox = max(0, min(cols - w, (x0 + x1 - w) / 2)).rounded(.down)
+        let oy = max(0, min(rows - h, (y0 + y1 - h) / 2)).rounded(.down)
+        return CGRect(x: ox, y: oy, width: w, height: h)
+    }
+
+    private static var crops: [String: UIImage] = [:]
+
+    static func crop(_ r: CGRect, cols: CGFloat) -> UIImage {
+        let key = "\(r.minX),\(r.minY),\(r.width),\(r.height)"
+        if let i = crops[key] { return i }
+        let full = PixelImage.minimap
+        guard let cg = full.cgImage else { return full }
+        let k = CGFloat(cg.width) / cols
+        let out = cg.cropping(to: CGRect(x: r.minX * k, y: r.minY * k, width: r.width * k, height: r.height * k))
+            .map { UIImage(cgImage: $0) } ?? full
+        crops[key] = out
+        return out
+    }
+
+    private func tap(_ p: CGPoint, _ s: CGFloat, _ o: CGPoint) {
+        func dist(_ d: MiniDot) -> CGFloat { hypot((CGFloat(d.col + 0.5) - o.x) * s - p.x, (CGFloat(d.row + 0.5) - o.y) * s - p.y) }
         if let d = hud.dots.min(by: { dist($0) < dist($1) }), dist(d) < 20 {
             onFocus(d.code)
         } else {
