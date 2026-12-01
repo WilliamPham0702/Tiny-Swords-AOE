@@ -291,10 +291,20 @@ struct GameView: View {
         }
     }
 
+    /// Bộ nhớ app đang dùng (MB), giống số iOS dùng để quyết định tắt app khi thiếu RAM.
+    static func footprintMB() -> Int {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let kr = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+        }
+        return kr == KERN_SUCCESS ? Int(info.phys_footprint / 1_048_576) : -1
+    }
+
     /// Bài thử chống văng (CI, iPad/iPhone giả lập): mở từng bảng, chọn từng nhóm lính,
     /// chạm khắp màn hình ở mọi mức zoom và ở từng nước. Ghi "MONKEY ..." ra log để biết bước cuối trước khi văng.
     private func monkey() async {
-        func log(_ s: String) { NSLog("MONKEY %@", s) }
+        func log(_ s: String) { NSLog("MONKEY %@ mem=%dMB", s, Self.footprintMB()) }
         func pause(_ ms: UInt64 = 120) async { try? await Task.sleep(nanoseconds: ms * 1_000_000) }
         func tapGrid(_ tag: String) async {
             guard let b = model.scene.view?.bounds, b.width > 0 else { log("no view"); return }

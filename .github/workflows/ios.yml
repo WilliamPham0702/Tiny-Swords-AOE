@@ -79,7 +79,7 @@ jobs:
           printf '{"version":"%s","build":%s,"ipa":"TinySwordsAOE-unsigned.ipa","notes":%s}\n' "$VER" "${{ github.run_number }}" "$MSG" > ../shots/update.json
       - name: Chạy trên iPad giả lập, chạm khắp nơi để bắt lỗi văng
         continue-on-error: true
-        timeout-minutes: 10
+        timeout-minutes: 12
         run: |
           IPAD=$(xcrun simctl list devices available -j | python3 -c '
           import json, sys
@@ -96,10 +96,9 @@ jobs:
           xcrun simctl terminate "$IPAD" com.williampham.tinyswordsaoe || true
           START=$(date -u +%s)
           xcrun simctl launch "$IPAD" com.williampham.tinyswordsaoe -demo monkey
-          for i in $(seq 1 40); do
-            sleep 6
-            xcrun simctl spawn "$IPAD" launchctl list | grep -q tinyswordsaoe || { echo "APP DA THOAT sau $((i*6))s"; break; }
-            xcrun simctl spawn "$IPAD" log show --last 10s --predicate 'eventMessage CONTAINS "MONKEY done"' --style compact | grep -q "TinySwordsAOE.*MONKEY done" && { echo "MONKEY xong sau $((i*6))s"; break; }
+          for i in $(seq 1 30); do
+            sleep 10
+            xcrun simctl spawn "$IPAD" launchctl list | grep -q tinyswordsaoe || { echo "APP DA THOAT sau $((i*10))s"; break; }
           done
           xcrun simctl io "$IPAD" screenshot shots/ipad-monkey.png || true
           xcrun simctl spawn "$IPAD" log show --start "$(date -u -r $START '+%Y-%m-%d %H:%M:%S')" --predicate 'process == "TinySwordsAOE"' --style compact > /tmp/full.txt || true
