@@ -973,7 +973,7 @@ final class LocalView {
 
         // Mỏ đá: cụm đá to ở gần núi hoặc đồi, một mỏ trong khung nhìn mặc định.
         let quarrySpots = freeSpots { c, r in [0, 1].allSatisfy { dc in self.free(c + dc, r) } }
-        var quarries = pick(quarrySpots.filter { view($0.c, $0.r) && !mines.contains(where: { m in abs(m.c - $0.c) < 4 && abs(m.r - $0.r) < 4 }) }, 1, 0, rand)
+        var quarries = pick(quarrySpots.filter { s in view(s.c, s.r) && !mines.contains(where: { m in abs(m.c - s.c) < 4 && abs(m.r - s.r) < 4 }) }, 1, 0, rand)
         quarries += pick(quarrySpots.filter { near($0.c, $0.r, .mountain, 3) || near($0.c, $0.r, .steppe, 1) }, 1, 0, rand)
         if quarries.isEmpty { quarries = pick(quarrySpots, 2, 6, rand) }
         for k in quarries.prefix(2) {
