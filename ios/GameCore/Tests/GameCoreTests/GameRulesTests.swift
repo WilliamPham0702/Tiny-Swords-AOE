@@ -154,7 +154,7 @@ final class KingdomTests: XCTestCase {
         XCTAssertNotNil(f.perform(me, .upgrade(barracks.id)))
         XCTAssertEqual(f.towns[me]!.buildings.first { $0.id == barracks.id }?.level, 3)
         XCTAssertEqual(f.perform(me, .build(.archery))?.level, 1)
-        XCTAssertEqual(f.towns[me]!.maxCount(.house), 2)
+        XCTAssertEqual(f.towns[me]!.maxCount(.house), 4)
         // Phá dỡ trả lại đủ tiền mọi cấp; không phá được thành chính.
         let woodBefore = f.economy[me]!.wood
         XCTAssertEqual(f.demolish(me, barracks.id), Cost(150 + 300 + 500, 100 + 200 + 350))

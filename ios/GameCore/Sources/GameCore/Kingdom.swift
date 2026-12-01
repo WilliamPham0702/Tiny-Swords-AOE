@@ -244,8 +244,9 @@ public struct Town: Sendable, Equatable {
 
     public func maxCount(_ kind: BuildingKind) -> Int {
         switch kind {
-        // Mỗi loại nhà xây được bằng số cấp thành (nhà dân ít nhất 2 vì đầu ván đã có 2).
-        case .house: return max(2, castleLevel)
+        // Mỗi loại nhà xây được bằng số cấp thành. Nhà dân là ngoại lệ (cấp thành + 2) vì số dân làng dựa vào nhà dân
+        // và đầu ván đã có sẵn 2 nhà.
+        case .house: return castleLevel + 2
         case .castle: return 1
         default: return castleLevel >= kind.unlockCastle ? castleLevel : 0
         }
