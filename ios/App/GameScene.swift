@@ -14,10 +14,12 @@ struct HUDChip: Identifiable, Equatable {
 }
 
 struct MiniDot: Equatable {
+    let code: String
     let col: Double
     let row: Double
     let color: UInt32
     let viewer: Bool
+    var alive = true
 }
 
 /// Chọn lính để ra lệnh: một loại, hoặc tất cả.
@@ -711,14 +713,14 @@ final class GameScene: SKScene {
         h.focusAlive = flow.alive.contains(focus)
         let e = flow.economy[focus] ?? Economy()
         h.res = [Int(e.wood), Int(e.meat), Int(e.gold), e.workers, e.houses, e.soldiers]
-        let boost = flow.timeScale > 1 ? "  ⏩x\(Int(flow.timeScale))" : ""
+        let boost = flow.timeScale > 1 ? " ⏩x\(Int(flow.timeScale))" : ""
         switch flow.phase {
         case .prep:
-            h.timer = "Chuẩn bị \(clock(flow.prepRemaining))\(boost)"
+            h.timer = "⏳\(clock(flow.prepRemaining))\(boost)"
             h.barFrac = 1 - flow.prepRemaining / Config.prepSeconds
             h.barLabel = "CHUẨN BỊ: gom tài nguyên, xây dựng"
         case .war:
-            h.timer = flow.remaining > 0 ? "⚔ \(clock(flow.remaining))\(boost)" : "Hết giờ\(boost)"
+            h.timer = flow.remaining > 0 ? "⚔\(clock(flow.remaining))\(boost)" : "Hết giờ\(boost)"
             h.barFrac = 1 - flow.remaining / Config.matchSeconds
             h.barWar = true
             h.barLabel = "CHIẾN TRANH · còn \(flow.alive.count) nước"
@@ -729,9 +731,7 @@ final class GameScene: SKScene {
             h.barLabel = "HẾT TRẬN"
         }
         if let b = flow.battle {
-            h.status = "\(countryName(b.attacker)) ⚔ \(countryName(b.defender)) · \(b.elapsed < b.marchSeconds ? "hành quân" : "giao chiến")"
-        } else if flow.phase == .war {
-            h.status = "Còn \(flow.alive.count) nước · chọn lượt đánh tiếp"
+            h.status = "\(countryName(b.attacker)) ⚔ \(countryName(b.defender))"
         }
         let me = m.viewer
         if let t = flow.towns[me], let e = flow.economy[me] {
@@ -750,7 +750,8 @@ final class GameScene: SKScene {
         h.onOwnMap = space == me
         h.zoom = zoomLevel
         h.dots = m.countries.compactMap { mc in
-            europe.info(mc.code).map { MiniDot(col: Double($0.capital.col), row: Double($0.capital.row), color: mc.color.rgb, viewer: mc.code == m.viewer) }
+            europe.info(mc.code).map { MiniDot(code: mc.code, col: Double($0.capital.col), row: Double($0.capital.row), color: mc.color.rgb,
+                                       viewer: mc.code == m.viewer, alive: flow.alive.contains(mc.code)) }
         }
         if locals[space] != nil, let b = europe.info(space)?.bounds {
             h.view = CGRect(x: b.col0, y: b.row0, width: b.col1 - b.col0 + 1, height: b.row1 - b.row0 + 1)

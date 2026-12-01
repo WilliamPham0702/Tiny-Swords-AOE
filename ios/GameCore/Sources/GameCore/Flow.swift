@@ -1,9 +1,9 @@
 // Diễn biến một trận (port từ src/game/flow.ts).
 //
-// 1. Chuẩn bị (5 phút): 5 nước tự gom tài nguyên, xây dựng; sức mạnh tăng theo Tốc độ.
+// 1. Chuẩn bị (10 phút): 5 nước tự gom tài nguyên, xây dựng; sức mạnh tăng theo Tốc độ.
 // 2. Chiến tranh: mỗi lượt bốc ngẫu nhiên 1 nước còn sống đánh 1 nước còn sống khác; bên thua bị loại.
 // 3. Hết trận khi chỉ còn 1 nước. Nước người chơi bị loại thì tua nhanh x20 để kết thúc sớm.
-// 4. Hết 10 phút mà còn nhiều nước: tua nhanh x20, đánh tiếp tới khi còn 1 nước.
+// 4. Hết 30 phút mà còn nhiều nước: tua nhanh x20, đánh tiếp tới khi còn 1 nước.
 
 public enum Phase: Sendable { case prep, war, over }
 
@@ -61,7 +61,7 @@ public final class MatchFlow {
     public private(set) var timeScale = 1.0
     public private(set) var alive: [String]
     public private(set) var strength: [String: Double] = [:]
-    public private(set) var economy: [String: Economy] = [:]
+    public internal(set) var economy: [String: Economy] = [:]
     public private(set) var towns: [String: Town] = [:]
     public private(set) var battle: Battle?
     public private(set) var winner: String?
@@ -91,7 +91,11 @@ public final class MatchFlow {
 
     private func updateStrength(_ code: String) {
         let e = economy[code] ?? Economy()
-        strength[code] = (growth[code] ?? Config.baseStrength) + Double(e.soldiers) * Kingdom.strengthPerSoldier + (towns[code]?.bonusStrength ?? 0)
+        let t = towns[code] ?? Town()
+        // Lính mạnh hơn theo sao (cấp doanh trại / trường bắn).
+        let star = { (n: Int, type: SoldierType) in Double(n) * (1 + Kingdom.starBonus * Double(t.stars(for: type))) }
+        let army = star(e.warriors, .warrior) + star(e.archers, .archer) + star(e.lancers, .lancer)
+        strength[code] = (growth[code] ?? Config.baseStrength) + army * Kingdom.strengthPerSoldier + t.bonusStrength
     }
 
     /// Được xây / nâng cấp không (còn sống, chưa hết trận).
