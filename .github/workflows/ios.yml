@@ -64,6 +64,36 @@ jobs:
             xcrun simctl io "$UDID" screenshot "shots/iphone-$D.png"
           done
           xcrun simctl spawn "$UDID" log show --last 1m --predicate 'process == "TinySwordsAOE"' --style compact | tail -50 > shots/app-log.txt || true
+      - name: Chạy trên iPad giả lập, chạm khắp nơi để bắt lỗi văng
+        continue-on-error: true
+        run: |
+          IPAD=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devs = [d for r, ds in json.load(sys.stdin)["devices"].items() if "iOS" in r for d in ds]
+          pick = [d for d in devs if d["name"].startswith("iPad (")] or [d for d in devs if d["name"].startswith("iPad")]
+          print(pick[0]["udid"], pick[0]["name"], file=sys.stderr); print(pick[0]["udid"])')
+          xcrun simctl boot "$IPAD" || true
+          xcrun simctl bootstatus "$IPAD" -b
+          xcrun simctl install "$IPAD" ios/build/Build/Products/Debug-iphonesimulator/TinySwordsAOE.app
+          for D in none build army jobs; do
+            xcrun simctl terminate "$IPAD" com.williampham.tinyswordsaoe || true
+            xcrun simctl launch "$IPAD" com.williampham.tinyswordsaoe -demo "$D"
+            sleep 12
+            xcrun simctl io "$IPAD" screenshot "shots/ipad-$D.png"
+          done
+          xcrun simctl terminate "$IPAD" com.williampham.tinyswordsaoe || true
+          cd ios
+          xcodebuild test -project TinySwordsAOE.xcodeproj -scheme TinySwordsAOE -destination "id=$IPAD" \
+            -derivedDataPath build-ui -only-testing:TinySwordsAOEUITests CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO \
+            > ../shots/ipad-uitest.txt 2>&1; RC=$?
+          cd ..
+          grep -nE "error|failed|Fail|văng|ROUND|passed|Crash" shots/ipad-uitest.txt | tail -60 || true
+          mkdir -p shots/crash
+          cp ~/Library/Logs/DiagnosticReports/*TinySwords* shots/crash/ 2>/dev/null || true
+          ls shots/crash
+          for f in shots/crash/*; do [ -f "$f" ] && head -c 20000 "$f" > "shots/crash-$(basename "$f").txt"; done
+          echo "UITEST_RC=$RC"
+          exit $RC
       - name: Build file .ipa chưa ký
         run: |
           cd ios
