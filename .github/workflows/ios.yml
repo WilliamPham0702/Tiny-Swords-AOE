@@ -57,7 +57,7 @@ jobs:
           sleep 15
           mkdir -p shots
           xcrun simctl io "$UDID" screenshot shots/iphone.png
-          for D in army build world continent region nation; do
+          for D in army build upgrade world continent region nation; do
             xcrun simctl terminate "$UDID" com.williampham.tinyswordsaoe || true
             xcrun simctl launch "$UDID" com.williampham.tinyswordsaoe -demo "$D"
             sleep 12

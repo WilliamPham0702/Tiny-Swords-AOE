@@ -43,6 +43,14 @@ struct BuildRow: Identifiable, Equatable {
     let status: String?
     let enabled: Bool
     let isNew: Bool
+    /// Cho bảng thăng cấp khi chạm vào công trình.
+    var name = ""
+    var level = 0
+    var maxLevel = 1
+    /// Cần thành chính đạt cấp này mới nâng được (nil = không cần).
+    var needCastle: Int?
+    /// Thành chính: cấp kế tiếp mở loại nhà nào.
+    var unlock: String?
 }
 
 struct HUDSnapshot: Equatable {
@@ -85,6 +93,8 @@ final class GameScene: SKScene {
 
     var onHUD: ((HUDSnapshot) -> Void)?
     var onFlash: ((String) -> Void)?
+    /// Người chơi chạm vào một công trình của mình (mã công trình) để mở bảng thăng cấp.
+    var onBuildingTap: ((Int) -> Void)?
     var onBanner: ((String?, Bool) -> Void)?
     /// Tua nhanh do người chơi chọn (1, 10, 30).
     var fast = 1.0
@@ -201,7 +211,7 @@ final class GameScene: SKScene {
         updateArmy()
         let simDt = min(0.5, dt * fast * flow.timeScale)
         for (code, lv) in locals {
-            lv.setSoldiers(flow.economy[code] ?? Economy())
+            lv.setSoldiers(flow.economy[code] ?? Economy(), town: flow.towns[code])
             if let t = flow.towns[code] { lv.syncTown(t) }
             lv.setStrength(flow.strength[code] ?? 0)
             let war = flow.battle.map { $0.attacker == code || $0.defender == code } ?? false
@@ -420,6 +430,12 @@ final class GameScene: SKScene {
         pushHUD()
     }
 
+    /// Chụp ảnh kiểm tra trên CI: mã thành chính của nước bạn (mở bảng thăng cấp).
+    var viewerCastleId: Int? {
+        guard let m = match else { return nil }
+        return flow?.towns[m.viewer]?.buildings.first { $0.kind == .castle }?.id
+    }
+
     /// Chụp ảnh kiểm tra trên CI: chọn tất cả lính và cho đi tới một chỗ cạnh thành.
     func demoCommand() {
         guard let m = match, let lv = locals[m.viewer] else { return }
@@ -623,6 +639,10 @@ final class GameScene: SKScene {
             } else {
                 onFlash?("Lính không tới được chỗ đó")
             }
+        } else if !dragging, !switching, touches.count == 1, pick == nil, let t = touches.first, let m = match, space == m.viewer,
+                  flow?.alive.contains(m.viewer) == true, let lv = locals[m.viewer], let id = lv.buildingId(at: t.location(in: lv.root)) {
+            // Chạm vào công trình của mình: mở bảng thăng cấp.
+            onBuildingTap?(id)
         }
         touchStart = nil
         lastTouch = nil
@@ -637,16 +657,7 @@ final class GameScene: SKScene {
 
     // MARK: - HUD
 
-    private func buildRow(_ o: BuildOffer, _ t: Town, _ dir: String) -> BuildRow {
-        let img: String
-        switch o.kind {
-        case .castle: img = "Castle"
-        case .house: img = "House\(max(1, min(3, o.level)))"
-        case .barracks: img = "Barracks"
-        case .archery: img = "Archery"
-        case .tower: img = "Tower"
-        case .monastery: img = "Monastery"
-        }
+    private func buildRow(_ o: BuildOffer, _ t: Town, _ color: TeamColor) -> BuildRow {
         let next = o.level + 1
         var detail = o.kind.role
         if o.kind.trains {
@@ -654,7 +665,7 @@ final class GameScene: SKScene {
             detail = o.kind == .barracks ? "\(now) · từ cấp 2 thêm Kỵ thương" : now
             if o.level > 0 && next <= o.kind.maxLevel { detail += " · cấp \(next): \(Int(Town.spawnInterval(next))) giây" }
         } else if o.kind == .castle {
-            detail = "Lính tối đa \(t.soldierCap) · mở khóa công trình"
+            detail = "Lính tối đa \(t.soldierCap) · mỗi cấp mở một loại nhà"
         }
         var status: String?
         switch o.block {
@@ -670,8 +681,16 @@ final class GameScene: SKScene {
         case let .build(k): id = "new-\(k.rawValue)-\(o.block == .limit ? "limit" : "ok")"
         case let .upgrade(i): id = "b\(i)"
         }
-        return BuildRow(id: id, action: o.action, image: "\(dir)/\(img).png", title: title, detail: detail,
-                        cost: o.block == .maxed ? nil : o.cost, status: status, enabled: o.block == nil, isNew: o.level == 0)
+        var row = BuildRow(id: id, action: o.action, image: LocalView.buildingImage(o.kind, max(1, o.level), color), title: title, detail: detail,
+                           cost: o.block == .maxed ? nil : o.cost, status: status, enabled: o.block == nil, isNew: o.level == 0)
+        row.name = o.kind.title
+        row.level = o.level
+        row.maxLevel = o.kind.maxLevel
+        if case let .needCastle(n) = o.block { row.needCastle = n }
+        if o.kind == .castle, next <= o.kind.maxLevel {
+            row.unlock = BuildingKind.unlocked(at: next).map(\.title).joined(separator: ", ")
+        }
+        return row
     }
 
     private func clock(_ sec: Double) -> String {
@@ -716,8 +735,8 @@ final class GameScene: SKScene {
         }
         let me = m.viewer
         if let t = flow.towns[me], let e = flow.economy[me] {
-            let dir = "free/Buildings/\(m.country(me)?.color.rawValue ?? "Blue")_Buildings"
-            h.build = flow.offers(me).map { o in buildRow(o, t, dir) }
+            let color = m.country(me)?.color ?? .blue
+            h.build = flow.offers(me).map { o in buildRow(o, t, color) }
             h.castleLevel = t.castleLevel
             h.myTeam = m.country(me)?.color ?? .blue
             h.myWood = Int(e.wood)
