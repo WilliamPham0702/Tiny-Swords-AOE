@@ -203,7 +203,8 @@ final class WorldDetail {
         // Toạ độ điểm ảnh tính từ góc trên trái của khối.
         func rect(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect { CGRect(x: x, y: H - y - h, width: w, height: h) }
         func tileRect(_ c: Int, _ r: Int) -> CGRect { rect(CGFloat(c - c0) * fp, CGFloat(r - r0) * fp, fp, fp) }
-        func ground(_ c: Int, _ r: Int) -> Bool { !m.terrainAt(c, r).isWater }
+        // Sông vẽ thành dòng nước hẹp trên mặt đất nên ô sông tính là đất.
+        func ground(_ c: Int, _ r: Int) -> Bool { let t = m.terrainAt(c, r); return !t.isWater || t == .river }
         func isT(_ t: Terrain) -> (Int, Int) -> Bool { { c, r in m.terrainAt(c, r) == t } }
         func mask(_ f: (Int, Int) -> Bool, _ c: Int, _ r: Int, elevated: Bool = false) -> Int {
             landTileIndex(n: f(c, r - 1), e: f(c + 1, r), s: f(c, r + 1), w: f(c - 1, r), elevated: elevated)
@@ -267,6 +268,33 @@ final class WorldDetail {
         }
         for r in rr { for c in tr where mountain(c, r) { tile(land, .mountain, mask(mountain, c, r, elevated: true), c, r) } }
 
+        // Sông: dòng nước nối tâm các ô sông với nhau và với biển, hồ (bờ sẫm, lòng sông xanh).
+        let wet = { (c: Int, r: Int) -> Bool in let t = m.terrainAt(c, r); return t == .river || t == .sea || t == .lake }
+        land.setLineCap(.round)
+        land.setLineJoin(.round)
+        for (color, width) in [(UIColor(rgb: 0x2E7F86), 0.5), (UIColor(rgb: WorldDetail.water), 0.34)] {
+            land.setStrokeColor(color.cgColor)
+            land.setLineWidth(max(1, fp * CGFloat(width)))
+            for r in rr {
+                for c in tr where m.terrainAt(c, r) == .river {
+                    let a0 = tileRect(c, r)
+                    let from = CGPoint(x: a0.midX, y: a0.midY)
+                    var linked = false
+                    for (dc, dr) in [(1, 0), (0, 1), (-1, 0), (0, -1)] where wet(c + dc, r + dr) {
+                        let b = tileRect(c + dc, r + dr)
+                        land.move(to: from)
+                        land.addLine(to: CGPoint(x: b.midX, y: b.midY))
+                        linked = true
+                    }
+                    if !linked {
+                        land.move(to: from)
+                        land.addLine(to: from)
+                    }
+                    land.strokePath()
+                }
+            }
+        }
+
         // Nước trong trận: phủ nhẹ màu đội.
         land.setBlendMode(.sourceAtop)
         for r in rr {
@@ -325,7 +353,8 @@ final class WorldDetail {
                 let h = WorldDetail.hash(c, r, 1)
                 let jx = { (k: Int) in (WorldDetail.hash(c, r, k) - 0.5) * 0.6 }
                 let tree = { (x: Double, y: Double, s: Double, k: Int) in
-                    let kind = a.trees[Int(WorldDetail.hash(c, r, k) * Double(a.trees.count))]
+                    // Chỉ cây xanh (Tree1, Tree2) để không lẫn với quặng vàng.
+                    let kind = a.trees[Int(WorldDetail.hash(c, r, k) * Double(min(2, a.trees.count)))]
                     sprite(out, kind[Int(WorldDetail.hash(c, r, k + 1) * Double(kind.count))], x, y, s)
                 }
                 let x = Double(c) + 0.5, y = Double(r) + 0.8
@@ -392,7 +421,7 @@ final class WorldAtlas {
             grass,
             forest,
             sand,
-            sand.map { WorldAtlas.tint($0, 0xE3B26C, 1, .color) },
+            sand.map { WorldAtlas.tint(WorldAtlas.tint($0, 0xE6C48A, 1, .color), 0xF2DDB0, 0.35, .normal) },
             stone.map { WorldAtlas.tint($0, 0x9A8C7E, 0.7, .color) },
             grass.map { WorldAtlas.tint($0, 0xF1F6F8, 0.85, .normal) },
         ]
