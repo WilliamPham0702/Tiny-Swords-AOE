@@ -1,7 +1,7 @@
 // Địa hình và cách chọn ô trong tileset Tiny Swords (port từ src/map/europe.ts).
 
 public enum Terrain: UInt8, Sendable {
-    case sea = 0, foreign, lake, river, plain, forest, mountain, steppe, dry
+    case sea = 0, foreign, lake, river, plain, forest, mountain, steppe, dry, ice
 
     init(char: Character) {
         switch char {
@@ -13,6 +13,7 @@ public enum Terrain: UInt8, Sendable {
         case "m": self = .mountain
         case "s": self = .steppe
         case "d": self = .dry
+        case "i": self = .ice
         default: self = .sea
         }
     }

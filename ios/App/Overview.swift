@@ -2,50 +2,68 @@ import GameCore
 import SpriteKit
 import UIKit
 
-/// Ảnh pixel vẽ từ lưới ô (mỗi ô `scale` x `scale` điểm), dùng cho toàn cảnh châu Âu và bản đồ nhỏ.
+/// Ảnh pixel vẽ từ lưới ô (mỗi ô `scale` x `scale` điểm ảnh), dùng cho toàn cảnh và bản đồ nhỏ.
+/// Ghi thẳng vào bộ đệm điểm ảnh nên vẽ nhanh cả lưới thế giới (gần 900 x 570 ô).
 enum PixelImage {
-    static func make(cols: Int, rows: Int, scale: Int = 1, _ fill: (Int, Int) -> UIColor?) -> UIImage {
-        let fmt = UIGraphicsImageRendererFormat()
-        fmt.scale = 1
-        fmt.opaque = false
-        let size = CGSize(width: cols * scale, height: rows * scale)
-        return UIGraphicsImageRenderer(size: size, format: fmt).image { ctx in
-            for r in 0..<rows {
-                for c in 0..<cols {
-                    guard let color = fill(c, r) else { continue }
-                    color.setFill()
-                    ctx.fill(CGRect(x: c * scale, y: r * scale, width: scale, height: scale))
+    /// `fill` trả về màu 0xRRGGBBAA, nil = trong suốt. `border` (nếu có) vẽ thêm lên bộ đệm.
+    static func make(cols: Int, rows: Int, scale: Int = 1, _ fill: (Int, Int) -> UInt32?,
+                     border: ((inout [UInt32], Int) -> Void)? = nil) -> UIImage {
+        let w = cols * scale, h = rows * scale
+        var buf = [UInt32](repeating: 0, count: w * h)
+        for r in 0..<rows {
+            for c in 0..<cols {
+                guard let rgba = fill(c, r) else { continue }
+                // Bộ đệm theo thứ tự byte RGBA (little-endian: A B G R).
+                let v = ((rgba & 0xFF) << 24) | (((rgba >> 8) & 0xFF) << 16) | (((rgba >> 16) & 0xFF) << 8) | (rgba >> 24)
+                for y in 0..<scale {
+                    let row = (r * scale + y) * w + c * scale
+                    for x in 0..<scale { buf[row + x] = v }
                 }
             }
         }
+        border?(&buf, w)
+        let data = buf.withUnsafeBufferPointer { Data(buffer: $0) }
+        guard let provider = CGDataProvider(data: data as CFData),
+              let cg = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
+                               space: CGColorSpaceCreateDeviceRGB(),
+                               bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                               provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
+        else { return UIImage() }
+        return UIImage(cgImage: cg)
     }
 
-    /// Màu địa hình (giống bản đồ nhỏ của bản web).
-    static func terrainColor(_ t: Terrain) -> UIColor {
+    /// Màu một điểm ảnh trong bộ đệm (đã đảo byte) từ 0xRRGGBB.
+    static func pixel(_ rgb: UInt32, alpha: UInt32 = 0xFF) -> UInt32 {
+        (alpha << 24) | ((rgb & 0xFF) << 16) | (rgb & 0xFF00) | ((rgb >> 16) & 0xFF)
+    }
+
+    /// Màu địa hình 0xRRGGBB (giống bản đồ nhỏ của bản web).
+    static func terrainRGB(_ t: Terrain) -> UInt32 {
         switch t {
-        case .sea: return UIColor(rgb: 0x2C6F86)
-        case .foreign: return UIColor(rgb: 0x6D7A80)
-        case .lake: return UIColor(rgb: 0x4FA3C7)
-        case .river: return UIColor(rgb: 0x3D8FD1)
-        case .plain: return UIColor(rgb: 0x9CC25A)
-        case .forest: return UIColor(rgb: 0x3F7F3A)
-        case .mountain: return UIColor(rgb: 0x8B7B68)
-        case .steppe: return UIColor(rgb: 0xC9BD6A)
-        case .dry: return UIColor(rgb: 0xD6A866)
+        case .sea: return 0x2C6F86
+        case .foreign: return 0x6D7A80
+        case .lake: return 0x4FA3C7
+        case .river: return 0x3D8FD1
+        case .plain: return 0x9CC25A
+        case .forest: return 0x3F7F3A
+        case .mountain: return 0x8B7B68
+        case .steppe: return 0xC9BD6A
+        case .dry: return 0xD6A866
+        case .ice: return 0xE6F0F3
         }
     }
 
-    /// Bản đồ nhỏ châu Âu (1 điểm mỗi ô).
+    /// Bản đồ nhỏ: cả thế giới, 1 điểm ảnh mỗi ô.
     static let minimap: UIImage = {
-        guard let m = EuropeMap.shared else { return UIImage() }
-        return make(cols: m.cols, rows: m.rows) { terrainColor(m.terrainAt($0, $1)) }
+        guard let m = EuropeMap.world ?? EuropeMap.shared else { return UIImage() }
+        return make(cols: m.cols, rows: m.rows) { (terrainRGB(m.terrainAt($0, $1)) << 8) | 0xFF }
     }()
 }
 
-/// Toàn cảnh châu Âu: địa hình thật có đường biên giới, các nước trong trận tô màu đội, thành chính,
-/// tên nước, và đoàn quân hành quân giữa hai thủ đô.
+/// Toàn cảnh (bản đồ thế giới, dựng giống hệt bản đồ châu Âu): địa hình thật có đường biên giới,
+/// các nước trong trận tô màu đội, thành chính, tên nước, và đoàn quân hành quân giữa hai thủ đô.
 final class OverviewView {
-    /// Điểm ảnh cảnh cho mỗi ô của lưới châu Âu.
+    /// Điểm ảnh cảnh cho mỗi ô của lưới.
     static let px: CGFloat = 16
     let map: EuropeMap
     let root = SKNode()
@@ -55,31 +73,29 @@ final class OverviewView {
     private var names: [String: SKLabelNode] = [:]
     private var marchers: [SKSpriteNode] = []
     private var path: [(col: Int, row: Int)] = []
-    private var colors: [Int: UIColor] = [:]
+    private var colors: [Int: UInt32] = [:]
+    /// Nhãn giữ cùng cỡ trên màn hình (tên châu lục).
+    private var fixedLabels: [SKNode] = []
+    /// Tên mờ các nước chơi được không tham gia trận.
+    private var faint: [SKNode] = []
 
     init(map: EuropeMap) {
         self.map = map
-        // Mỗi ô vẽ 4x4 điểm, viền tối giữa hai nước khác nhau.
+        // Mỗi ô vẽ 4x4 điểm ảnh, viền tối giữa hai nước khác nhau.
         let k = 4
-        let fmt = UIGraphicsImageRendererFormat()
-        fmt.scale = 1
-        let img = UIGraphicsImageRenderer(size: CGSize(width: map.cols * k, height: map.rows * k), format: fmt).image { ctx in
-            for r in 0..<map.rows {
-                for c in 0..<map.cols {
-                    PixelImage.terrainColor(map.terrainAt(c, r)).setFill()
-                    ctx.fill(CGRect(x: c * k, y: r * k, width: k, height: k))
-                }
-            }
-            UIColor(white: 0.12, alpha: 1).setFill()
+        let img = PixelImage.make(cols: map.cols, rows: map.rows, scale: k, { (PixelImage.terrainRGB(map.terrainAt($0, $1)) << 8) | 0xFF },
+                                  border: { buf, w in
+            let dark = PixelImage.pixel(0x1F1F1F)
             for r in 0..<map.rows {
                 for c in 0..<map.cols {
                     let me = map.countryAt(c, r)
                     guard me >= 0 else { continue }
-                    if map.countryAt(c + 1, r) != me && !map.terrainAt(c + 1, r).isWater { ctx.fill(CGRect(x: c * k + k - 1, y: r * k, width: 1, height: k)) }
-                    if map.countryAt(c, r + 1) != me && !map.terrainAt(c, r + 1).isWater { ctx.fill(CGRect(x: c * k, y: r * k + k - 1, width: k, height: 1)) }
+                    let e = map.countryAt(c + 1, r), s = map.countryAt(c, r + 1)
+                    if e != me && e >= 0 { for y in 0..<k { buf[(r * k + y) * w + c * k + k - 1] = dark } }
+                    if s != me && s >= 0 { for x in 0..<k { buf[(r * k + k - 1) * w + c * k + x] = dark } }
                 }
             }
-        }
+        })
         let base = SKSpriteNode(texture: SKTexture(image: img))
         base.texture?.filteringMode = .nearest
         base.anchorPoint = CGPoint(x: 0, y: 1)
@@ -91,6 +107,42 @@ final class OverviewView {
         tint.zPosition = -90
         tint.alpha = 0.5
         root.addChild(tint)
+        for c in Continent.all {
+            let p = point(lon: c.label.lon, lat: c.label.lat)
+            let n = SKNode()
+            n.position = p
+            n.zPosition = 25
+            let l = SKLabelNode()
+            l.attributedText = Self.text(c.name.uppercased(), 15, UIColor(white: 1, alpha: 0.8))
+            l.verticalAlignmentMode = .center
+            n.addChild(l)
+            root.addChild(n)
+            fixedLabels.append(n)
+        }
+    }
+
+    /// Điểm cảnh của một kinh độ, vĩ độ.
+    func point(lon: Double, lat: Double) -> CGPoint {
+        let p = map.point(lon: lon, lat: lat)
+        return CGPoint(x: CGFloat(p.x) * OverviewView.px, y: -CGFloat(p.y) * OverviewView.px)
+    }
+
+    /// Kinh độ, vĩ độ của một điểm cảnh.
+    func lonLat(_ p: CGPoint) -> (lon: Double, lat: Double) {
+        map.lonLat(x: Double(p.x / OverviewView.px), y: Double(-p.y / OverviewView.px))
+    }
+
+    /// Tên châu lục giữ cùng cỡ trên màn hình (ẩn khi zoom gần); tên nước, thành, quân to lên khi zoom xa
+    /// để vẫn đọc được trên bản đồ thế giới.
+    func fit(camScale s: CGFloat) {
+        for n in fixedLabels {
+            n.setScale(s)
+            n.isHidden = s < 2.5
+        }
+        let k = max(1, s / 1.6)
+        for l in names.values { l.setScale(k) }
+        for c in castles.values { c.setScale(0.16 * k) }
+        for l in faint { l.setScale(k); l.isHidden = s > 6 }
     }
 
     var width: CGFloat { CGFloat(map.cols) * OverviewView.px }
@@ -107,10 +159,11 @@ final class OverviewView {
         matchNodes = []
         castles = [:]
         names = [:]
+        faint = []
         colors = [:]
         for mc in match.countries {
             guard let info = map.info(mc.code) else { continue }
-            colors[info.index] = UIColor(rgb: mc.color.rgb)
+            colors[info.index] = (mc.color.rgb << 8) | 0xFF
             let p = center(info.capital.col, info.capital.row)
             let castle = SKSpriteNode(texture: Art.texture("free/Buildings/\(mc.color.rawValue)_Buildings/Castle.png"))
             castle.anchorPoint = CGPoint(x: 0.5, y: 0.15)
@@ -135,6 +188,7 @@ final class OverviewView {
             label.zPosition = 20
             root.addChild(label)
             matchNodes.append(label)
+            faint.append(label)
         }
         redrawTint()
     }
@@ -150,6 +204,7 @@ final class OverviewView {
 
     private func redrawTint() {
         let img = PixelImage.make(cols: map.cols, rows: map.rows) { c, r in self.colors[self.map.countryAt(c, r)] }
+        tint.texture = nil
         let tex = SKTexture(image: img)
         tex.filteringMode = .nearest
         tint.texture = tex
@@ -157,7 +212,7 @@ final class OverviewView {
 
     func eliminate(_ code: String) {
         guard let info = map.info(code) else { return }
-        colors[info.index] = UIColor(rgb: 0x2A2A2A)
+        colors[info.index] = 0x2A2A2AFF
         redrawTint()
         castles[code]?.color = .gray
         castles[code]?.colorBlendFactor = 0.7

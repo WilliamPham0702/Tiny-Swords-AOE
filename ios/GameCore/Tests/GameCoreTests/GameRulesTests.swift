@@ -210,13 +210,14 @@ final class UnitsTests: XCTestCase {
     }
 }
 
-/// Bản đồ thế giới (cấp zoom "Thế giới").
+/// Bản đồ thế giới: dựng như bản đồ châu Âu, châu Âu trùng khít từng ô.
 final class WorldMapTests: XCTestCase {
-    func testWorldGridHasRealCountries() throws {
-        let w = try XCTUnwrap(WorldMap.shared)
-        XCTAssertEqual(w.cols, 720)
-        XCTAssertEqual(w.rows, 288)
-        func at(_ lon: Double, _ lat: Double) -> (String?, WorldTerrain) {
+    func testWorldGridHasRealCountriesAndMatchesEurope() throws {
+        let w = try XCTUnwrap(EuropeMap.world)
+        let e = try XCTUnwrap(EuropeMap.shared)
+        XCTAssertEqual(w.cols, 888)
+        XCTAssertEqual(w.rows, 569)
+        func at(_ lon: Double, _ lat: Double) -> (String?, Terrain) {
             let p = w.point(lon: lon, lat: lat)
             return (w.code(at: Int(p.x), Int(p.y)), w.terrainAt(Int(p.x), Int(p.y)))
         }
@@ -225,12 +226,24 @@ final class WorldMapTests: XCTestCase {
         XCTAssertEqual(at(-100, 40).0, "USA")
         XCTAssertEqual(at(105.8, 21.0).0, "VNM")
         XCTAssertEqual(at(-30, 30).1, .sea)
-        XCTAssertEqual(at(10, 25).1, .desert)
-        // Đổi qua lại giữa lưới thế giới và lưới châu Âu.
-        let e = try XCTUnwrap(EuropeMap.shared)
-        let paris = e.point(lon: 2.35, lat: 48.86)
-        let back = e.lonLat(x: paris.x, y: paris.y)
-        XCTAssertEqual(back.lon, 2.35, accuracy: 1e-9)
-        XCTAssertEqual(back.lat, 48.86, accuracy: 1e-9)
+        XCTAssertEqual(at(10, 25).1, .dry)
+        XCTAssertEqual(at(-40, 75).1, .ice)
+        // Châu Âu trùng khít: mọi ô đất của nước châu Âu cùng mã nước ở ô lệch europeOffset.
+        let off = w.europeOffset
+        var same = 0, total = 0
+        for r in 0..<e.rows {
+            for c in 0..<e.cols {
+                guard let code = e.code(at: c, r) else { continue }
+                total += 1
+                if w.code(at: c + off.col, r + off.row) == code { same += 1 }
+            }
+        }
+        XCTAssertEqual(same, total)
+        // Thủ đô các nước chơi được, đường hành quân vẫn có trên bản đồ thế giới.
+        XCTAssertEqual(w.playable.count, 15)
+        let fra = try XCTUnwrap(w.info("FRA")), deu = try XCTUnwrap(w.info("DEU"))
+        XCTAssertNotNil(w.findPath(from: fra.capital, to: deu.capital))
+        XCTAssertEqual(Continent.of(lon: 2.35, lat: 48.86).name, "Châu Âu")
+        XCTAssertEqual(Continent.of(lon: 105.8, lat: 21).name, "Châu Á")
     }
 }

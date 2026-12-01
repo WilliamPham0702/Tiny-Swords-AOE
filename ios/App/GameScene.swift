@@ -59,8 +59,8 @@ struct HUDSnapshot: Equatable {
     var canCommand = false
     var myTeam = TeamColor.blue
     var onOwnMap = false
-    /// Cấp zoom đang xem: 0 Lính, 1 Nước, 2 Vùng, 3 Thế giới.
-    var zoom = 1
+    /// Mức zoom đang xem: 0 Bản đồ vùng game, 1 Quốc gia, 2 Vùng đất 5 nước, 3 Châu lục, 4 Toàn thế giới.
+    var zoom = 0
     var chips: [HUDChip] = []
     var focusColor: UInt32 = 0xFFFFFF
     var focusAlive = true
@@ -92,7 +92,6 @@ final class GameScene: SKScene {
     let europe: EuropeMap
     private let geo: EuropeGeo
     private let overview: OverviewView
-    private let worldView: WorldView?
     /// Số điểm ảnh màn hình cho mỗi điểm ảnh tranh ở bản đồ riêng (1 = xa nhất, 4 = cận cảnh lính).
     private var localZoom: CGFloat = GameScene.pixelScale
     private var eliminatedCodes: Set<String> = []
@@ -123,10 +122,10 @@ final class GameScene: SKScene {
     private(set) var pick: ArmyPick?
 
     init(viewSize: CGSize) {
-        europe = EuropeMap.shared!
+        // Bản đồ thế giới (dựng như bản đồ châu Âu, châu Âu trùng khít từng ô).
+        europe = EuropeMap.world ?? EuropeMap.shared!
         geo = EuropeGeo(europe)
         overview = OverviewView(map: europe)
-        worldView = WorldMap.shared.map { WorldView(map: $0) }
         super.init(size: viewSize)
         scaleMode = .resizeFill
         backgroundColor = SKColor(rgb: 0x47ABA9)
@@ -169,7 +168,6 @@ final class GameScene: SKScene {
         }
         overview.applyMatch(m)
         eliminatedCodes = []
-        worldView?.applyMatch(m, names: { [unowned self] in self.countryName($0) })
         armyPath = []
         pick = nil
         flow = MatchFlow(setup: m, travelTiles: { [unowned self] a, b in self.pathBetween(a, b).count }, rand: Mulberry32(seed: seed ^ 0x5EED))
@@ -212,7 +210,7 @@ final class GameScene: SKScene {
             lv.update(simDt, war: war, visible: space == code, now: now, selected: sel)
         }
         if let target = director.update(dt, flow) { steer(target, dt) }
-        if space == "world" { worldView?.fit(camScale: cam.xScale) }
+        if space == "europe" { overview.fit(camScale: cam.xScale) }
         hudTimer += dt
         if hudTimer >= 0.25 {
             hudTimer = 0
@@ -233,7 +231,6 @@ final class GameScene: SKScene {
             armyPath = []
             overview.eliminate(loser)
             eliminatedCodes.insert(loser)
-            if let m = match { worldView?.applyMatch(m, out: eliminatedCodes, names: { [unowned self] in self.countryName($0) }) }
             locals[loser]?.eliminate()
             onFlash?("\(countryName(winner)) thắng · \(countryName(loser)) bị loại")
         case let .speedup(f, reason):
@@ -284,13 +281,26 @@ final class GameScene: SKScene {
     private func camFrame(for target: CameraTarget) -> CamFrame? {
         switch target {
         case .overview:
+            // Vùng đất của 5 nước trong trận.
+            guard let m = match else { return nil }
+            var c0 = Int.max, r0 = Int.max, c1 = Int.min, r1 = Int.min
+            for mc in m.countries {
+                guard let b = europe.info(mc.code)?.bounds else { continue }
+                c0 = min(c0, b.col0); r0 = min(r0, b.row0); c1 = max(c1, b.col1); r1 = max(r1, b.row1)
+            }
+            guard c0 <= c1 else { return nil }
+            return mapFrame(c0 - 3, r0 - 3, c1 + 3, r1 + 3)
+        case .world:
             return CamFrame(space: "europe", center: CGPoint(x: overview.width / 2, y: -overview.height / 2),
                             scale: fitScale(overview.width, overview.height))
-        case .world:
-            guard let w = worldView else { return nil }
-            let code = match?.viewer ?? "FRA"
+        case let .continent(code):
             let cap = playableCapitals[code] ?? (lon: 10, lat: 50)
-            return CamFrame(space: "world", center: w.scenePoint(lon: cap.lon, lat: cap.lat), scale: min(worldMaxScale, 24))
+            let k = Continent.of(lon: cap.lon, lat: cap.lat)
+            let a = europe.point(lon: k.lon0, lat: k.lat1), b = europe.point(lon: k.lon1, lat: k.lat0)
+            return mapFrame(Int(a.x), Int(a.y), Int(b.x), Int(b.y))
+        case let .nation(code):
+            guard let b = europe.info(code)?.bounds else { return nil }
+            return mapFrame(b.col0 - 2, b.row0 - 2, b.col1 + 2, b.row1 + 2)
         case .battle:
             guard let b = flow?.battle else { return nil }
             // Luôn nhìn bản đồ riêng của nước bị đánh: quân thủ tập hợp trước thành rồi giao chiến.
@@ -298,12 +308,7 @@ final class GameScene: SKScene {
             return nil
         case let .country(code):
             if let lv = locals[code] { return CamFrame(space: code, center: localCenter(lv), scale: localScale) }
-            guard let info = europe.info(code) else { return nil }
-            let px = OverviewView.px
-            let b = info.bounds
-            let w = CGFloat(b.col1 - b.col0 + 4) * px, h = CGFloat(b.row1 - b.row0 + 4) * px
-            return CamFrame(space: "europe", center: CGPoint(x: CGFloat(b.col0 + b.col1 + 1) / 2 * px, y: -CGFloat(b.row0 + b.row1 + 1) / 2 * px),
-                            scale: fitScale(w, h))
+            return camFrame(for: .nation(code))
         }
     }
 
@@ -313,6 +318,7 @@ final class GameScene: SKScene {
         case let .country(code): focusCode = code
         case .battle: focusCode = flow?.battle?.defender
         case .overview, .world: focusCode = nil
+        case let .nation(code), let .continent(code): focusCode = code
         }
         if f.space != space {
             if snap {
@@ -355,18 +361,15 @@ final class GameScene: SKScene {
         backgroundColor = SKColor(rgb: 0x47ABA9)
         if let lv = locals[s] {
             world.addChild(lv.root)
-        } else if s == "world", let w = worldView {
-            backgroundColor = SKColor(rgb: 0x2C6F86)
-            world.addChild(w.root)
-            w.fit(camScale: cam.xScale)
         } else {
+            backgroundColor = SKColor(rgb: 0x2C6F86)
             world.addChild(overview.root)
+            overview.fit(camScale: cam.xScale)
         }
     }
 
     private var spaceSize: CGSize {
         if let lv = locals[space] { return CGSize(width: lv.width, height: lv.height) }
-        if space == "world", let w = worldView { return CGSize(width: w.width, height: w.height) }
         return CGSize(width: overview.width, height: overview.height)
     }
 
@@ -434,20 +437,50 @@ final class GameScene: SKScene {
     // MARK: - Zoom 4 cấp: Lính, Nước (bản đồ riêng), Vùng (châu Âu), Thế giới
 
     private var localScale: CGFloat { screenScale / localZoom }
-    private var regionMaxScale: CGFloat { fitScale(overview.width, overview.height) }
-    private var worldMaxScale: CGFloat { worldView.map { $0.width / max(1, size.width) } ?? 60 }
+    private var worldMaxScale: CGFloat { fitScale(overview.width, overview.height) }
+
+    /// Khung camera vừa một vùng ô trên bản đồ thế giới.
+    private func mapFrame(_ c0: Int, _ r0: Int, _ c1: Int, _ r1: Int) -> CamFrame {
+        let px = OverviewView.px
+        let w = CGFloat(c1 - c0 + 1) * px, h = CGFloat(r1 - r0 + 1) * px
+        return CamFrame(space: "europe", center: CGPoint(x: CGFloat(c0 + c1 + 1) / 2 * px, y: -CGFloat(r0 + r1 + 1) / 2 * px),
+                        scale: min(worldMaxScale, max(0.6, fitScale(w, h))))
+    }
 
     /// Khoảng zoom được trong không gian đang xem.
     private func zoomRange() -> (lo: CGFloat, hi: CGFloat) {
         if locals[space] != nil { return (screenScale / 4, screenScale / 1) }
-        if space == "world" { return (2.5, worldMaxScale) }
-        return (0.6, regionMaxScale)
+        return (0.6, worldMaxScale)
     }
 
-    /// Cấp zoom hiện tại cho thanh zoom.
+    /// Nước đang xem để zoom quanh nó.
+    private var zoomCode: String {
+        if let c = focusCode, europe.info(c) != nil { return c }
+        return match?.viewer ?? "FRA"
+    }
+
+    static let zoomNames = ["Bản đồ vùng game", "Quốc gia", "Vùng đất 5 nước", "Châu lục", "Toàn thế giới"]
+
+    private func zoomTarget(_ level: Int) -> CameraTarget {
+        switch level {
+        case 0: return .country(zoomCode)
+        case 1: return .nation(zoomCode)
+        case 2: return .overview
+        case 3: return .continent(zoomCode)
+        default: return .world
+        }
+    }
+
+    /// Mức zoom hiện tại: bản đồ riêng = 0; trên bản đồ thế giới lấy mức có tỉ lệ gần nhất.
     var zoomLevel: Int {
-        if locals[space] != nil { return localZoom >= 3 ? 0 : 1 }
-        return space == "world" ? 3 : 2
+        if locals[space] != nil { return 0 }
+        var best = (level: 4, d: CGFloat.infinity)
+        for level in 1...4 {
+            guard let f = camFrame(for: zoomTarget(level)), let sc = f.scale else { continue }
+            let d = abs(log(cam.xScale) - log(sc))
+            if d < best.d { best = (level, d) }
+        }
+        return best.level
     }
 
     @objc private func pinched(_ g: UIPinchGestureRecognizer) {
@@ -484,11 +517,6 @@ final class GameScene: SKScene {
         } else if pinchOver < 1 / 1.3 {
             pinchOver = 1
             zoomInSpace()
-        } else if space == "world", let w = worldView, s < regionMaxScale * 0.9, w.europeRect.contains(cam.position) {
-            // Thế giới -> Vùng châu Âu khi đã zoom đủ gần vào châu Âu.
-            let ll = w.lonLat(cam.position)
-            let p = europe.point(lon: ll.lon, lat: ll.lat)
-            fade(CamFrame(space: "europe", center: CGPoint(x: CGFloat(p.x) * OverviewView.px, y: -CGFloat(p.y) * OverviewView.px), scale: s))
         }
     }
 
@@ -501,23 +529,16 @@ final class GameScene: SKScene {
         cam.position.x += before.x - after.x
         cam.position.y += before.y - after.y
         clampCamera()
-        if space == "world" { worldView?.fit(camScale: s) }
+        if space == "europe" { overview.fit(camScale: s) }
     }
 
-    /// Zoom ra quá giới hạn: bản đồ riêng -> Vùng, Vùng -> Thế giới.
+    /// Zoom ra quá giới hạn ở bản đồ riêng: sang bản đồ thế giới, khung quốc gia.
     private func zoomOutSpace() {
-        if locals[space] != nil, let info = europe.info(space) {
-            let px = OverviewView.px
-            let b = info.bounds
-            let center = CGPoint(x: CGFloat(b.col0 + b.col1 + 1) / 2 * px, y: -CGFloat(b.row0 + b.row1 + 1) / 2 * px)
-            fade(CamFrame(space: "europe", center: center, scale: max(0.6, fitScale(CGFloat(b.col1 - b.col0 + 4) * px, CGFloat(b.row1 - b.row0 + 4) * px))))
-        } else if space == "europe", let w = worldView {
-            let ll = europe.lonLat(x: Double(cam.position.x / OverviewView.px), y: Double(-cam.position.y / OverviewView.px))
-            fade(CamFrame(space: "world", center: w.scenePoint(lon: ll.lon, lat: ll.lat), scale: regionMaxScale * 1.1))
-        }
+        guard locals[space] != nil, let f = camFrame(for: .nation(space)) else { return }
+        fade(f)
     }
 
-    /// Zoom vào quá giới hạn ở Vùng: vào bản đồ riêng của nước trong trận gần giữa màn hình nhất.
+    /// Zoom vào quá giới hạn trên bản đồ thế giới: vào bản đồ riêng của nước trong trận gần giữa màn hình nhất.
     private func zoomInSpace() {
         guard space == "europe", let m = match else { return }
         let c = Double(cam.position.x / OverviewView.px), r = Double(-cam.position.y / OverviewView.px)
@@ -547,22 +568,22 @@ final class GameScene: SKScene {
         ]))
     }
 
-    /// Thanh zoom: nhảy thẳng tới một cấp.
+    /// Nhảy tới một mức zoom (kính lúp trên bản đồ nhỏ).
     func zoomTo(_ level: Int) {
-        guard let m = match else { return }
-        let code = focusCode.flatMap { locals[$0] != nil ? $0 : nil } ?? m.viewer
-        switch level {
-        case 0, 1:
-            localZoom = level == 0 ? 4 : GameScene.pixelScale
-            if locals[space] != nil { cam.setScale(localScale); clampCamera() }
-            director.takeManual(.country(code), hold: GameScene.zoomHold)
-        case 2:
-            director.takeManual(.overview, hold: GameScene.zoomHold)
-        default:
-            director.takeManual(.world, hold: GameScene.zoomHold)
+        let level = max(0, min(4, level))
+        if level == 0 {
+            localZoom = GameScene.pixelScale
+            if locals[space] != nil {
+                cam.setScale(localScale)
+                clampCamera()
+            }
         }
+        director.takeManual(zoomTarget(level), hold: GameScene.zoomHold)
         pushHUD()
     }
+
+    /// Kính lúp: +1 = zoom ra một mức, -1 = zoom vào một mức.
+    func zoomStep(_ d: Int) { zoomTo(zoomLevel + d) }
 
     // MARK: - Kéo một ngón
 
@@ -579,7 +600,7 @@ final class GameScene: SKScene {
         if !dragging && abs(p.x - start.x) + abs(p.y - start.y) < 10 { return }
         if !dragging {
             dragging = true
-            director.takeManual(nil, hold: space == "world" ? GameScene.zoomHold : CameraDirector.manualHold)
+            director.takeManual(nil, hold: space == "europe" ? GameScene.zoomHold : CameraDirector.manualHold)
         }
         cam.position.x -= (p.x - last.x) * cam.xScale
         cam.position.y += (p.y - last.y) * cam.yScale
@@ -707,9 +728,7 @@ final class GameScene: SKScene {
         h.dots = m.countries.compactMap { mc in
             europe.info(mc.code).map { MiniDot(col: Double($0.capital.col), row: Double($0.capital.row), color: mc.color.rgb, viewer: mc.code == m.viewer) }
         }
-        if space == "world" {
-            h.view = CGRect(x: 0, y: 0, width: europe.cols, height: europe.rows)
-        } else if locals[space] != nil, let b = europe.info(space)?.bounds {
+        if locals[space] != nil, let b = europe.info(space)?.bounds {
             h.view = CGRect(x: b.col0, y: b.row0, width: b.col1 - b.col0 + 1, height: b.row1 - b.row0 + 1)
         } else {
             let px = OverviewView.px

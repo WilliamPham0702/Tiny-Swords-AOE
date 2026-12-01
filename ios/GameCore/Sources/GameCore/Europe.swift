@@ -32,10 +32,14 @@ public final class EuropeMap {
     /// Ô có cầu (chỉ số r * cols + c).
     public let bridges: Set<Int>
     public private(set) var playable: [CountryInfo] = []
-    let lonMin: Double
-    let latMax: Double
-    let tilesPerDeg: Double
-    let lonScale: Double
+    public let lonMin: Double
+    public let latMax: Double
+    public let tilesPerDeg: Double
+    public let lonScale: Double
+    /// Tên tiếng Anh theo mã nước (chỉ có ở bản đồ thế giới).
+    public let names: [String: String]
+    /// Ô (0, 0) của bản đồ châu Âu nằm ở ô này trên bản đồ thế giới.
+    public let europeOffset: (col: Int, row: Int)
 
     private struct File: Decodable {
         let lonMin: Double
@@ -49,6 +53,8 @@ public final class EuropeMap {
         let country: [String]
         let terrain: [String]
         let bridges: [BridgeRow]
+        let names: [String: String]?
+        let europeOffset: [Int]?
     }
 
     private struct BridgeRow: Decodable {
@@ -62,11 +68,17 @@ public final class EuropeMap {
     }
 
     /// Bản đồ đọc từ tài nguyên của gói (một lần).
-    public static let shared: EuropeMap? = {
-        guard let url = Bundle.module.url(forResource: "europe-grid", withExtension: "json"),
+    public static let shared: EuropeMap? = load("europe-grid")
+
+    /// Bản đồ thế giới: cùng cách dựng, cùng phép chiếu, cùng cỡ ô với bản đồ châu Âu
+    /// (scripts/build-world-grid.mjs). Châu Âu trên đó trùng khít từng ô, lệch `europeOffset`.
+    public static let world: EuropeMap? = load("world-grid")
+
+    private static func load(_ name: String) -> EuropeMap? {
+        guard let url = Bundle.module.url(forResource: name, withExtension: "json"),
               let data = try? Data(contentsOf: url) else { return nil }
         return try? EuropeMap(data: data)
-    }()
+    }
 
     public init(data: Data) throws {
         let f = try JSONDecoder().decode(File.self, from: data)
@@ -77,14 +89,17 @@ public final class EuropeMap {
         latMax = f.latMax
         tilesPerDeg = f.tilesPerDeg
         lonScale = f.lonScale
-        let alphabet = Array(f.alphabet)
+        names = f.names ?? [:]
+        europeOffset = f.europeOffset.map { ($0[0], $0[1]) } ?? (0, 0)
+        var alphabet: [Character: Int] = [:]
+        for (k, ch) in f.alphabet.enumerated() { alphabet[ch] = k }
         var country = [Int](repeating: -1, count: f.cols * f.rows)
         var terrain = [Terrain](repeating: .sea, count: f.cols * f.rows)
         for r in 0..<f.rows {
             let cl = Array(f.country[r]), tl = Array(f.terrain[r])
             for c in 0..<f.cols {
                 let i = r * f.cols + c
-                if c < cl.count, cl[c] != ".", let k = alphabet.firstIndex(of: cl[c]) { country[i] = k }
+                if c < cl.count, cl[c] != ".", let k = alphabet[cl[c]] { country[i] = k }
                 if c < tl.count { terrain[i] = Terrain(char: tl[c]) }
             }
         }
@@ -227,5 +242,23 @@ public struct EuropeGeo: MatchGeo {
     public func distance(_ a: String, _ b: String) -> Double {
         guard let p = capitals[a], let q = capitals[b] else { return .infinity }
         return hypot(Double(p.col - q.col), Double(p.row - q.row))
+    }
+}
+
+extension EuropeMap {
+    /// Kinh độ, vĩ độ của một điểm trên lưới (ô số thực).
+    public func lonLat(x: Double, y: Double) -> (lon: Double, lat: Double) {
+        (lonMin + x / (tilesPerDeg * lonScale), latMax - y / tilesPerDeg)
+    }
+
+    /// Điểm (ô số thực) trên lưới của một kinh độ, vĩ độ.
+    public func point(lon: Double, lat: Double) -> (x: Double, y: Double) {
+        ((lon - lonMin) * tilesPerDeg * lonScale, (latMax - lat) * tilesPerDeg)
+    }
+
+    /// Mã nước tại ô.
+    public func code(at c: Int, _ r: Int) -> String? {
+        let i = countryAt(c, r)
+        return i >= 0 ? codes[i] : nil
     }
 }

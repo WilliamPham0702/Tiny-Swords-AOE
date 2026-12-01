@@ -2,10 +2,14 @@
 // các nước còn lại rồi quay về; theo trận đánh có nước người chơi.
 
 public enum CameraTarget: Sendable, Equatable {
+    /// Bản đồ vùng game (bản đồ riêng) của một nước.
     case country(String)
     case battle
+    /// Vùng đất của 5 nước trong trận trên bản đồ thế giới.
     case overview
-    /// Bản đồ thế giới (chỉ khi người chơi chọn).
+    /// Các mức zoom người chơi chọn: quốc gia, châu lục (theo nước), toàn thế giới.
+    case nation(String)
+    case continent(String)
     case world
 }
 
