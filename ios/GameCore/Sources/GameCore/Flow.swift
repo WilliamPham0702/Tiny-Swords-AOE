@@ -39,13 +39,28 @@ public struct Economy: Sendable, Equatable {
                 left -= n
             }
         }
-        var i = 0
+        // Tự động: mỗi dân còn lại làm loại tài nguyên đang thiếu nhất (tính cả phần dân đã được chia sẽ làm ra).
         while left > 0 {
-            out[Job.autoOrder[i % Job.autoOrder.count], default: 0] += 1
+            let j = scarcest(out)
+            out[j, default: 0] += 1
             left -= 1
-            i += 1
         }
         return out
+    }
+
+    /// Việc cho tài nguyên đang thiếu nhất. Vàng, đá cần ít hơn gỗ, thịt nên tính nhẹ hơn; thịt chia đều ruộng và săn.
+    func scarcest(_ have: [Job: Int]) -> Job {
+        func stock(_ v: Double) -> Double { (v / 25).rounded(.down) * 25 }
+        func made(_ jobs: [Job]) -> Double { jobs.reduce(0) { $0 + Double(have[$1] ?? 0) * $1.yield } * 90 }
+        let scores: [(Job, Double)] = [
+            (.wood, (stock(wood) + made([.wood])) / 1.0),
+            (.farm, (stock(meat) + made([.farm, .hunt])) / 0.8),
+            (.gold, (stock(gold) + 120 + made([.gold])) / 0.5),
+            (.stone, (stock(stone) + 120 + made([.stone])) / 0.5),
+        ]
+        let best = scores.min { $0.1 < $1.1 }!.0
+        if best == .farm && (have[.farm] ?? 0) > (have[.hunt] ?? 0) { return .hunt }
+        return best
     }
 
     public func count(_ t: SoldierType) -> Int {
@@ -193,7 +208,8 @@ public final class MatchFlow {
     }
 
     /// Người chơi chia việc cho dân.
-    public func setJobs(_ code: String, _ plan: [Job: Int]) {
+    /// Chia việc theo kế hoạch người chơi; nil = tự động (ưu tiên tài nguyên đang ít).
+    public func setJobs(_ code: String, _ plan: [Job: Int]?) {
         economy[code]?.jobPlan = plan
     }
 

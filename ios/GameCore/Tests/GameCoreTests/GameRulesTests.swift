@@ -65,7 +65,22 @@ final class GameRulesTests: XCTestCase {
     func testVillagerJobsAndYields() {
         var e = Economy()
         e.workers = 6
-        XCTAssertEqual(e.jobs(), [.wood: 2, .farm: 1, .hunt: 1, .gold: 1, .stone: 1])
+        // Tự động: đủ 6 dân, có người làm gỗ và thịt; thiếu gỗ thì dồn người sang gỗ.
+        XCTAssertEqual(e.jobs().values.reduce(0, +), 6)
+        XCTAssertGreaterThan(e.jobs()[.wood] ?? 0, 0)
+        XCTAssertGreaterThan((e.jobs()[.farm] ?? 0) + (e.jobs()[.hunt] ?? 0), 0)
+        var poor = e
+        poor.wood = 0
+        poor.meat = 2000
+        poor.gold = 2000
+        poor.stone = 2000
+        XCTAssertGreaterThanOrEqual(poor.jobs()[.wood] ?? 0, 4)
+        var rich = e
+        rich.wood = 3000
+        rich.meat = 3000
+        rich.gold = 0
+        rich.stone = 0
+        XCTAssertGreaterThanOrEqual((rich.jobs()[.gold] ?? 0) + (rich.jobs()[.stone] ?? 0), 4)
         e.jobPlan = [.gold: 3, .stone: 3]
         XCTAssertEqual(e.jobs()[.gold], 3)
         XCTAssertEqual(e.jobs()[.wood] ?? 0, 0)

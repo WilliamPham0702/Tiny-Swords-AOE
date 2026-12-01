@@ -76,7 +76,7 @@ final class GameModel: ObservableObject {
         upgrade = nil
     }
     func releasePick() { scene.releasePick() }
-    func setJobs(_ plan: [Job: Int]) { scene.setJobs(plan) }
+    func setJobs(_ plan: [Job: Int]?) { scene.setJobs(plan) }
     func toggleWar() { if let msg = scene.toggleWar() { flash(msg) } }
     func goHome() { scene.goHome() }
     func train(_ t: SoldierType, _ n: Int) { if let msg = scene.train(t, n) { flash(msg) } }
@@ -255,6 +255,12 @@ struct GameView: View {
             }
         case "unit": model.unitPanel = .warrior
         case "jobs": model.jobsOpen = true
+        case "zoomback":
+            // Ra bản đồ lớn rồi về lại: HUD, nút không được lệch.
+            model.scene.zoomTo(2)
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            model.scene.zoomTo(0)
+        case "move": model.scene.demoMove()
         default: break
         }
     }
@@ -1067,6 +1073,21 @@ struct JobsPanel: View {
                             }
                         }
                     }
+                }
+                HStack(spacing: 8) {
+                    Button { model.setJobs(nil) } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "wand.and.stars").font(.system(size: 12, weight: .black)).outlined()
+                            Text("Tự động").font(.system(size: 13, weight: .heavy, design: .rounded)).outlined()
+                        }
+                    }
+                    .buttonStyle(GameButtonStyle(red: h.jobsAuto))
+                    .accessibilityLabel("Chia việc tự động")
+                    Text(h.jobsAuto ? "Đang tự động: tài nguyên nào ít thì nhiều dân làm cái đó" : "Đang chia tay · bấm Tự động để dân tự ưu tiên tài nguyên ít")
+                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                        .outlined()
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
                 }
                 Text("Dân bị quái đánh sẽ đánh lại, yếu thì về nhà dân hồi máu. Dân mới tự chia việc.")
                     .font(.system(size: 11, weight: .bold, design: .rounded))

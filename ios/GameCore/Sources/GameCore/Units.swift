@@ -46,6 +46,8 @@ public final class SimUnit {
     public var escortCd = 0.0
     /// Cận vệ đang bước theo Vua (để không giật khi gần tới chỗ).
     public var escortMoving = false
+    /// Số đòn đã đánh (để xen kẽ hai kiểu chém của Kiếm sĩ).
+    public var hits = 0
     /// Vua đang đứng trên tường thành (vẽ đè lên thành).
     public var onWall = false
     /// Điểm người chơi ra lệnh đi tới (nil = tự do: tuần tra, hộ tống, tập hợp).
@@ -586,7 +588,9 @@ public final class LocalSim {
     private func attack(_ u: SimUnit, _ t: SimUnit, _ hit: Double) {
         if u.cooldown > 0 { return }
         u.cooldown = SIM.hitEvery
-        u.swing = 0.5
+        // Đủ thời gian cho trọn động tác: Cung thủ giương cung bắn (8 khung), Kiếm sĩ chém (4 khung), Kỵ thương đâm (3 khung).
+        u.swing = u.type == .archer ? 0.8 : u.type == .lancer ? 0.4 : 0.45
+        u.hits += 1
         u.faceLeft = t.x < u.x
         u.calm = 0
         t.calm = 0

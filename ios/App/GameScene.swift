@@ -99,6 +99,8 @@ struct HUDSnapshot: Equatable {
     var myStone = 0
     /// Số dân từng việc (theo Job.allCases).
     var jobs = [0, 0, 0, 0, 0]
+    /// Dân đang tự chia việc (ưu tiên tài nguyên ít).
+    var jobsAuto = true
     var warOn = false
     var soldierCap = 0
     /// Kiếm sĩ, cung thủ, kỵ thương của nước bạn.
@@ -531,6 +533,15 @@ final class GameScene: SKScene {
         pushHUD()
     }
 
+    /// Ảnh kiểm tra: nhấc một nhà dân lên để thấy lưới chỗ đặt.
+    func demoMove() {
+        guard let m = match, let lv = locals[m.viewer], let t = flow?.towns[m.viewer],
+              let h = t.buildings.first(where: { $0.kind == .house }), lv.beginMove(h.id) else { return }
+        movingId = h.id
+        let c = lv.castlePos
+        lv.dragMove(h.id, to: CGPoint(x: c.x + 260, y: -(c.y + 120)))
+    }
+
     /// Lính đang chọn thôi theo lệnh, về tuần tra.
     func releasePick() {
         guard let m = match, let lv = locals[m.viewer] else { return }
@@ -564,7 +575,7 @@ final class GameScene: SKScene {
     }
 
     /// Chia việc cho dân làng nước bạn.
-    func setJobs(_ plan: [Job: Int]) {
+    func setJobs(_ plan: [Job: Int]?) {
         guard let m = match, let flow else { return }
         flow.setJobs(m.viewer, plan)
         pushHUD()
@@ -990,6 +1001,7 @@ final class GameScene: SKScene {
             h.myStone = Int(e.stone)
             let jobs = e.jobs()
             h.jobs = Job.allCases.map { jobs[$0] ?? 0 }
+            h.jobsAuto = e.jobPlan == nil
             h.warOn = flow.warMode.contains(me)
             h.soldierCap = t.soldierCap
             h.army = SoldierType.allCases.map { e.count($0) }
