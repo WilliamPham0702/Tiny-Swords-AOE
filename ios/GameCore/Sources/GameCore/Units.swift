@@ -46,6 +46,8 @@ public final class SimUnit {
     public var escortCd = 0.0
     /// Vua đang đứng trên tường thành (vẽ đè lên thành).
     public var onWall = false
+    /// Điểm người chơi ra lệnh đi tới (nil = tự do: tuần tra, hộ tống, tập hợp).
+    public var order: Pt?
 
     init(id: Int, kind: UnitKind, type: SoldierType?, x: Double, y: Double, hp: Double, wait: Double) {
         self.id = id
@@ -150,8 +152,66 @@ public final class LocalSim {
         return u
     }
 
-    public func removeSoldier() {
-        if let i = units.firstIndex(where: { $0.kind == .soldier }) { units.remove(at: i) }
+    public func removeSoldier(_ type: SoldierType? = nil) {
+        // Bớt lính đang chết hoặc không theo lệnh trước.
+        let mine = units.indices.filter { units[$0].kind == .soldier && (type == nil || units[$0].type == type) }
+        let pick = mine.first { units[$0].state == .dead } ?? mine.first { units[$0].order == nil } ?? mine.first
+        if let i = pick { units.remove(at: i) }
+    }
+
+    /// Người chơi ra lệnh: lính loại `type` (nil = tất cả) đi tới ô (c, r), xếp đội hình quanh đó.
+    /// Trả về số lính nhận lệnh.
+    @discardableResult
+    public func command(_ type: SoldierType?, to goal: (c: Int, r: Int)) -> Int {
+        let group = soldiers.filter { $0.state != .dead && (type == nil || $0.type == type) }
+        guard !group.isEmpty else { return 0 }
+        let spots = formation(around: goal, count: group.count)
+        guard !spots.isEmpty else { return 0 }
+        // Lính gần đích nhận chỗ gần đích.
+        let sorted = group.sorted { dist($0.pos, Pt(Double(goal.c) + 0.5, Double(goal.r) + 0.5)) < dist($1.pos, Pt(Double(goal.c) + 0.5, Double(goal.r) + 0.5)) }
+        var n = 0
+        for (i, u) in sorted.enumerated() {
+            let s = spots[i % spots.count]
+            let path = findPath(from: u.pos, to: s)
+            if path.isEmpty && (cell(u.x) != s.c || cell(u.y) != s.r) { continue }
+            u.order = Pt(Double(s.c) + 0.5, Double(s.r) + 0.5)
+            u.path = path
+            u.state = .patrol
+            u.pk = false
+            u.target = nil
+            n += 1
+        }
+        return n
+    }
+
+    /// Bỏ lệnh: lính loại `type` (nil = tất cả) về tự do.
+    public func release(_ type: SoldierType?) {
+        for u in soldiers where u.order != nil && (type == nil || u.type == type) {
+            u.order = nil
+            u.state = .rest
+            u.wait = 0.5
+            u.path = []
+        }
+    }
+
+    /// Các ô đi được gần đích nhất (theo vòng), cho cả nhóm đứng.
+    private func formation(around goal: (c: Int, r: Int), count: Int) -> [(c: Int, r: Int)] {
+        var out: [(c: Int, r: Int)] = []
+        var rad = 0
+        while out.count < count && rad <= 6 {
+            var ring: [(c: Int, r: Int)] = []
+            for dr in -rad...rad {
+                for dc in -rad...rad where max(abs(dc), abs(dr)) == rad {
+                    let c = goal.c + dc, r = goal.r + dr
+                    if c < 0 || r < 0 || c >= grid.cols || r >= grid.rows || !grid.step(c, r, c, r) { continue }
+                    ring.append((c, r))
+                }
+            }
+            ring.sort { hypot(Double($0.c - goal.c), Double($0.r - goal.r)) < hypot(Double($1.c - goal.c), Double($1.r - goal.r)) }
+            out += ring.prefix(count - out.count)
+            rad += 1
+        }
+        return out
     }
 
     @discardableResult
@@ -231,6 +291,7 @@ public final class LocalSim {
         u.pk = false
         u.target = nil
         u.path = []
+        u.order = nil
         u.x = u.home.x
         u.y = u.home.y
     }
@@ -367,6 +428,10 @@ public final class LocalSim {
     private func stepSoldier(_ u: SimUnit, _ dt: Double, _ war: Bool) {
         if !u.pk { u.hp = min(u.maxHp, u.hp + SIM.regen * dt) }
 
+        if u.order != nil {
+            stepOrdered(u, dt)
+            return
+        }
         var t = byId(u.target)
         let castlePt = gate
         if let tt = t, dist(tt.pos, castlePt) > SIM.leash { t = nil }
@@ -463,6 +528,38 @@ public final class LocalSim {
             }
         }
         u.wait = 1
+    }
+
+    /// Lính theo lệnh: đi tới điểm được chỉ rồi đứng giữ chỗ; quái tới gần thì đánh nhưng không đuổi xa
+    /// khỏi chỗ được giao, đánh xong quay về.
+    private func stepOrdered(_ u: SimUnit, _ dt: Double) {
+        guard let spot = u.order else { return }
+        let leash = 4.0
+        var t = byId(u.target)
+        if let tt = t, dist(tt.pos, spot) > leash { t = nil }
+        if t == nil, let seen = nearest(u, .goblin, SIM.sight), dist(seen.pos, spot) <= leash { t = seen }
+        if let t {
+            u.pk = true
+            u.target = t.id
+            u.state = .fight
+            u.path = []
+            let reach = u.type == .archer ? SIM.archerReach : SIM.reach
+            if dist(u.pos, t.pos) > reach { moveTo(u, t.pos, SIM.chaseSpeed, dt, free: true) } else { attack(u, t, SIM.soldierHit) }
+            return
+        }
+        if u.pk {
+            u.pk = false
+            u.target = nil
+            let back = findPath(from: u.pos, to: (cell(spot.x), cell(spot.y)))
+            u.path = back.isEmpty ? [spot] : back
+        }
+        if !u.path.isEmpty {
+            u.state = .patrol
+            followPath(u, SIM.soldierSpeed * 1.25, dt)
+            return
+        }
+        u.state = .rest
+        if dist(u.pos, spot) > 0.1 { moveTo(u, spot, SIM.soldierSpeed, dt) }
     }
 
     /// Ô tuần tra kế tiếp: trong lãnh thổ, cách chỗ đang đứng 3-9 ô.
