@@ -10,7 +10,7 @@
 
 import Foundation
 
-public enum UnitKind: Sendable { case soldier, goblin, sheep, king }
+public enum UnitKind: Sendable { case soldier, goblin, sheep, king, villager }
 public enum SoldierType: String, CaseIterable, Sendable { case warrior = "Warrior", archer = "Archer", lancer = "Lancer" }
 public enum UnitState: Sendable { case patrol, rest, fight, gather, escort, dead }
 
@@ -58,6 +58,15 @@ public final class SimUnit {
     public var charge = 0.0
     /// Giây còn lại của động tác mừng thắng (nhảy lên) sau khi hạ quái.
     public var cheer = 0.0
+    /// Dân làng: việc đang làm; món đang mang về thành (lính mang thịt quái cũng dùng `.hunt`).
+    public var job: Job?
+    public var carry: Job?
+    /// Đang ở trong nhà (vào thành nộp đồ, hoặc vào nhà dân hồi máu): không vẽ.
+    public var inside = false
+    /// Giây còn lại của lần làm việc (chặt, cuốc, cắt): > 0 là đang làm.
+    public var working = 0.0
+    /// Chỗ đang đi tới (để không tính lại đường mỗi khung).
+    public var goal: Pt?
 
     init(id: Int, kind: UnitKind, type: SoldierType?, x: Double, y: Double, hp: Double, wait: Double) {
         self.id = id
@@ -140,6 +149,13 @@ public enum SIM {
     public static let kingRoam = 3.0
     public static let kingSight = 3.0
     public static let escortRange = 2.5
+    /// Dân làng.
+    public static let villagerHp = 60.0
+    public static let villagerHit = 6.0
+    public static let villagerSpeed = 1.2
+    public static let workSeconds = 3.5
+    /// Trong nhà dân mỗi giây hồi bấy nhiêu phần máu.
+    public static let houseHeal = 0.25
     /// Vòng hào quang: Vua Cung thủ hồi máu (phần máu mỗi giây), Vua Kiếm sĩ tăng sát thương, Vua Kỵ thương tăng tốc.
     public static let auraHeal = 0.06
     public static let auraDamage = 1.3
@@ -168,6 +184,67 @@ public final class LocalSim {
     }
 
     public var soldiers: [SimUnit] { units.filter { $0.kind == .soldier } }
+    public var villagers: [SimUnit] { units.filter { $0.kind == .villager } }
+
+    /// Chỗ làm của từng việc (ô, toạ độ giữa ô): rừng, ruộng, mỏ vàng, mỏ đá; săn cừu thì đuổi theo cừu.
+    public var sites: [Job: [Pt]] = [:]
+    /// Cửa các nhà dân (dân bị thương về đây hồi máu).
+    public var houses: [Pt] = []
+    /// Chỗ người chơi chỉ cho dân tới làm (nil = mỗi người tới chỗ làm của việc mình).
+    public var villagerSite: Pt?
+    /// Thịt lính mang về thành (chưa cộng vào kinh tế).
+    private var meatIn = 0
+    /// Cửa vừa mở (dân, lính ra vào nhà) để vẽ hiệu ứng.
+    private var doorQueue: [Pt] = []
+
+    /// Lấy số thịt đã mang về từ lần gọi trước.
+    public func takeMeat() -> Int {
+        defer { meatIn = 0 }
+        return meatIn
+    }
+
+    public func takeDoors() -> [Pt] {
+        defer { doorQueue = [] }
+        return doorQueue
+    }
+
+    /// Đồng bộ dân làng với kinh tế: số người từng việc.
+    public func setVillagers(_ jobs: [Job: Int]) {
+        var want: [Job] = []
+        for j in Job.allCases { want += Array(repeating: j, count: max(0, jobs[j] ?? 0)) }
+        var have = villagers
+        while have.count > want.count {
+            let v = have.first { $0.inside || $0.state == .dead } ?? have.last!
+            units.removeAll { $0 === v }
+            have.removeAll { $0 === v }
+        }
+        while have.count < want.count {
+            let g = gate
+            let u = make(.villager, nil, g.x + (rand.next() - 0.5) * 0.6, g.y - 0.1, SIM.villagerHp)
+            u.home = g
+            u.wait = 0.3 + rand.next()
+            u.inside = true
+            have.append(u)
+        }
+        // Giữ việc cũ nếu còn chỗ, người dư đổi sang việc còn thiếu.
+        var need: [Job: Int] = [:]
+        for j in want { need[j, default: 0] += 1 }
+        var free: [SimUnit] = []
+        for v in have {
+            if let j = v.job, (need[j] ?? 0) > 0 { need[j]! -= 1 } else { free.append(v) }
+        }
+        for v in free {
+            guard let j = Job.allCases.first(where: { (need[$0] ?? 0) > 0 }) else { break }
+            need[j]! -= 1
+            if v.job != j {
+                v.job = j
+                v.goal = nil
+                v.path = []
+                v.working = 0
+                v.target = nil
+            }
+        }
+    }
 
     /// Vua hiện tại (nil khi chưa có hoặc nước đã bị loại).
     public var king: SimUnit? { units.first { $0.kind == .king } }
@@ -218,7 +295,7 @@ public final class LocalSim {
     public func moveCastle(to c: (col: Int, row: Int)) {
         castle = c
         let g = gate
-        for u in units where u.kind == .soldier { u.home = g }
+        for u in units where u.kind == .soldier || u.kind == .villager { u.home = g }
         if let k = king {
             k.home = Pt(g.x, g.y + 0.3)
             k.onWall = false
@@ -364,19 +441,20 @@ public final class LocalSim {
             case .goblin: stepGoblin(u, dt)
             case .king: stepKing(u, dt, war)
             case .soldier: stepSoldier(u, dt, war)
+            case .villager: stepVillager(u, dt)
             }
         }
     }
 
     private func byId(_ id: Int?) -> SimUnit? {
         guard let id else { return nil }
-        return units.first { $0.id == id && $0.state != .dead }
+        return units.first { $0.id == id && $0.state != .dead && !$0.inside }
     }
 
     private func nearest(_ u: SimUnit, _ kind: UnitKind, _ range: Double) -> SimUnit? {
         var best: SimUnit?
         var bd = range
-        for o in units where o.kind == kind && o.state != .dead {
+        for o in units where o.kind == kind && o.state != .dead && !o.inside {
             let d = dist(u.pos, o.pos)
             if d <= bd {
                 bd = d
@@ -394,6 +472,10 @@ public final class LocalSim {
         u.target = nil
         u.path = []
         u.order = nil
+        u.carry = nil
+        u.inside = false
+        u.working = 0
+        u.goal = nil
         u.x = u.home.x
         u.y = u.home.y
     }
@@ -491,7 +573,13 @@ public final class LocalSim {
             t.path = []
             t.wait = t.kind == .goblin ? SIM.goblinRespawn : SIM.soldierRespawn
             t.onWall = false
-            if t.kind == .goblin { kills += 1 }
+            if t.kind == .goblin {
+                kills += 1
+                // Lính hạ quái mang thịt về thành; lính đang giữ chỗ cờ thì gửi về luôn.
+                if u.kind == .soldier {
+                    if u.order == nil { u.carry = .hunt } else { meatIn += Config.goblinMeat }
+                }
+            }
             u.target = nil
             u.cheer = 0.8
         }
@@ -501,7 +589,7 @@ public final class LocalSim {
         var t = byId(u.target)
         if let tt = t, dist(tt.pos, u.home) > SIM.goblinLeash + 2 || dist(u.pos, u.home) > SIM.goblinLeash + 2 { t = nil }
         if t == nil {
-            let seen = nearest(u, .soldier, SIM.goblinSight) ?? nearest(u, .king, SIM.goblinSight)
+            let seen = nearest(u, .soldier, SIM.goblinSight) ?? nearest(u, .king, SIM.goblinSight) ?? nearest(u, .villager, SIM.goblinSight)
             if let s = seen, dist(s.pos, u.home) <= SIM.goblinLeash { t = s }
         }
         u.target = t?.id
@@ -555,6 +643,19 @@ public final class LocalSim {
             u.state = .rest
             u.wait = 0.5
             u.path = []
+        }
+
+        // Mang thịt quái về thành.
+        if u.carry != nil && !war {
+            u.state = .patrol
+            if goTo(u, castlePt, SIM.soldierSpeed * 1.2, dt) {
+                meatIn += Config.goblinMeat
+                u.carry = nil
+                u.goal = nil
+                u.state = .rest
+                u.wait = 0.5
+            }
+            return
         }
 
         // Chiến tranh: tập hợp trước thành.
@@ -766,8 +867,125 @@ public final class LocalSim {
             followPath(u, SIM.soldierSpeed * 1.25, dt)
             return
         }
+        // Tới cờ rồi: đi tuần, canh gác quanh cột cờ.
         u.state = .rest
-        if dist(u.pos, spot) > 0.1 { moveTo(u, spot, SIM.soldierSpeed, dt) }
+        u.wait -= dt
+        if u.wait > 0 { return }
+        u.wait = 2 + rand.next() * 3
+        for _ in 0..<6 {
+            let a = rand.next() * .pi * 2, r = 0.5 + rand.next() * 2.2
+            let p = Pt(spot.x + cos(a) * r, spot.y + sin(a) * r * 0.7)
+            if walkable(p) {
+                u.path = [p]
+                return
+            }
+        }
+    }
+
+    /// Đi tới điểm p theo đường ô (tính một lần cho mỗi đích); trả về true khi tới nơi.
+    @discardableResult
+    private func goTo(_ u: SimUnit, _ p: Pt, _ speed: Double, _ dt: Double) -> Bool {
+        if u.goal.map({ dist($0, p) > 0.3 }) ?? true {
+            u.goal = p
+            u.path = findPath(from: u.pos, to: (cell(p.x), cell(p.y)))
+            if let last = u.path.last, dist(last, p) > 0.05 { u.path[u.path.count - 1] = p }
+            if u.path.isEmpty { u.path = [p] }
+        }
+        if let q = u.path.first {
+            if moveTo(u, q, speed, dt, free: true) { u.path.removeFirst() }
+            return false
+        }
+        if dist(u.pos, p) < 0.35 { return true }
+        return moveTo(u, p, speed, dt, free: true)
+    }
+
+    /// Dân làng: đi tới chỗ làm, làm vài giây, mang đồ về thành; quái đánh thì đánh lại;
+    /// máu thấp thì về nhà dân gần nhất hồi máu nhanh.
+    private func stepVillager(_ u: SimUnit, _ dt: Double) {
+        if u.inside {
+            u.hp = min(u.maxHp, u.hp + u.maxHp * SIM.houseHeal * dt)
+            u.wait -= dt
+            if u.wait <= 0 && u.hp >= u.maxHp {
+                u.inside = false
+                u.state = .rest
+                u.goal = nil
+                u.path = []
+                doorQueue.append(u.pos)
+            }
+            return
+        }
+        if u.calm >= SIM.calmAfter { u.hp = min(u.maxHp, u.hp + u.maxHp * 0.02 * dt) }
+        u.working = max(0, u.working - dt)
+
+        // Yếu thì chạy về nhà dân hồi máu.
+        if u.hp < u.maxHp * 0.4 {
+            let home = houses.min { dist($0, u.pos) < dist($1, u.pos) } ?? gate
+            u.state = .patrol
+            u.working = 0
+            u.target = nil
+            if goTo(u, home, SIM.villagerSpeed * 1.3, dt) {
+                u.inside = true
+                u.wait = 1
+                doorQueue.append(home)
+            }
+            return
+        }
+        // Quái đánh mình hoặc sát bên: đánh lại.
+        if let g = units.first(where: { $0.kind == .goblin && $0.state != .dead && ($0.target == u.id || dist($0.pos, u.pos) < 1.1) }) {
+            u.state = .fight
+            u.working = 0
+            u.goal = nil
+            u.path = []
+            if dist(u.pos, g.pos) > SIM.reach { moveTo(u, g.pos, SIM.villagerSpeed, dt, free: true) } else { attack(u, g, SIM.villagerHit) }
+            return
+        }
+        // Mang đồ về thành: vào cổng nộp rồi ra.
+        if u.carry != nil {
+            u.state = .patrol
+            if goTo(u, gate, SIM.villagerSpeed, dt) {
+                u.carry = nil
+                u.inside = true
+                u.wait = 0.8 + rand.next() * 0.8
+                doorQueue.append(gate)
+            }
+            return
+        }
+        if u.working > 0 {
+            u.state = .gather
+            if u.working <= dt { u.carry = u.job ?? .wood }
+            return
+        }
+        guard let job = u.job else { return }
+        // Săn cừu: đuổi theo con cừu gần nhất, hạ rồi mang thịt về.
+        if job == .hunt && villagerSite == nil {
+            var prey = byId(u.target)
+            if prey?.kind != .sheep { prey = nil }
+            if prey == nil { prey = nearest(u, .sheep, 30) }
+            if let sheep = prey {
+                u.target = sheep.id
+                u.state = .patrol
+                if dist(u.pos, sheep.pos) > 0.6 {
+                    moveTo(u, sheep.pos, SIM.villagerSpeed * 1.2, dt, free: true)
+                } else {
+                    sheep.state = .dead
+                    sheep.wait = 40
+                    sheep.path = []
+                    u.target = nil
+                    u.working = SIM.workSeconds * 0.6
+                    u.faceLeft = sheep.x < u.x
+                }
+                return
+            }
+        }
+        let list = sites[job] ?? []
+        let site = villagerSite ?? (list.isEmpty ? gate : list[u.id % list.count])
+        let spot = Pt(site.x + Double(u.id % 3 - 1) * 0.35, site.y + 0.3)
+        u.state = .patrol
+        if goTo(u, spot, SIM.villagerSpeed, dt) {
+            u.goal = nil
+            u.working = SIM.workSeconds + rand.next() * 1.5
+            u.faceLeft = site.x < u.x
+        }
     }
 
     /// Ô tuần tra kế tiếp: trong lãnh thổ, cách chỗ đang đứng 3-9 ô.

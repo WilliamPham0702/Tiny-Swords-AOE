@@ -98,8 +98,12 @@ extension Art {
         return c
     }
 
-    /// Icon_01 búa, 02 gỗ, 03 vàng, 04 thịt, 05 kiếm, 06 khiên, 07 tiếp, 08 lùi, 09 X, 10 bánh răng, 11 thông tin, 12 nhạc.
-    static func icon(_ n: Int) -> UIImage { image(String(format: "free/UI_Elements/UI_Elements/Icons/Icon_%02d.png", n)) }
+    /// Icon_01 búa, 02 gỗ, 03 vàng, 04 thịt, (13 đá), 05 kiếm, 06 khiên, 07 tiếp, 08 lùi, 09 X, 10 bánh răng, 11 thông tin, 12 nhạc.
+    /// Riêng 13 là đá (bộ tranh không có biểu tượng đá, dùng tảng đá trang trí).
+    static func icon(_ n: Int) -> UIImage {
+        if n == 13 { return image("free/Terrain/Decorations/Rocks/Rock1.png") }
+        return image(String(format: "free/UI_Elements/UI_Elements/Icons/Icon_%02d.png", n))
+    }
 }
 
 /// Khung chín mảnh. `px` là số điểm màn hình cho mỗi điểm ảnh gốc (0.25 = góc 128 điểm ảnh thành 32 điểm).

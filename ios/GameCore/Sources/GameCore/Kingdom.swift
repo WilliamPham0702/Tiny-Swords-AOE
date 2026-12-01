@@ -12,7 +12,19 @@
 public struct Cost: Sendable, Equatable {
     public let wood: Int
     public let meat: Int
-    public init(_ wood: Int, _ meat: Int) { self.wood = wood; self.meat = meat }
+    /// Vàng, đá: dùng để nâng cấp lính.
+    public let gold: Int
+    public let stone: Int
+    public init(_ wood: Int, _ meat: Int, gold: Int = 0, stone: Int = 0) {
+        self.wood = wood
+        self.meat = meat
+        self.gold = gold
+        self.stone = stone
+    }
+
+    public func scaled(_ k: Double) -> Cost {
+        Cost(Int(Double(wood) * k), Int(Double(meat) * k), gold: Int(Double(gold) * k), stone: Int(Double(stone) * k))
+    }
 }
 
 public enum BuildingKind: String, CaseIterable, Sendable {
@@ -107,12 +119,13 @@ extension SoldierType {
     public var needsBuildingLevel: Int { self == .lancer ? 2 : 1 }
 
     /// Giá nâng cả loại lính lên `level` (2 hoặc 3). Nâng một lần là mọi lính loại đó, cả lính luyện sau, đều lên cấp.
+    /// Vàng và đá là phần chính: dân phải đi đào mỏ mới nâng được.
     public func upgradeCost(level: Int) -> Cost? {
         let table: [Cost]
         switch self {
-        case .warrior: table = [Cost(200, 150), Cost(400, 300)]
-        case .archer: table = [Cost(220, 150), Cost(450, 300)]
-        case .lancer: table = [Cost(260, 200), Cost(500, 380)]
+        case .warrior: table = [Cost(80, 60, gold: 120, stone: 100), Cost(160, 120, gold: 300, stone: 240)]
+        case .archer: table = [Cost(90, 60, gold: 130, stone: 90), Cost(180, 120, gold: 320, stone: 220)]
+        case .lancer: table = [Cost(100, 80, gold: 160, stone: 130), Cost(200, 160, gold: 380, stone: 300)]
         }
         return level >= 2 && level <= 3 ? table[level - 2] : nil
     }
@@ -209,13 +222,9 @@ public struct Town: Sendable, Equatable {
         buildings.remove(at: i)
         timers[id] = nil
         // Lính đang chờ luyện ở nhà bị phá: hoàn tiền.
-        for t in queues[id] ?? [] {
-            e.wood += Double(t.cost.wood)
-            e.meat += Double(t.cost.meat)
-        }
+        for t in queues[id] ?? [] { e.gain(t.cost) }
         queues[id] = nil
-        e.wood += Double(wood)
-        e.meat += Double(meat)
+        e.gain(Cost(wood, meat))
         return Cost(wood, meat)
     }
 
@@ -281,8 +290,7 @@ public struct Town: Sendable, Equatable {
         for _ in 0..<n {
             guard let b = trainers(type).min(by: { (queues[$0.id]?.count ?? 0, -$0.level) < (queues[$1.id]?.count ?? 0, -$1.level) }) else { break }
             queues[b.id, default: []].append(type)
-            e.wood -= Double(type.cost.wood)
-            e.meat -= Double(type.cost.meat)
+            e.pay(type.cost)
         }
         return n
     }
@@ -291,8 +299,7 @@ public struct Town: Sendable, Equatable {
     mutating func research(_ type: SoldierType, _ e: inout Economy) -> Int? {
         let next = unitLevel(type) + 1
         guard count(type.trainedAt) > 0, let c = type.upgradeCost(level: next), e.afford(c) else { return nil }
-        e.wood -= Double(c.wood)
-        e.meat -= Double(c.meat)
+        e.pay(c)
         unitLevels[type] = next
         return next
     }
@@ -336,8 +343,7 @@ public struct Town: Sendable, Equatable {
     @discardableResult
     mutating func perform(_ action: BuildAction, _ e: inout Economy) -> Building? {
         guard let offer = offers(e).first(where: { $0.action == action && $0.block == nil }), let cost = offer.cost else { return nil }
-        e.wood -= Double(cost.wood)
-        e.meat -= Double(cost.meat)
+        e.pay(cost)
         switch action {
         case let .build(kind):
             add(kind)
@@ -387,12 +393,13 @@ public struct Town: Sendable, Equatable {
     /// Máy tự luyện lính và nâng cấp lính khi dư tiền.
     func aiArmy(_ e: Economy, _ rand: () -> Double) -> (train: SoldierType?, research: SoldierType?) {
         let kinds = SoldierType.allCases.filter { !trainers($0).isEmpty }
-        if let t = kinds.filter({ unitLevel($0) < 3 && (($0.upgradeCost(level: unitLevel($0) + 1).map { e.wood > Double($0.wood) * 1.6 && e.meat > Double($0.meat) * 1.6 }) ?? false) }).first {
+        if let t = kinds.filter({ unitLevel($0) < 3 && (($0.upgradeCost(level: unitLevel($0) + 1).map { e.afford($0.scaled(1.3)) }) ?? false) }).first {
             return (nil, t)
         }
-        if queued < 2, !kinds.isEmpty {
+        // Quân vừa đủ theo cấp thành, chừa tiền cho xây dựng.
+        if queued < 2, !kinds.isEmpty, e.soldiers + queued < 2 + 2 * castleLevel {
             let t = kinds[Int(rand() * Double(kinds.count)) % kinds.count]
-            if maxTrain(t, e) > 0 && e.wood > Double(t.cost.wood) + 60 { return (t, nil) }
+            if maxTrain(t, e) > 0 && e.wood > Double(t.cost.wood) + 150 && e.meat > Double(t.cost.meat) + 80 { return (t, nil) }
         }
         return (nil, nil)
     }
@@ -420,5 +427,21 @@ public struct Town: Sendable, Equatable {
 }
 
 extension Economy {
-    public func afford(_ c: Cost) -> Bool { wood >= Double(c.wood) && meat >= Double(c.meat) }
+    public func afford(_ c: Cost) -> Bool {
+        wood >= Double(c.wood) && meat >= Double(c.meat) && gold >= Double(c.gold) && stone >= Double(c.stone)
+    }
+
+    mutating func pay(_ c: Cost) {
+        wood -= Double(c.wood)
+        meat -= Double(c.meat)
+        gold -= Double(c.gold)
+        stone -= Double(c.stone)
+    }
+
+    mutating func gain(_ c: Cost) {
+        wood += Double(c.wood)
+        meat += Double(c.meat)
+        gold += Double(c.gold)
+        stone += Double(c.stone)
+    }
 }

@@ -62,6 +62,42 @@ final class GameRulesTests: XCTestCase {
         XCTAssertEqual(flow.phase, .war)
     }
 
+    func testVillagerJobsAndYields() {
+        var e = Economy()
+        e.workers = 6
+        XCTAssertEqual(e.jobs(), [.wood: 2, .farm: 1, .hunt: 1, .gold: 1, .stone: 1])
+        e.jobPlan = [.gold: 3, .stone: 3]
+        XCTAssertEqual(e.jobs()[.gold], 3)
+        XCTAssertEqual(e.jobs()[.wood] ?? 0, 0)
+        e.workers = 7
+        XCTAssertEqual(e.jobs()[.wood], 1)
+        let match = createMatch(seed: 7, playable: playableCountries.map(\.code))
+        let flow = MatchFlow(setup: match, travelTiles: { _, _ in 40 }, rand: Mulberry32(1))
+        flow.setJobs(match.viewer, [.gold: 1, .stone: 1])
+        let before = flow.economy[match.viewer]!
+        flow.advance(30)
+        let after = flow.economy[match.viewer]!
+        XCTAssertGreaterThan(after.gold, before.gold)
+        XCTAssertGreaterThan(after.stone, before.stone)
+        XCTAssertEqual(after.wood, before.wood, accuracy: 0.001)
+    }
+
+    func testWarModeAttacksNearest() {
+        let match = createMatch(seed: 7, playable: playableCountries.map(\.code))
+        let me = match.viewer
+        let near = match.countries.map(\.code).first { $0 != me }!
+        let flow = MatchFlow(setup: match, travelTiles: { a, b in (a == me && b == near) || (b == me && a == near) ? 5 : 60 }, rand: Mulberry32(1))
+        flow.setWarMode(me, true)
+        var started: Battle?
+        for _ in 0..<40 {
+            for e in flow.advance(0.25) { if case let .battle(b) = e { started = b } }
+            if started != nil { break }
+        }
+        XCTAssertEqual(flow.phase, .war)
+        XCTAssertEqual(started?.attacker, me)
+        XCTAssertEqual(started?.defender, near)
+    }
+
     func testDirectorFollowsViewerAndHonoursManual() {
         let match = createMatch(seed: 3, playable: playableCountries.map(\.code))
         let flow = MatchFlow(setup: match, travelTiles: { _, _ in 40 }, rand: Mulberry32(2))
@@ -211,6 +247,9 @@ final class KingdomTests: XCTestCase {
         f.economy[me]!.meat = 5000
         XCTAssertNil(f.research(me, .warrior))
         f.perform(me, .build(.barracks))
+        // Nâng cấp lính cần vàng và đá.
+        XCTAssertNil(f.research(me, .warrior))
+        f.grant(me, gold: 1000, stone: 1000)
         XCTAssertEqual(f.train(me, .warrior, count: 3), 3)
         let before = f.strength[me]!
         f.advance(40)
@@ -322,6 +361,42 @@ final class UnitsTests: XCTestCase {
         XCTAssertLessThan(hypot(k.x - g.x, k.y - g.y), 2)
         s.releaseKing()
         XCTAssertNil(s.king?.order)
+    }
+
+    func testVillagersWorkCarryAndHeal() throws {
+        let (s, m) = try sim()
+        let cap = m.capital
+        var site = Pt(Double(cap.col) + 0.5, Double(cap.row) + 5.5)
+        for d in 4...8 where m.walkable(cap.col, cap.row + d) && m.ownerAt(cap.col, cap.row + d) == .own {
+            site = Pt(Double(cap.col) + 0.5, Double(cap.row + d) + 0.5)
+            break
+        }
+        s.sites[.wood] = [site]
+        s.houses = [s.gate]
+        s.setVillagers([.wood: 2])
+        XCTAssertEqual(s.villagers.count, 2)
+        var carried = false, worked = false
+        for _ in 0..<900 {
+            s.step(0.1, war: false)
+            if s.villagers.contains(where: { $0.working > 0 }) { worked = true }
+            if s.villagers.contains(where: { $0.carry == .wood }) { carried = true }
+        }
+        XCTAssertTrue(worked)
+        XCTAssertTrue(carried)
+        // Bị thương nặng: về nhà hồi máu.
+        let v = s.villagers[0]
+        v.hp = 5
+        v.calm = 0
+        var healed = false
+        for _ in 0..<600 {
+            s.step(0.1, war: false)
+            if v.inside { healed = true }
+        }
+        XCTAssertTrue(healed)
+        XCTAssertGreaterThan(v.hp, 40)
+        s.setVillagers([.gold: 1])
+        XCTAssertEqual(s.villagers.count, 1)
+        XCTAssertEqual(s.villagers[0].job, .gold)
     }
 
     func testSoldierHealsWhenOutOfCombat() throws {

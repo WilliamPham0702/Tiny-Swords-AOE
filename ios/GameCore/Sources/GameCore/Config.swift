@@ -1,5 +1,33 @@
 // Thông số trận (port từ src/game/config.ts). Đây là giá trị khởi đầu để thử nghiệm.
 
+/// Việc của dân làng.
+public enum Job: String, CaseIterable, Sendable {
+    case wood, farm, hunt, gold, stone
+
+    public var title: String {
+        switch self {
+        case .wood: return "Đốn củi"
+        case .farm: return "Trồng trọt"
+        case .hunt: return "Săn cừu"
+        case .gold: return "Đào vàng"
+        case .stone: return "Đục đá"
+        }
+    }
+
+    public var yield: Double {
+        switch self {
+        case .wood: return Config.yieldWood
+        case .farm: return Config.yieldFarm
+        case .hunt: return Config.yieldHunt
+        case .gold: return Config.yieldGold
+        case .stone: return Config.yieldStone
+        }
+    }
+
+    /// Thứ tự tự chia việc cho dân mới.
+    public static let autoOrder: [Job] = [.wood, .farm, .hunt, .wood, .gold, .stone, .farm, .wood, .hunt, .gold, .stone]
+}
+
 public enum Config {
     /// Số nước mỗi trận, bốc từ 15 nước chơi được.
     public static let matchCountries = 5
@@ -19,9 +47,16 @@ public enum Config {
     public static let startMeat = 120.0
     public static let maxWorkers = 30
     public static let workerEvery = 20.0
-    public static let yieldWood = 1.3
-    public static let yieldMeat = 0.9
-    public static let yieldGold = 0.15
+    /// Mỗi dân mỗi giây: đốn củi, trồng trọt, săn cừu, đào vàng, đục đá.
+    public static let yieldWood = 2.6
+    public static let yieldFarm = 1.8
+    public static let yieldHunt = 2.2
+    public static let yieldGold = 0.7
+    public static let yieldStone = 0.7
+    /// Chế độ chiến tranh: nghỉ giữa hai lần tự đánh (giây game).
+    public static let warModeGap = 30.0
+    /// Thịt lính mang về sau mỗi con quái hạ được.
+    public static let goblinMeat = 20
     public static let startSoldiers = 5
     public static let strengthPerSoldier = 25.0
     public static let maxSoldiers = 16

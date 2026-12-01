@@ -13,6 +13,9 @@ public struct Economy: Sendable, Equatable {
     public var wood = Config.startWood
     public var meat = Config.startMeat
     public var gold = 0.0
+    public var stone = 0.0
+    /// Người chơi chia việc cho dân (nil = tự chia). Dân dư ra ngoài kế hoạch được tự chia.
+    public var jobPlan: [Job: Int]?
     /// Dân làng: mỗi cấp nhà dân có một dân (đầu ván 2 nhà cấp 1 = 2 dân).
     public var workers = Config.startWorkers
     public var houses = 2
@@ -24,6 +27,26 @@ public struct Economy: Sendable, Equatable {
     public init() {}
 
     public var soldiers: Int { warriors + archers + lancers }
+
+    /// Số dân làm từng việc lúc này.
+    public func jobs() -> [Job: Int] {
+        var out: [Job: Int] = [:]
+        var left = workers
+        if let plan = jobPlan {
+            for j in Job.allCases {
+                let n = min(left, max(0, plan[j] ?? 0))
+                out[j] = n
+                left -= n
+            }
+        }
+        var i = 0
+        while left > 0 {
+            out[Job.autoOrder[i % Job.autoOrder.count], default: 0] += 1
+            left -= 1
+            i += 1
+        }
+        return out
+    }
 
     public func count(_ t: SoldierType) -> Int {
         switch t {
@@ -74,6 +97,9 @@ public final class MatchFlow {
     private var growth: [String: Double] = [:]
     private var workerTimer: [String: Double] = [:]
     private var aiTimer = 0.0
+    /// Nước bật chế độ chiến tranh.
+    public private(set) var warMode: Set<String> = []
+    private var warWait = 0.0
     private var speeds: [String: Double] = [:]
     private let travelTiles: (String, String) -> Int
     private let rand: Mulberry32
@@ -156,12 +182,29 @@ public final class MatchFlow {
         return l
     }
 
-    /// Quà thử nghiệm: cộng thêm tài nguyên cho một nước.
-    public func grant(_ code: String, wood: Double, meat: Double) {
+    /// Quà thử nghiệm, thịt lính mang về: cộng thêm tài nguyên cho một nước.
+    public func grant(_ code: String, wood: Double = 0, meat: Double = 0, gold: Double = 0, stone: Double = 0) {
         guard var e = economy[code] else { return }
         e.wood += wood
         e.meat += meat
+        e.gold += gold
+        e.stone += stone
         economy[code] = e
+    }
+
+    /// Người chơi chia việc cho dân.
+    public func setJobs(_ code: String, _ plan: [Job: Int]) {
+        economy[code]?.jobPlan = plan
+    }
+
+    /// Chế độ chiến tranh: nước này chủ động đánh nước gần nhất (đang chuẩn bị thì vào chiến tranh luôn).
+    public func setWarMode(_ code: String, _ on: Bool) {
+        if on {
+            warMode.insert(code)
+            warWait = 3
+        } else {
+            warMode.remove(code)
+        }
     }
 
     public var remaining: Double { max(0, Config.matchSeconds - time) }
@@ -189,10 +232,16 @@ public final class MatchFlow {
             growth[code, default: Config.baseStrength] += Config.strengthPerSec * k * dt
             var e = economy[code] ?? Economy()
             var t = towns[code] ?? Town()
-            let w = Double(e.workers)
-            e.wood += w * Config.yieldWood * k * dt
-            e.meat += w * Config.yieldMeat * k * dt
-            e.gold += w * Config.yieldGold * k * dt
+            // Mỗi dân làm một việc: đốn củi, trồng trọt, săn cừu, đào vàng, đục đá.
+            for (job, n) in e.jobs() where n > 0 {
+                let got = Double(n) * job.yield * k * dt
+                switch job {
+                case .wood: e.wood += got
+                case .farm, .hunt: e.meat += got
+                case .gold: e.gold += got
+                case .stone: e.stone += got
+                }
+            }
             // Thêm thợ đều đặn, tới mức nhà dân chứa được.
             var wt = (workerTimer[code] ?? 0) + dt * k
             if wt >= Config.workerEvery {
@@ -225,6 +274,21 @@ public final class MatchFlow {
             }
         }
 
+        // Chế độ chiến tranh: nước bật sẽ đánh nước gần nhất, không chờ hết giờ chuẩn bị.
+        if phase != .over, battle == nil, let w = warMode.first(where: { alive.contains($0) }) {
+            if phase == .prep {
+                phase = .war
+                gap = Config.battleGap
+                events.append(.war)
+            }
+            warWait -= dt
+            if warWait <= 0 {
+                warWait = Config.warModeGap
+                startBattle(&events, attacker: w)
+                return
+            }
+        }
+
         if phase == .prep {
             if time >= Config.prepSeconds {
                 phase = .war
@@ -252,9 +316,11 @@ public final class MatchFlow {
 
     private func pick(_ list: [String]) -> String { list[Int(rand.next() * Double(list.count))] }
 
-    private func startBattle(_ events: inout [FlowEvent]) {
-        let attacker = pick(alive)
-        let defender = pick(alive.filter { $0 != attacker })
+    private func startBattle(_ events: inout [FlowEvent], attacker forced: String? = nil) {
+        let attacker = forced ?? pick(alive)
+        let others = alive.filter { $0 != attacker }
+        // Nước chủ động đánh thì đánh nước gần nhất.
+        let defender = forced != nil ? (others.min { travelTiles(attacker, $0) < travelTiles(attacker, $1) } ?? pick(others)) : pick(others)
         let tiles = travelTiles(attacker, defender)
         let march = Double(tiles) / (Config.marchTilesPerSec * ((speeds[attacker] ?? 100) / 100))
         let b = Battle(attacker: attacker, defender: defender, tiles: tiles, marchSeconds: march, fightSeconds: Config.fightSeconds, elapsed: 0)
