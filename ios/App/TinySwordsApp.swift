@@ -29,6 +29,8 @@ final class GameModel: ObservableObject {
     @Published var flashes: [Flash] = []
     @Published var banner: Banner?
     @Published var fast = 1
+    /// Công trình người chơi vừa chạm vào (mở bảng thăng cấp).
+    @Published var upgrade: UpgradeTarget?
     let scene = GameScene(viewSize: CGSize(width: 390, height: 844))
 
     init() {
@@ -37,6 +39,7 @@ final class GameModel: ObservableObject {
             self.hud = h
         }
         scene.onFlash = { [weak self] text in self?.flash(text) }
+        scene.onBuildingTap = { [weak self] id in self?.upgrade = UpgradeTarget(id: id) }
         scene.onBanner = { [weak self] text, won in self?.banner = text.map { Banner(text: $0, won: won) } }
     }
 
@@ -65,6 +68,10 @@ final class GameModel: ObservableObject {
         fast = steps[((steps.firstIndex(of: fast) ?? 0) + 1) % steps.count]
         scene.fast = Double(fast)
     }
+}
+
+struct UpgradeTarget: Identifiable, Equatable {
+    let id: Int
 }
 
 extension Color {
@@ -113,6 +120,11 @@ struct GameView: View {
             if let b = model.banner { bannerView(b) }
         }
         .sheet(isPresented: $showSettings) { SettingsView(updater: updater) }
+        .sheet(item: $model.upgrade) { t in
+            UpgradeSheet(model: model, buildingId: t.id)
+                .presentationDetents([.height(420), .large])
+                .presentationBackgroundInteraction(.enabled(upThrough: .height(420)))
+        }
         .task { if !updater.manifestURL.isEmpty { await updater.check() } }
         .task { await demo() }
     }
@@ -129,6 +141,7 @@ struct GameView: View {
         case "continent": model.scene.zoomTo(3)
         case "region": model.scene.zoomTo(2)
         case "nation": model.scene.zoomTo(1)
+        case "upgrade": model.upgrade = model.scene.viewerCastleId.map(UpgradeTarget.init)
         default: break
         }
     }
@@ -518,6 +531,100 @@ struct BuildSheet: View {
             .navigationTitle("Xây dựng · Thành cấp \(h.castleLevel)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Xong") { dismiss() } } }
+        }
+    }
+}
+
+/// Bảng thăng cấp khi chạm vào một công trình: hình, sao cấp, tác dụng, điều kiện (cấp thành, gỗ, thịt)
+/// và nút Thăng cấp (chỉ bấm được khi đủ điều kiện).
+struct UpgradeSheet: View {
+    @ObservedObject var model: GameModel
+    let buildingId: Int
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let h = model.hud
+        let row = h.build.first { $0.action == .upgrade(buildingId) }
+        NavigationStack {
+            Group {
+                if let row { content(row, h) } else { Text("Công trình không còn").foregroundStyle(.secondary) }
+            }
+            .navigationTitle(row.map { "\($0.name) · Cấp \($0.level)/\($0.maxLevel)" } ?? "Công trình")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Đóng") { dismiss() } } }
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ row: BuildRow, _ h: HUDSnapshot) -> some View {
+        let maxed = row.cost == nil
+        VStack(spacing: 14) {
+            HStack(spacing: 14) {
+                Image(uiImage: Art.image(row.image))
+                    .interpolation(.none)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 92, height: 92)
+                VStack(alignment: .leading, spacing: 6) {
+                    StarRow(count: row.level, size: 18)
+                    Text(row.detail).font(.system(size: 13)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            if maxed {
+                Text("Đã đạt cấp tối đa").font(.system(size: 15, weight: .bold)).foregroundStyle(gold)
+            } else if let c = row.cost {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Điều kiện lên cấp \(row.level + 1)").font(.system(size: 14, weight: .heavy))
+                    if let n = row.needCastle {
+                        condition("Thành chính cấp \(n)", ok: false)
+                    } else if row.name != BuildingKind.castle.title {
+                        condition("Thành chính cấp \(row.level + 1)", ok: true)
+                    }
+                    condition("🪵 Gỗ \(min(h.myWood, c.wood))/\(c.wood)", ok: h.myWood >= c.wood)
+                    condition("🍖 Thịt \(min(h.myMeat, c.meat))/\(c.meat)", ok: h.myMeat >= c.meat)
+                    if let u = row.unlock, !u.isEmpty {
+                        Text("Lên cấp \(row.level + 1) mở: \(u)").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(rgb: 0x8FD16A))
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .background(Color.gray.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                Button { model.perform(row.action) } label: {
+                    Text(row.enabled ? "Thăng cấp" : "Chưa đủ điều kiện")
+                        .font(.system(size: 16, weight: .heavy))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(row.enabled ? gold : Color.gray.opacity(0.3), in: RoundedRectangle(cornerRadius: 10))
+                        .foregroundStyle(row.enabled ? Color(rgb: 0x3A2A10) : .secondary)
+                }
+                .buttonStyle(.plain)
+                .disabled(!row.enabled)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+    }
+
+    private func condition(_ text: String, ok: Bool) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: ok ? "checkmark.circle.fill" : "xmark.circle.fill")
+                .foregroundStyle(ok ? Color(rgb: 0x6AD35A) : Color(rgb: 0xFF6B6B))
+            Text(text).font(.system(size: 14, weight: .semibold).monospacedDigit())
+        }
+    }
+}
+
+/// Hàng sao pixel (cấp công trình).
+struct StarRow: View {
+    let count: Int
+    var size: CGFloat = 14
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(0..<max(0, count), id: \.self) { _ in
+                Image(uiImage: Art.starImage).interpolation(.none).resizable().frame(width: size, height: size)
+            }
         }
     }
 }

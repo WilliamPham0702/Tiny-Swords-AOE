@@ -12,11 +12,11 @@ final class LocalView {
     static let tile: CGFloat = 64
     static let castleScale: CGFloat = 0.5
     /// Chân công trình (ô).
-    static let footprint: [String: (Int, Int)] = ["castle": (3, 2), "house": (3, 2), "Barracks": (2, 2), "Archery": (2, 2), "Tower": (1, 1), "Monastery": (2, 2)]
+    static let footprint: [String: (Int, Int)] = ["castle": (3, 2), "house": (3, 2), "Barracks": (2, 2), "Archery": (2, 2), "Tower": (1, 1), "Monastery": (2, 2), "Fort": (1, 1)]
     /// Phần có hình (px ảnh gốc) của từng công trình, để không công trình nào to hơn thành chính.
     static let visible: [String: (CGFloat, CGFloat)] = [
         "Castle": (312, 208), "House1": (112, 157), "House2": (128, 155), "House3": (122, 135),
-        "Barracks": (184, 187), "Archery": (183, 179), "Tower": (120, 184), "Monastery": (160, 265),
+        "Barracks": (184, 187), "Archery": (183, 179), "Tower": (120, 184), "Monastery": (160, 265), "Fort": (114, 183),
     ]
 
     let code: String
@@ -33,6 +33,12 @@ final class LocalView {
     private let label = SKLabelNode()
     private var unitNodes: [Int: UnitNode] = [:]
     private let crown = SKSpriteNode(texture: Art.crown)
+    /// Sao của Vua (trên vương miện) và của thành chính (trên mái thành).
+    private let kingStars = SKSpriteNode()
+    private let castleStars = SKSpriteNode()
+    private var kingStarCount = -1
+    /// Mã công trình thành chính trong `Town` (để chạm vào thành mở bảng thăng cấp).
+    private var castleId = 0
     private let kingBar = HPBar(width: 80, height: 9, color: SKColor(rgb: 0xFFD23F))
     private var pawns: [SKSpriteNode] = []
     private var eliminated = false
@@ -66,6 +72,8 @@ final class LocalView {
         sim.addKing(SoldierType.allCases[Int(kingRand.next() * 3)], strength: 100)
         crown.zPosition = 2000
         root.addChild(crown)
+        kingStars.zPosition = 2001
+        root.addChild(kingStars)
         kingBar.zPosition = 1990
         root.addChild(kingBar)
         setSoldiers(Economy())
@@ -228,7 +236,8 @@ final class LocalView {
     private func buildingScale(_ name: String) -> CGFloat {
         let (cw, ch) = LocalView.visible["Castle"]!
         let (w, h) = LocalView.visible[name] ?? (192, 256)
-        let cap: CGFloat = name.hasPrefix("House") ? 0.8 : 0.9
+        // Nhà khác ở cấp cao nhất (x1.12) vẫn nhỏ hơn thành chính cấp 1.
+        let cap: CGFloat = name.hasPrefix("House") ? 0.72 : 0.8
         return min(cap * ch * LocalView.castleScale / h, cap * cw * LocalView.castleScale / w)
     }
 
@@ -244,9 +253,12 @@ final class LocalView {
         castleEffects(p)
         castle = still(path("\(b)/Castle.png"), p.x, p.y, origin: CGPoint(x: 0.5, y: 0.9), scale: LocalView.castleScale)
         castleTorches(p)
+        castleStars.zPosition = 1885
+        root.addChild(castleStars)
+        placeCastleStars()
 
         // Dành sẵn chỗ cho mọi công trình có thể xây trong trận (để cây cối, tài nguyên không mọc vào đó).
-        let plan: [BuildingKind] = [.house, .barracks, .house, .archery, .house, .tower, .monastery, .house, .house, .house, .house]
+        let plan: [BuildingKind] = [.house, .barracks, .house, .archery, .house, .tower, .monastery, .fort, .house, .house, .house, .house]
         for kind in plan {
             let fp = LocalView.footprint[LocalView.footKey(kind)]!
             guard let spot = findSpot(fp.0, fp.1, rand) else { continue }
@@ -255,7 +267,7 @@ final class LocalView {
         }
 
         updateLabel()
-        label.position = pt(p.x, p.y - 215)
+        placeCastleStars()
         label.verticalAlignmentMode = .bottom
         label.zPosition = 1900
         root.addChild(label)
@@ -265,7 +277,7 @@ final class LocalView {
         if eliminated {
             setLabel("✗ \(name) · Bị loại", color: SKColor(white: 0.69, alpha: 1))
         } else {
-            setLabel("\(viewer ? "★ " : "")\(name) \(String(repeating: "⭑", count: castleLevel))", color: viewer ? SKColor(rgb: 0xFFE066) : .white)
+            setLabel("\(viewer ? "★ " : "")\(name)", color: viewer ? SKColor(rgb: 0xFFE066) : .white)
         }
     }
 
@@ -277,16 +289,48 @@ final class LocalView {
         case .archery: return "Archery"
         case .tower: return "Tower"
         case .monastery: return "Monastery"
+        case .fort: return "Fort"
         }
+    }
+
+    /// Cỡ thành chính theo cấp: mỗi cấp to thêm 7% (cấp 5 to gấp 1,28 lần cấp 1).
+    static func castleScaleAt(_ level: Int) -> CGFloat { castleScale * (1 + 0.07 * CGFloat(max(1, level) - 1)) }
+
+    /// Sao cấp thành (1 đến 5) ngay trên mái thành, tên nước phía trên sao.
+    private func placeCastleStars() {
+        let s = LocalView.castleScaleAt(castleLevel)
+        let roof = castlePos.y - LocalView.visible["Castle"]!.1 * s
+        castleStars.texture = Art.stars(castleLevel)
+        castleStars.size = castleStars.texture?.size() ?? .zero
+        castleStars.setScale(1.7)
+        castleStars.anchorPoint = CGPoint(x: 0.5, y: 0)
+        castleStars.position = pt(castlePos.x, roof - 4)
+        label.position = pt(castlePos.x, roof - 34)
+    }
+
+    /// Công trình ở điểm chạm (toạ độ cảnh của bản đồ này): mã công trình trong `Town`, nil nếu không trúng.
+    func buildingId(at p: CGPoint) -> Int? {
+        if let c = castle, c.frame.insetBy(dx: c.frame.width * 0.08, dy: 0).contains(p) { return castleId }
+        for (id, b) in buildingNodes {
+            for case let sprite as SKSpriteNode in b.node.children where sprite.texture != nil && sprite.zPosition < 1000 {
+                if sprite.frame.contains(p) { return id }
+            }
+        }
+        return nil
     }
 
     /// Vẽ công trình theo thành phố trong trận: công trình mới hiện ra (có hiệu ứng), lên cấp thì vẽ lại.
     /// Nhà dân cấp 1/2/3 dùng ba kiểu nhà; công trình khác có sao cấp trên mái.
     func syncTown(_ town: Town) {
+        castleId = town.buildings.first { $0.kind == .castle }?.id ?? 0
+        sim.setKingStars(town.kingStars)
         if town.castleLevel != castleLevel {
             castleLevel = town.castleLevel
             updateLabel()
-            castle?.run(.sequence([.scale(to: LocalView.castleScale * 1.08, duration: 0.15), .scale(to: LocalView.castleScale, duration: 0.25)]))
+            // Thành to dần theo cấp (luôn to hơn mọi nhà khác).
+            let s = LocalView.castleScaleAt(castleLevel)
+            castle?.run(.sequence([.scale(to: s * 1.08, duration: 0.15), .scale(to: s, duration: 0.25)]))
+            placeCastleStars()
         }
         var order: [BuildingKind: Int] = [:]
         for b in town.buildings where b.kind != .castle {
@@ -308,7 +352,6 @@ final class LocalView {
     private func drawBuilding(_ b: Building, at spot: (col: Int, row: Int)) -> SKNode {
         let n = SKNode()
         root.addChild(n)
-        let dir = "free/Buildings/\(color.rawValue)_Buildings"
         let fp = LocalView.footprint[LocalView.footKey(b.kind)]!
         let q = at(spot.col, spot.row)
         var x = q.x
@@ -319,6 +362,7 @@ final class LocalView {
         case .archery: img = "Archery"
         case .tower: img = "Tower"
         case .monastery: img = "Monastery"
+        case .fort: img = "Fort"
         case .castle: img = "Castle"
         }
         if b.kind == .house {
@@ -330,22 +374,33 @@ final class LocalView {
             dropShadow(x, q.y, CGFloat(fp.0), in: n)
         }
         let sc = buildingScale(img) * (b.kind == .house ? 1 : 1 + 0.06 * CGFloat(b.level - 1))
-        let sprite = still(path("\(dir)/\(img).png"), x, q.y, origin: CGPoint(x: 0.5, y: 0.92), scale: sc, in: n)
-        // Sao cấp phía trên công trình.
-        let stars = SKLabelNode()
-        stars.attributedText = NSAttributedString(string: String(repeating: "★", count: b.level), attributes: [
-            .font: UIFont.systemFont(ofSize: 22, weight: .heavy),
-            .foregroundColor: SKColor(rgb: 0xFFE066),
-            .strokeColor: SKColor(rgb: 0x1B1B1B),
-            .strokeWidth: -6,
-        ])
-        stars.verticalAlignmentMode = .bottom
-        // Đặt sát mái (phần có hình của ảnh), không theo khung ảnh có viền trống.
+        let sprite = still(path(LocalView.buildingImage(b.kind, b.level, color)), x, q.y, origin: CGPoint(x: 0.5, y: 0.92), scale: sc, in: n)
+        if b.kind == .fort && color == .black {
+            sprite.color = SKColor(white: 0.25, alpha: 1)
+            sprite.colorBlendFactor = 0.55
+        }
+        // Sao cấp (pixel) sát mái: phần có hình của ảnh, không theo khung ảnh có viền trống.
+        let stars = SKSpriteNode(texture: Art.stars(b.level))
+        stars.anchorPoint = CGPoint(x: 0.5, y: 0)
+        stars.setScale(1.3)
         let visibleH = (LocalView.visible[img]?.1 ?? sprite.size.height / sc) * sc
-        stars.position = pt(x, q.y - visibleH * 0.92 - 2)
+        stars.position = pt(x, q.y - visibleH * 0.92 - 4)
         stars.zPosition = 1880
         n.addChild(stars)
         return n
+    }
+
+    /// Ảnh công trình theo màu đội (Đồn gác dùng tháp của bộ Knights; đội đen dùng tháp xanh tô tối).
+    static func buildingImage(_ kind: BuildingKind, _ level: Int, _ color: TeamColor) -> String {
+        switch kind {
+        case .fort: return "update010/Factions/Knights/Buildings/Tower/Tower_\(color == .black ? "Blue" : color.rawValue).png"
+        case .house: return "free/Buildings/\(color.rawValue)_Buildings/House\(max(1, min(3, level))).png"
+        case .castle: return "free/Buildings/\(color.rawValue)_Buildings/Castle.png"
+        case .barracks: return "free/Buildings/\(color.rawValue)_Buildings/Barracks.png"
+        case .archery: return "free/Buildings/\(color.rawValue)_Buildings/Archery.png"
+        case .tower: return "free/Buildings/\(color.rawValue)_Buildings/Tower.png"
+        case .monastery: return "free/Buildings/\(color.rawValue)_Buildings/Monastery.png"
+        }
     }
 
     private func setLabel(_ text: String, color: SKColor) {
@@ -695,11 +750,12 @@ final class LocalView {
     // MARK: - Lính, Vua (vẽ theo mô phỏng)
 
     /// Số lính từng loại theo kinh tế của nước.
-    func setSoldiers(_ e: Economy) {
+    /// Đồng bộ số lính với kinh tế. Lính mới có sao theo cấp công trình ra loại lính đó (`town`).
+    func setSoldiers(_ e: Economy, town: Town? = nil) {
         for t in SoldierType.allCases {
             let want = eliminated ? 0 : e.count(t)
             var have = sim.soldiers.filter { $0.type == t }.count
-            while have < want { sim.addSoldier(t); have += 1 }
+            while have < want { sim.addSoldier(t, stars: town?.stars(for: t) ?? 0); have += 1 }
             while have > want { sim.removeSoldier(t); have -= 1 }
         }
     }
@@ -797,6 +853,8 @@ final class LocalView {
         if dead { return }
         if n.animKey != key {
             n.animKey = key
+            // Đặt cỡ khi tỉ lệ = 1: SpriteKit tính `size` theo tỉ lệ đang có, nếu không Vua (x2) lúc to lúc nhỏ.
+            n.sprite.setScale(1)
             n.sprite.size = anim.frames[0].size()
             Art.animate(n.sprite, anim.frames, fps: anim.fps)
         }
@@ -813,6 +871,16 @@ final class LocalView {
         }
         n.pk.isHidden = !(u.kind == .soldier && u.pk)
         n.flag.isHidden = !(u.kind == .soldier && u.order != nil)
+        // Sao nhỏ trên đầu lính (Vua có sao riêng trên vương miện).
+        let st = u.kind == .soldier ? u.stars : 0
+        if n.starCount != st {
+            n.starCount = st
+            n.stars.texture = Art.stars(st)
+            n.stars.size = n.stars.texture.map { $0.size() } ?? .zero
+            n.stars.setScale(0.75)
+            n.stars.isHidden = st == 0
+        }
+        n.stars.position = CGPoint(x: 0, y: u.type == .lancer ? 50 : 46)
     }
 
     private func headOffset(_ u: SimUnit, _ scale: CGFloat) -> CGFloat { u.type == .lancer ? 112 * scale : 48 * scale }
@@ -820,6 +888,7 @@ final class LocalView {
     /// Vương miện xoay tròn và thanh máu vàng trên đầu Vua.
     private func drawKingExtras() {
         guard let k = sim.king, k.state != .dead else {
+            kingStars.isHidden = true
             crown.isHidden = true
             kingBar.isHidden = true
             return
@@ -830,12 +899,19 @@ final class LocalView {
         let s: CGFloat = k.type == .lancer ? 1.1 : 1.8
         let x = CGFloat(k.x) * 64, y = CGFloat(k.y) * 64
         let head = y - headOffset(k, s)
-        crown.position = pt(x, head - 34 + CGFloat(sin(t * 3)) * 3)
-        let spin = CGFloat(cos(t * 3.2))
-        crown.xScale = max(0.08, abs(spin)) * 1.5
-        crown.yScale = 1.5
-        crown.color = SKColor(rgb: 0xD9B54A)
-        crown.colorBlendFactor = spin >= 0 ? 0 : 0.6
+        // Vương miện pixel đứng yên (chỉ nhấp nhô nhẹ), không xoay để không lúc to lúc nhỏ.
+        crown.setScale(3)
+        crown.anchorPoint = CGPoint(x: 0.5, y: 0)
+        crown.position = pt(x, head - 12 + CGFloat(sin(t * 3)) * 2)
+        if kingStarCount != k.stars {
+            kingStarCount = k.stars
+            kingStars.texture = Art.stars(k.stars)
+            kingStars.size = kingStars.texture.map { $0.size() } ?? .zero
+            kingStars.setScale(1.1)
+            kingStars.anchorPoint = CGPoint(x: 0.5, y: 0)
+        }
+        kingStars.isHidden = k.stars == 0
+        kingStars.position = CGPoint(x: crown.position.x, y: crown.position.y + 11 * 3 + 3)
         kingBar.position = pt(x - 40, head - 6)
         kingBar.set(k.hp / k.maxHp)
     }
@@ -971,6 +1047,9 @@ final class UnitNode {
     let ring = SKShapeNode(ellipseOf: CGSize(width: 58, height: 24))
     /// Cờ nhỏ trên đầu lính đang theo lệnh.
     let flag = SKLabelNode(text: "🚩")
+    /// Sao 1 đến 3 nhỏ trên đầu.
+    let stars = SKSpriteNode()
+    var starCount = 0
     var animKey = ""
 
     init() {
@@ -987,6 +1066,10 @@ final class UnitNode {
         flag.isHidden = true
         node.addChild(flag)
         node.addChild(sprite)
+        stars.anchorPoint = CGPoint(x: 0.5, y: 0)
+        stars.zPosition = 49
+        stars.isHidden = true
+        node.addChild(stars)
         hp.position = CGPoint(x: -22, y: 62)
         hp.zPosition = 50
         hp.isHidden = true

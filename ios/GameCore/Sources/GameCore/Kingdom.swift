@@ -1,6 +1,8 @@
 // Xây dựng và thăng cấp công trình của một nước.
 //
-// - Thành chính có 5 cấp. Cấp thành mở khóa công trình mới và là giới hạn cấp của mọi công trình khác.
+// - Thành chính có 5 cấp, mỗi cấp mở một loại nhà: 1 Nhà dân + Doanh trại, 2 Trường bắn, 3 Tháp canh,
+//   4 Tu viện, 5 Đồn gác. Cấp thành là giới hạn cấp của mọi công trình khác. Thành luôn to hơn mọi nhà khác.
+// - Lính có 0 đến 3 sao theo cấp công trình ra lính lúc đó (lính ban đầu 0 sao); Vua có sao theo cấp thành.
 // - Công trình khác có 3 cấp. Mỗi lần xây / nâng cấp tốn gỗ và thịt khác nhau.
 // - Doanh trại ra Kiếm sĩ (từ cấp 2 xen thêm Kỵ thương), Trường bắn ra Cung thủ. Cấp càng cao ra lính càng nhanh.
 // - Nhà dân: thêm chỗ cho thợ và lính. Tháp canh, Tu viện: cộng sức mạnh.
@@ -12,7 +14,7 @@ public struct Cost: Sendable, Equatable {
 }
 
 public enum BuildingKind: String, CaseIterable, Sendable {
-    case castle, house, barracks, archery, tower, monastery
+    case castle, house, barracks, archery, tower, monastery, fort
 
     public var title: String {
         switch self {
@@ -22,6 +24,7 @@ public enum BuildingKind: String, CaseIterable, Sendable {
         case .archery: return "Trường bắn"
         case .tower: return "Tháp canh"
         case .monastery: return "Tu viện"
+        case .fort: return "Đồn gác"
         }
     }
 
@@ -34,6 +37,7 @@ public enum BuildingKind: String, CaseIterable, Sendable {
         case .archery: return "Ra Cung thủ"
         case .tower: return "+\(Int(Kingdom.towerBonus)) sức mạnh mỗi cấp"
         case .monastery: return "+\(Int(Kingdom.monasteryBonus)) sức mạnh mỗi cấp"
+        case .fort: return "+\(Int(Kingdom.fortBonus)) sức mạnh mỗi cấp"
         }
     }
 
@@ -42,8 +46,10 @@ public enum BuildingKind: String, CaseIterable, Sendable {
     /// Cấp thành chính cần có để xây.
     public var unlockCastle: Int {
         switch self {
-        case .archery, .tower: return 2
-        case .monastery: return 3
+        case .archery: return 2
+        case .tower: return 3
+        case .monastery: return 4
+        case .fort: return 5
         default: return 1
         }
     }
@@ -58,8 +64,14 @@ public enum BuildingKind: String, CaseIterable, Sendable {
         case .archery: table = [Cost(120, 60), Cost(170, 100), Cost(250, 150)]
         case .tower: table = [Cost(120, 40), Cost(180, 70), Cost(260, 100)]
         case .monastery: table = [Cost(150, 80), Cost(220, 120), Cost(320, 180)]
+        case .fort: table = [Cost(220, 120), Cost(320, 180), Cost(450, 260)]
         }
         return level >= 1 && level <= table.count ? table[level - 1] : nil
+    }
+
+    /// Loại nhà mới mở khi thành chính lên `castleLevel`.
+    public static func unlocked(at castleLevel: Int) -> [BuildingKind] {
+        allCases.filter { $0 != .castle && $0.unlockCastle == castleLevel }
     }
 
     /// Công trình ra lính.
@@ -71,6 +83,11 @@ public enum Kingdom {
     public static let spawnSeconds = [40.0, 26.0, 16.0]
     public static let towerBonus = 15.0
     public static let monasteryBonus = 12.0
+    public static let fortBonus = 20.0
+    /// Sao tối đa của lính, Vua.
+    public static let maxStars = 3
+    /// Mỗi sao cộng thêm bấy nhiêu phần máu và sức đánh.
+    public static let starBonus = 0.15
     public static let strengthPerSoldier = 5.0
     public static let maxSoldiers = 30
     /// Bên thắng giữ lại bấy nhiêu phần lính sau một lượt đánh.
@@ -155,7 +172,18 @@ public struct Town: Sendable, Equatable {
     public var workerCap: Int { min(Config.maxWorkers, Config.startWorkers + 3 * levels(.house)) }
 
     /// Sức mạnh cộng thêm từ tháp canh, tu viện.
-    public var bonusStrength: Double { Double(levels(.tower)) * Kingdom.towerBonus + Double(levels(.monastery)) * Kingdom.monasteryBonus }
+    public var bonusStrength: Double {
+        Double(levels(.tower)) * Kingdom.towerBonus + Double(levels(.monastery)) * Kingdom.monasteryBonus + Double(levels(.fort)) * Kingdom.fortBonus
+    }
+
+    /// Sao của lính `type` ra lúc này: cấp công trình ra loại lính đó (0 nếu chưa có), tối đa 3.
+    public func stars(for type: SoldierType) -> Int {
+        let kind: BuildingKind = type == .archer ? .archery : .barracks
+        return min(Kingdom.maxStars, buildings.filter { $0.kind == kind }.map(\.level).max() ?? 0)
+    }
+
+    /// Sao của Vua theo cấp thành: 1 → 0 sao, 2 → 1, 3 → 2, 4 và 5 → 3.
+    public var kingStars: Int { min(Kingdom.maxStars, castleLevel - 1) }
 
     /// Giây giữa hai lính của một công trình ra lính (chưa tính Tốc độ).
     public static func spawnInterval(_ level: Int) -> Double { Kingdom.spawnSeconds[max(0, min(Kingdom.spawnSeconds.count - 1, level - 1))] }
@@ -231,7 +259,7 @@ public struct Town: Sendable, Equatable {
         let castle = list.first { $0.kind == .castle }
         let reserve = castle?.cost.map { castle?.block == .maxed ? 0 : Double($0.wood) * 0.5 } ?? 0
         if let c = castle, c.block == nil { return c.action }
-        let order: [BuildingKind] = [.barracks, .house, .archery, .tower, .monastery]
+        let order: [BuildingKind] = [.barracks, .house, .archery, .tower, .monastery, .fort]
         let candidates = list.filter { $0.block == nil && $0.kind != .castle }
             .sorted { a, b in
                 let ia = order.firstIndex(of: a.kind) ?? 9, ib = order.firstIndex(of: b.kind) ?? 9

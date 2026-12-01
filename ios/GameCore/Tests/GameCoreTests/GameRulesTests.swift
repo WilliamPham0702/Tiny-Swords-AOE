@@ -110,6 +110,25 @@ final class KingdomTests: XCTestCase {
         XCTAssertEqual(f.towns[me]!.maxCount(.house), 4)
     }
 
+    func testEachCastleLevelUnlocksOneKindAndStars() {
+        XCTAssertEqual(BuildingKind.unlocked(at: 2), [.archery])
+        XCTAssertEqual(BuildingKind.unlocked(at: 3), [.tower])
+        XCTAssertEqual(BuildingKind.unlocked(at: 4), [.monastery])
+        XCTAssertEqual(BuildingKind.unlocked(at: 5), [.fort])
+        var t = Town()
+        XCTAssertEqual(t.stars(for: .warrior), 1)
+        XCTAssertEqual(t.stars(for: .archer), 0)
+        XCTAssertEqual(t.kingStars, 0)
+        let castle = t.buildings.first { $0.kind == .castle }!.id
+        for _ in 0..<4 { t.raise(castle) }
+        XCTAssertEqual(t.castleLevel, 5)
+        XCTAssertEqual(t.kingStars, 3)
+        let barracks = t.buildings.first { $0.kind == .barracks }!.id
+        t.raise(barracks)
+        t.raise(barracks)
+        XCTAssertEqual(t.stars(for: .lancer), 3)
+    }
+
     func testHigherLevelTrainsFaster() {
         var slow = Town(), fast = Town()
         let id = fast.buildings.first { $0.kind == .barracks }!.id

@@ -152,43 +152,90 @@ enum Art {
         ctx.drawRadialGradient(g, startCenter: CGPoint(x: 8, y: 8), startRadius: 0, endCenter: CGPoint(x: 8, y: 8), endRadius: 8, options: [])
     }
 
-    /// Vương miện vàng 3 mũi có ngọc đỏ, xanh (giống bản web).
-    static let crown: SKTexture = render(CGSize(width: 44, height: 34), scale: 4) { ctx in
-        ctx.setLineJoin(.round)
-        let path = CGMutablePath()
-        path.move(to: CGPoint(x: 4, y: 30))
-        path.addLine(to: CGPoint(x: 4, y: 10))
-        path.addLine(to: CGPoint(x: 13, y: 18))
-        path.addLine(to: CGPoint(x: 22, y: 4))
-        path.addLine(to: CGPoint(x: 31, y: 18))
-        path.addLine(to: CGPoint(x: 40, y: 10))
-        path.addLine(to: CGPoint(x: 40, y: 30))
-        path.closeSubpath()
-        ctx.saveGState()
-        ctx.addPath(path)
-        ctx.clip()
-        let colors = [UIColor(red: 1, green: 0.95, blue: 0.63, alpha: 1).cgColor, UIColor(red: 1, green: 0.82, blue: 0.25, alpha: 1).cgColor, UIColor(red: 0.79, green: 0.54, blue: 0.07, alpha: 1).cgColor] as CFArray
-        let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 0.5, 1])!
-        ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: 4), end: CGPoint(x: 0, y: 30), options: [])
-        ctx.restoreGState()
-        ctx.addPath(path)
-        ctx.setLineWidth(3)
-        ctx.setStrokeColor(UIColor(red: 0.29, green: 0.17, blue: 0.04, alpha: 1).cgColor)
-        ctx.strokePath()
-        ctx.setFillColor(UIColor(red: 0.79, green: 0.54, blue: 0.07, alpha: 1).cgColor)
-        ctx.fill(CGRect(x: 5, y: 24, width: 34, height: 5))
-        let gems: [(CGFloat, CGFloat, UIColor)] = [
-            (4, 9, .white), (22, 4, .white), (40, 9, .white),
-            (13, 25, UIColor(red: 0.89, green: 0.31, blue: 0.3, alpha: 1)),
-            (22, 25, UIColor(red: 0.31, green: 0.64, blue: 1, alpha: 1)),
-            (31, 25, UIColor(red: 0.89, green: 0.31, blue: 0.3, alpha: 1)),
-        ]
-        ctx.setLineWidth(1.5)
-        for (x, y, c) in gems {
-            let r = CGRect(x: x - 3, y: y - 3, width: 6, height: 6)
-            ctx.setFillColor(c.cgColor)
-            ctx.fillEllipse(in: r)
-            ctx.strokeEllipse(in: r)
+    // MARK: - Ảnh pixel tự vẽ (vương miện, sao): bộ Tiny Swords không có hai hình này
+
+    /// Vẽ ảnh pixel từ lưới chữ: mỗi ký tự một điểm ảnh, màu theo `palette` (ký tự khác = trong suốt).
+    static func pixelArt(_ rows: [String], _ palette: [Character: UInt32]) -> UIImage {
+        let w = rows.map(\.count).max() ?? 1, h = rows.count
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = 1
+        fmt.opaque = false
+        return UIGraphicsImageRenderer(size: CGSize(width: w, height: h), format: fmt).image { ctx in
+            for (y, row) in rows.enumerated() {
+                for (x, ch) in row.enumerated() {
+                    guard let rgb = palette[ch] else { continue }
+                    ctx.cgContext.setFillColor(UIColor(rgb: rgb).cgColor)
+                    ctx.cgContext.fill(CGRect(x: x, y: y, width: 1, height: 1))
+                }
+            }
         }
+    }
+
+    private static let gold: [Character: UInt32] = [
+        "o": 0x3B2410, "y": 0xFFD23F, "h": 0xFFF09A, "d": 0xD6961E, "r": 0xE2504C, "b": 0x50A3FF,
+    ]
+
+    /// Vương miện pixel 17 x 11: ba mũi có ngọc, vành có ngọc đỏ, xanh.
+    static let crownImage: UIImage = pixelArt([
+        "..o.....o.....o..",
+        ".oro...oyo...obo.",
+        ".oyo...oyo...oyo.",
+        ".oyyo.oyhyo.oyyo.",
+        ".oyyyoyhyyyoyyyo.",
+        ".oyhyyyhyyyyyhyo.",
+        ".oyyyyyyyyyyyyyo.",
+        ".odddddddddddddo.",
+        ".odrddddbddddrdo.",
+        ".odddddddddddddo.",
+        ".ooooooooooooooo.",
+    ], gold)
+
+    static let crown: SKTexture = {
+        let t = SKTexture(image: crownImage)
+        t.filteringMode = .nearest
+        return t
+    }()
+
+    /// Ngôi sao pixel 13 x 13 (viền nâu, sáng ở trên, sẫm ở dưới).
+    static let starRows: [String] = {
+        let n = 13
+        var pts: [(Double, Double)] = []
+        for i in 0..<10 {
+            let a = -Double.pi / 2 + Double(i) * .pi / 5, rr = i % 2 == 0 ? 6.2 : 2.7
+            pts.append((6.5 + rr * cos(a), 6.9 + rr * sin(a)))
+        }
+        func inside(_ x: Double, _ y: Double) -> Bool {
+            var c = false
+            var j = pts.count - 1
+            for i in 0..<pts.count {
+                let (xi, yi) = pts[i], (xj, yj) = pts[j]
+                if (yi > y) != (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi { c.toggle() }
+                j = i
+            }
+            return c
+        }
+        let fill = (0..<n).map { y in (0..<n).map { x in inside(Double(x) + 0.5, Double(y) + 0.5) } }
+        func f(_ x: Int, _ y: Int) -> Bool { x >= 0 && y >= 0 && x < n && y < n && fill[y][x] }
+        return (0..<n).map { y in
+            String((0..<n).map { x -> Character in
+                if fill[y][x] { return y < 5 ? "h" : y < 9 ? "y" : "d" }
+                return f(x + 1, y) || f(x - 1, y) || f(x, y + 1) || f(x, y - 1) ? "o" : "."
+            })
+        }
+    }()
+
+    static let starImage: UIImage = pixelArt(starRows, gold)
+
+    private static var starRowCache: [Int: SKTexture] = [:]
+
+    /// Hàng `n` ngôi sao sát nhau (mỗi sao 13 điểm ảnh, cách 1). n = 0 trả về nil.
+    static func stars(_ n: Int) -> SKTexture? {
+        guard n > 0 else { return nil }
+        if let t = starRowCache[n] { return t }
+        let rows = starRows.map { r in Array(repeating: r, count: n).joined(separator: ".") }
+        let t = SKTexture(image: pixelArt(rows, gold))
+        t.filteringMode = .nearest
+        starRowCache[n] = t
+        return t
     }
 }

@@ -48,6 +48,8 @@ public final class SimUnit {
     public var onWall = false
     /// Điểm người chơi ra lệnh đi tới (nil = tự do: tuần tra, hộ tống, tập hợp).
     public var order: Pt?
+    /// Sao 0 đến 3: mỗi sao thêm máu và sức đánh.
+    public var stars = 0
 
     init(id: Int, kind: UnitKind, type: SoldierType?, x: Double, y: Double, hp: Double, wait: Double) {
         self.id = id
@@ -145,9 +147,12 @@ public final class LocalSim {
     }
 
     @discardableResult
-    public func addSoldier(_ type: SoldierType) -> SimUnit {
+    public func addSoldier(_ type: SoldierType, stars: Int = 0) -> SimUnit {
         let a = rand.next() * .pi * 2
-        let u = make(.soldier, type, Double(castle.col) + 0.5 + cos(a) * 1.5, Double(castle.row) + 1.5 + sin(a) * 0.8, SIM.soldierHp)
+        let s = max(0, min(Kingdom.maxStars, stars))
+        let u = make(.soldier, type, Double(castle.col) + 0.5 + cos(a) * 1.5, Double(castle.row) + 1.5 + sin(a) * 0.8,
+                     SIM.soldierHp * (1 + Kingdom.starBonus * Double(s)))
+        u.stars = s
         u.home = gate
         return u
     }
@@ -229,6 +234,9 @@ public final class LocalSim {
         k.hp = k.state == .dead ? 0 : (k.hp / k.maxHp) * mx
         k.maxHp = mx
     }
+
+    /// Sao của Vua (theo cấp thành).
+    public func setKingStars(_ s: Int) { king?.stars = max(0, min(Kingdom.maxStars, s)) }
 
     /// Nước bị loại: Vua mất.
     public func removeKing() {
@@ -442,7 +450,7 @@ public final class LocalSim {
             u.state = .fight
             u.path = []
             let reach = u.type == .archer ? SIM.archerReach : SIM.reach
-            if dist(u.pos, t.pos) > reach { moveTo(u, t.pos, SIM.chaseSpeed, dt, free: true) } else { attack(u, t, SIM.soldierHit) }
+            if dist(u.pos, t.pos) > reach { moveTo(u, t.pos, SIM.chaseSpeed, dt, free: true) } else { attack(u, t, SIM.soldierHit * (1 + Kingdom.starBonus * Double(u.stars))) }
             return
         }
         if u.pk {
@@ -544,7 +552,7 @@ public final class LocalSim {
             u.state = .fight
             u.path = []
             let reach = u.type == .archer ? SIM.archerReach : SIM.reach
-            if dist(u.pos, t.pos) > reach { moveTo(u, t.pos, SIM.chaseSpeed, dt, free: true) } else { attack(u, t, SIM.soldierHit) }
+            if dist(u.pos, t.pos) > reach { moveTo(u, t.pos, SIM.chaseSpeed, dt, free: true) } else { attack(u, t, SIM.soldierHit * (1 + Kingdom.starBonus * Double(u.stars))) }
             return
         }
         if u.pk {
