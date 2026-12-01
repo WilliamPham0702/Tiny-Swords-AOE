@@ -144,7 +144,11 @@ public final class EuropeMap {
         for r in 0..<rows {
             for c in 0..<cols where country[r * cols + c] == index {
                 tiles += 1
-                col0 = min(col0, c); row0 = min(row0, r); col1 = max(col1, c); row1 = max(row1, r)
+                // Khung chỉ tính phần đất quanh thủ đô (bỏ lãnh thổ hải ngoại ở xa).
+                let dc = c - target.col, dr = r - target.row
+                if dc * dc + dr * dr <= 45 * 45 {
+                    col0 = min(col0, c); row0 = min(row0, r); col1 = max(col1, c); row1 = max(row1, r)
+                }
                 guard isBuildable(c, r) else { continue }
                 var open = 0
                 for dr in -2...2 { for dc in -2...2 where isBuildable(c + dc, r + dr) && countryAt(c + dc, r + dr) == index { open += 1 } }
@@ -155,7 +159,7 @@ public final class EuropeMap {
                 }
             }
         }
-        guard tiles > 0 else { return nil }
+        guard tiles > 0, col0 <= col1 else { return nil }
         return CountryInfo(code: code, name: name, index: index, capital: best, bounds: (col0, row0, col1, row1), tiles: tiles)
     }
 
