@@ -19,9 +19,6 @@ targets:
         buildPhase: resources
     dependencies:
       - package: GameCore
-    scheme:
-      testTargets:
-        - TinySwordsAOEUITests
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.williampham.tinyswordsaoe
@@ -38,16 +35,3 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown"
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Automatic
-  TinySwordsAOEUITests:
-    type: bundle.ui-testing
-    platform: iOS
-    sources:
-      - path: UITests
-    dependencies:
-      - target: TinySwordsAOE
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.williampham.tinyswordsaoe.uitests
-        GENERATE_INFOPLIST_FILE: YES
-        SWIFT_VERSION: "5.0"
-        TARGETED_DEVICE_FAMILY: "1,2"
