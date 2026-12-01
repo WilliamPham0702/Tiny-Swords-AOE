@@ -54,7 +54,8 @@ final class GameRulesTests: XCTestCase {
         XCTAssertNil(flow.battle)
         let e = flow.economy[match.viewer]!
         XCTAssertGreaterThan(e.wood, 0)
-        XCTAssertGreaterThan(e.workers, Config.startWorkers)
+        // Dân = tổng cấp nhà dân (2 nhà cấp 1 = 2 dân).
+        XCTAssertEqual(e.workers, 2)
         flow.advance(Config.prepSeconds - 60 - 1)
         XCTAssertEqual(flow.phase, .prep)
         flow.advance(2)
@@ -88,10 +89,12 @@ final class KingdomTests: XCTestCase {
         let t = f.towns[me]!
         XCTAssertEqual(t.castleLevel, 1)
         XCTAssertEqual(t.count(.house), 2)
-        XCTAssertEqual(t.count(.barracks), 1)
-        XCTAssertEqual(f.economy[me]!.soldiers, 5)
+        XCTAssertEqual(t.count(.barracks), 0)
+        XCTAssertEqual(t.workerCap, 2)
+        XCTAssertEqual(f.economy[me]!.soldiers, 0)
         XCTAssertEqual(t.soldierCap, 12)
-        // Chưa có tiền: không xây được.
+        // Vốn đầu ván đủ xây doanh trại, sau đó hết tiền.
+        XCTAssertEqual(f.perform(me, .build(.barracks))?.level, 1)
         XCTAssertNil(f.perform(me, .build(.house)))
         let offers = f.offers(me)
         XCTAssertEqual(offers.first { $0.action == .build(.archery) }?.block, .needCastle(2))
@@ -109,14 +112,25 @@ final class KingdomTests: XCTestCase {
         XCTAssertEqual(f.economy[me]!.wood, before.wood - 300, accuracy: 0.001)
         XCTAssertEqual(f.economy[me]!.meat, before.meat - 200, accuracy: 0.001)
         // Nâng cấp từng nhà không phụ thuộc cấp thành; nhà mới xây luôn cấp 1.
-        let barracks = f.towns[me]!.buildings.first { $0.kind == .barracks }!
-        f.economy[me]!.wood += 2000
-        f.economy[me]!.meat += 2000
+        f.economy[me]!.wood += 3000
+        f.economy[me]!.meat += 3000
+        let barracks = f.perform(me, .build(.barracks))!
         XCTAssertNotNil(f.perform(me, .upgrade(barracks.id)))
         XCTAssertNotNil(f.perform(me, .upgrade(barracks.id)))
         XCTAssertEqual(f.towns[me]!.buildings.first { $0.id == barracks.id }?.level, 3)
         XCTAssertEqual(f.perform(me, .build(.archery))?.level, 1)
         XCTAssertEqual(f.towns[me]!.maxCount(.house), 4)
+        // Phá dỡ trả lại đủ tiền mọi cấp; không phá được thành chính.
+        let woodBefore = f.economy[me]!.wood
+        XCTAssertEqual(f.demolish(me, barracks.id), Cost(150 + 300 + 500, 100 + 200 + 350))
+        XCTAssertEqual(f.economy[me]!.wood, woodBefore + 950, accuracy: 0.001)
+        XCTAssertNil(f.towns[me]!.buildings.first { $0.id == barracks.id })
+        XCTAssertNil(f.demolish(me, castle.id))
+        // Phá nhà dân thì bớt dân.
+        let house = f.towns[me]!.buildings.first { $0.kind == .house }!
+        XCTAssertNotNil(f.demolish(me, house.id))
+        XCTAssertEqual(f.towns[me]!.workerCap, 1)
+        XCTAssertLessThanOrEqual(f.economy[me]!.workers, 1)
     }
 
     func testEachCastleLevelUnlocksOneKindAndStars() {
@@ -125,13 +139,15 @@ final class KingdomTests: XCTestCase {
         XCTAssertEqual(BuildingKind.unlocked(at: 4), [.monastery])
         XCTAssertEqual(BuildingKind.unlocked(at: 5), [.fort])
         var t = Town()
+        XCTAssertEqual(t.stars(for: .warrior), 0)
+        t.add(.barracks)
         XCTAssertEqual(t.stars(for: .warrior), 1)
         XCTAssertEqual(t.stars(for: .archer), 0)
-        XCTAssertEqual(t.kingStars, 0)
+        XCTAssertEqual(t.kingStars, 1)
         let castle = t.buildings.first { $0.kind == .castle }!.id
         for _ in 0..<4 { t.raise(castle) }
         XCTAssertEqual(t.castleLevel, 5)
-        XCTAssertEqual(t.kingStars, 3)
+        XCTAssertEqual(t.kingStars, 5)
         let barracks = t.buildings.first { $0.kind == .barracks }!.id
         t.raise(barracks)
         t.raise(barracks)
@@ -140,6 +156,8 @@ final class KingdomTests: XCTestCase {
 
     func testHigherLevelTrainsFaster() {
         var slow = Town(), fast = Town()
+        slow.add(.barracks)
+        fast.add(.barracks)
         let id = fast.buildings.first { $0.kind == .barracks }!.id
         fast.raise(fast.buildings.first { $0.kind == .castle }!.id)
         fast.raise(fast.buildings.first { $0.kind == .castle }!.id)
@@ -150,8 +168,8 @@ final class KingdomTests: XCTestCase {
             slow.train(0.25, 1, &e1)
             fast.train(0.25, 1, &e2)
         }
-        XCTAssertEqual(e1.soldiers, 5 + 2)
-        XCTAssertEqual(e2.soldiers, 5 + 6)
+        XCTAssertEqual(e1.soldiers, 2)
+        XCTAssertEqual(e2.soldiers, 6)
         XCTAssertGreaterThan(e2.lancers, 1)
     }
 
@@ -161,10 +179,10 @@ final class KingdomTests: XCTestCase {
         let others = f.setup.countries.map(\.code).filter { $0 != me }
         for c in others {
             let t = f.towns[c]!
-            XCTAssertGreaterThan(t.buildings.reduce(0) { $0 + $1.level }, 4 + 3, c)
+            XCTAssertGreaterThan(t.buildings.reduce(0) { $0 + $1.level }, 3 + 3, c)
         }
         // Người chơi không tự xây.
-        XCTAssertEqual(f.towns[me]!.buildings.count, 4)
+        XCTAssertEqual(f.towns[me]!.buildings.count, 3)
         XCTAssertEqual(f.towns[me]!.castleLevel, 1)
     }
 }
@@ -235,6 +253,25 @@ final class UnitsTests: XCTestCase {
         XCTAssertEqual(s.command(nil, to: goal), s.soldiers.filter { $0.state != .dead }.count)
         s.release(nil)
         XCTAssertTrue(s.soldiers.allSatisfy { $0.order == nil })
+        // Vua cũng nhận lệnh đi tới chỗ chạm.
+        s.addKing(.warrior, strength: 100)
+        XCTAssertTrue(s.commandKing(to: goal))
+        for _ in 0..<600 { s.step(0.1, war: false) }
+        let k = try XCTUnwrap(s.king)
+        XCTAssertLessThan(hypot(k.x - g.x, k.y - g.y), 2)
+        s.releaseKing()
+        XCTAssertNil(s.king?.order)
+    }
+
+    func testSoldierHealsWhenOutOfCombat() throws {
+        let (s, _) = try sim()
+        let u = s.addSoldier(.warrior)
+        u.hp = 10
+        u.calm = 0
+        s.step(0.1, war: false)
+        XCTAssertLessThan(u.hp, 12)
+        for _ in 0..<200 { s.step(0.1, war: false) }
+        XCTAssertEqual(u.hp, u.maxHp, accuracy: 0.001)
     }
 }
 

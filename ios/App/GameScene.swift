@@ -22,10 +22,12 @@ struct MiniDot: Equatable {
     var alive = true
 }
 
-/// Chọn lính để ra lệnh: một loại, hoặc tất cả.
+/// Chọn quân để ra lệnh: một loại lính, tất cả lính, Vua, hoặc dân làng.
 enum ArmyPick: Equatable {
     case type(SoldierType)
     case all
+    case king
+    case villagers
 
     var soldierType: SoldierType? {
         if case let .type(t) = self { return t }
@@ -53,6 +55,8 @@ struct BuildRow: Identifiable, Equatable {
     var needCastle: Int?
     /// Thành chính: cấp kế tiếp mở loại nhà nào.
     var unlock: String?
+    /// Phá dỡ thì được hoàn lại bấy nhiêu (nil = không phá được: thành chính, hoặc chưa xây).
+    var refund: Cost?
 }
 
 struct HUDSnapshot: Equatable {
@@ -65,6 +69,10 @@ struct HUDSnapshot: Equatable {
     /// Kiếm sĩ, cung thủ, kỵ thương của nước bạn.
     var army = [0, 0, 0]
     var ordered = 0
+    var villagers = 0
+    var kingAlive = true
+    var kingOrdered = false
+    var villagersSent = false
     var pick: ArmyPick?
     var canCommand = false
     var myTeam = TeamColor.blue
@@ -129,6 +137,11 @@ final class GameScene: SKScene {
     private var touchStart: CGPoint?
     private var lastTouch: CGPoint?
     private var dragging = false
+    /// Giữ ngón trên một nhà của mình: đủ lâu thì nhấc nhà lên để kéo đi chỗ khác.
+    private var pressId: Int?
+    private var pressAt = 0.0
+    private var movingId: Int?
+    private static let holdToMove = 0.45
     private var focusCode: String?
     /// Lính đang chọn để ra lệnh (chạm bản đồ để đi tới).
     private(set) var pick: ArmyPick?
@@ -211,6 +224,7 @@ final class GameScene: SKScene {
         guard let flow else { return }
         for e in flow.advance(dt * fast) { handle(e) }
         updateArmy()
+        checkHold()
         let simDt = min(0.5, dt * fast * flow.timeScale)
         for (code, lv) in locals {
             lv.setSoldiers(flow.economy[code] ?? Economy(), town: flow.towns[code])
@@ -219,6 +233,8 @@ final class GameScene: SKScene {
             let war = flow.battle.map { $0.attacker == code || $0.defender == code } ?? false
             var sel: ((SoldierType) -> Bool)?
             if lv.viewer, let p = pick { sel = { t in p == .all || p == .type(t) } }
+            lv.kingPicked = lv.viewer && pick == .king
+            lv.setVillagers(flow.economy[code]?.workers ?? 0)
             lv.update(simDt, war: war, visible: space == code, now: now, selected: sel)
         }
         if let target = director.update(dt, flow) { steer(target, dt) }
@@ -452,9 +468,32 @@ final class GameScene: SKScene {
     /// Lính đang chọn thôi theo lệnh, về tuần tra.
     func releasePick() {
         guard let m = match, let lv = locals[m.viewer] else { return }
-        lv.sim.release(pick?.soldierType)
+        switch pick {
+        case .king?: lv.sim.releaseKing()
+        case .villagers?: lv.freeVillagers()
+        default: lv.sim.release(pick?.soldierType)
+        }
+        lv.clearMarker()
         pick = nil
         pushHUD()
+    }
+
+    /// Quà thử nghiệm: +1000 gỗ, +1000 thịt cho nước bạn.
+    func gift() -> String? {
+        guard let m = match, let flow, flow.alive.contains(m.viewer) else { return nil }
+        flow.grant(m.viewer, wood: 1000, meat: 1000)
+        pushHUD()
+        return "🎁 +1000 gỗ, +1000 thịt"
+    }
+
+    /// Phá dỡ công trình của nước bạn, hoàn lại tài nguyên.
+    func demolish(_ id: Int) -> String? {
+        guard let m = match, let flow else { return nil }
+        let kind = flow.towns[m.viewer]?.buildings.first { $0.id == id }?.kind
+        guard let c = flow.demolish(m.viewer, id) else { return nil }
+        if let t = flow.towns[m.viewer] { locals[m.viewer]?.syncTown(t) }
+        pushHUD()
+        return "Đã phá \(kind?.title ?? "công trình") · hoàn lại \(c.wood) gỗ, \(c.meat) thịt"
     }
 
     // MARK: - Zoom 4 cấp: Lính, Nước (bản đồ riêng), Vùng (châu Âu), Thế giới
@@ -614,15 +653,36 @@ final class GameScene: SKScene {
         touchStart = touches.first?.location(in: view)
         lastTouch = touchStart
         dragging = false
+        pressId = nil
+        if (event?.allTouches?.count ?? 1) == 1, pick == nil, let t = touches.first, let m = match, space == m.viewer,
+           flow?.alive.contains(m.viewer) == true, let lv = locals[m.viewer],
+           let id = lv.buildingId(at: t.location(in: lv.root)), id != lv.castleBuildingId {
+            pressId = id
+            pressAt = now
+        }
+    }
+
+    /// Gọi mỗi khung: giữ đủ lâu trên một nhà thì nhấc nhà lên.
+    private func checkHold() {
+        guard movingId == nil, let id = pressId, !dragging, now - pressAt >= GameScene.holdToMove,
+              let m = match, let lv = locals[m.viewer], lv.beginMove(id) else { return }
+        movingId = id
+        pressId = nil
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if let id = movingId, let t = touches.first, let m = match, let lv = locals[m.viewer] {
+            lv.dragMove(id, to: t.location(in: lv.root))
+            return
+        }
         guard let t = touches.first, let last = lastTouch, let start = touchStart, !switching else { return }
         let p = t.location(in: view)
         // Chỉ tính là kéo khi ngón tay đi đủ xa, tránh camera giật khi chỉ chạm.
         if !dragging && abs(p.x - start.x) + abs(p.y - start.y) < 10 { return }
         if !dragging {
             dragging = true
+            pressId = nil
             director.takeManual(nil, hold: space == "europe" ? GameScene.zoomHold : CameraDirector.manualHold)
         }
         cam.position.x -= (p.x - last.x) * cam.xScale
@@ -632,14 +692,31 @@ final class GameScene: SKScene {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        pressId = nil
+        if let id = movingId {
+            movingId = nil
+            if let t = touches.first, let m = match, let lv = locals[m.viewer], !lv.endMove(id, at: t.location(in: lv.root)) {
+                onFlash?("Không đặt nhà ở đó được")
+            }
+            touchStart = nil
+            lastTouch = nil
+            dragging = false
+            return
+        }
         // Chạm (không kéo) khi đang chọn lính, trên bản đồ nước bạn: lính đi tới chỗ chạm.
         if !dragging, !switching, touches.count == 1, (event?.allTouches?.count ?? 1) == 1, let p = pick, let t = touches.first, let m = match, space == m.viewer,
            flow?.alive.contains(m.viewer) == true, let lv = locals[m.viewer] {
-            let n = lv.command(p.soldierType, at: t.location(in: lv.root))
-            if n > 0 {
+            let at = t.location(in: lv.root)
+            let ok: Bool
+            switch p {
+            case .king: ok = lv.commandKing(at: at)
+            case .villagers: ok = lv.sendVillagers(at: at)
+            default: ok = lv.command(p.soldierType, at: at) > 0
+            }
+            if ok {
                 director.takeManual(.country(m.viewer))
             } else {
-                onFlash?("Lính không tới được chỗ đó")
+                onFlash?(p == .villagers ? "Dân không tới được chỗ đó" : "Không tới được chỗ đó")
             }
         } else if !dragging, !switching, touches.count == 1, pick == nil, let t = touches.first, let m = match, space == m.viewer,
                   flow?.alive.contains(m.viewer) == true, let lv = locals[m.viewer], let id = lv.buildingId(at: t.location(in: lv.root)) {
@@ -652,6 +729,9 @@ final class GameScene: SKScene {
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        pressId = nil
+        if let id = movingId, let m = match { locals[m.viewer]?.cancelMove(id) }
+        movingId = nil
         touchStart = nil
         lastTouch = nil
         dragging = false
@@ -689,6 +769,10 @@ final class GameScene: SKScene {
         row.level = o.level
         row.maxLevel = o.kind.maxLevel
         if case let .needCastle(n) = o.block { row.needCastle = n }
+        if o.kind != .castle, o.level > 0 {
+            let spent = (1...o.level).compactMap { o.kind.cost(level: $0) }
+            row.refund = Cost(spent.reduce(0) { $0 + $1.wood }, spent.reduce(0) { $0 + $1.meat })
+        }
         if o.kind == .castle, next <= o.kind.maxLevel {
             row.unlock = BuildingKind.unlocked(at: next).map(\.title).joined(separator: ", ")
         }
@@ -716,11 +800,11 @@ final class GameScene: SKScene {
         let boost = flow.timeScale > 1 ? " ⏩x\(Int(flow.timeScale))" : ""
         switch flow.phase {
         case .prep:
-            h.timer = "⏳\(clock(flow.prepRemaining))\(boost)"
+            h.timer = "⏳\(clock(flow.time))\(boost)"
             h.barFrac = 1 - flow.prepRemaining / Config.prepSeconds
             h.barLabel = "CHUẨN BỊ: gom tài nguyên, xây dựng"
         case .war:
-            h.timer = flow.remaining > 0 ? "⚔\(clock(flow.remaining))\(boost)" : "Hết giờ\(boost)"
+            h.timer = "⚔\(clock(flow.time))\(boost)"
             h.barFrac = 1 - flow.remaining / Config.matchSeconds
             h.barWar = true
             h.barLabel = "CHIẾN TRANH · còn \(flow.alive.count) nước"
@@ -745,6 +829,10 @@ final class GameScene: SKScene {
             h.army = SoldierType.allCases.map { e.count($0) }
         }
         h.ordered = locals[me]?.sim.soldiers.filter { $0.order != nil }.count ?? 0
+        h.villagers = flow.economy[me]?.workers ?? 0
+        h.kingAlive = locals[me]?.sim.king.map { $0.state != .dead } ?? false
+        h.kingOrdered = locals[me]?.sim.king?.order != nil
+        h.villagersSent = locals[me]?.villagerSite != nil
         h.pick = pick
         h.canCommand = flow.alive.contains(me) && flow.phase != .over
         h.onOwnMap = space == me

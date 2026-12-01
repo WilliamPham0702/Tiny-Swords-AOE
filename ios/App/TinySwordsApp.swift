@@ -59,6 +59,11 @@ final class GameModel: ObservableObject {
     }
 
     func select(_ p: ArmyPick?) { scene.select(p) }
+    func gift() { if let msg = scene.gift() { flash(msg) } }
+    func demolish(_ id: Int) {
+        if let msg = scene.demolish(id) { flash(msg) }
+        upgrade = nil
+    }
     func releasePick() { scene.releasePick() }
     func overview() { scene.showOverview() }
     func focus(_ code: String) { scene.focus(code) }
@@ -88,6 +93,8 @@ struct GameView: View {
     @StateObject private var updater = Updater()
     @State private var showSettings = false
     @State private var showBuild = false
+    @State private var showArmy = false
+    @State private var mapOpen = true
 
     private var panelOpen: Bool { showBuild || model.upgrade != nil }
 
@@ -112,11 +119,27 @@ struct GameView: View {
                         }
                     }
                     Spacer(minLength: 0)
-                    MiniMapView(hud: model.hud, onTap: { model.overview() }, onFocus: { model.focus($0) }, onZoom: { model.scene.zoomStep($0) })
+                    if mapOpen {
+                        MiniMapView(hud: model.hud, onTap: { model.overview() }, onFocus: { model.focus($0) }, onZoom: { model.scene.zoomStep($0) })
+                            .overlay(alignment: .topLeading) {
+                                IconButton(size: 22, red: true, action: { mapOpen = false }) {
+                                    Image(systemName: "minus").font(.system(size: 11, weight: .black)).outlined()
+                                }
+                                .offset(x: -4, y: -4)
+                                .accessibilityLabel("Thu nhỏ bản đồ")
+                            }
+                            .transition(.scale(scale: 0.2, anchor: .topTrailing).combined(with: .opacity))
+                    } else {
+                        IconButton(size: 40, action: { mapOpen = true }) {
+                            Image(systemName: "map.fill").font(.system(size: 17, weight: .bold)).outlined()
+                        }
+                        .padding(6)
+                        .accessibilityLabel("Mở bản đồ")
+                    }
                 }
                 .padding(.horizontal, 8)
                 Spacer(minLength: 0)
-                if model.hud.canCommand && !panelOpen { ArmyBar(model: model) }
+                if model.hud.canCommand && !panelOpen && (showArmy || model.hud.pick != nil) { ArmyBar(model: model) }
                 bottomBar
             }
             flashLayer
@@ -149,6 +172,8 @@ struct GameView: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: showBuild)
+        .animation(.easeOut(duration: 0.2), value: mapOpen)
+        .animation(.easeOut(duration: 0.15), value: showArmy)
         .animation(.easeOut(duration: 0.2), value: model.upgrade)
         .onChange(of: model.upgrade) { _, new in
             if new != nil { showBuild = false }
@@ -165,7 +190,9 @@ struct GameView: View {
         try? await Task.sleep(nanoseconds: 4_000_000_000)
         switch args[i + 1] {
         case "build": showBuild = true
-        case "army": model.scene.demoCommand()
+        case "army":
+            showArmy = true
+            model.scene.demoCommand()
         case "world": model.scene.zoomTo(4)
         case "continent": model.scene.zoomTo(3)
         case "region": model.scene.zoomTo(2)
@@ -176,7 +203,7 @@ struct GameView: View {
     }
 
     private var bottomBar: some View {
-        HStack(alignment: .bottom, spacing: 22) {
+        HStack(alignment: .bottom, spacing: 18) {
             IconButton(size: 46, action: {
                 model.upgrade = nil
                 showBuild.toggle()
@@ -191,12 +218,29 @@ struct GameView: View {
                 }
             }
             .accessibilityLabel("Xây dựng")
+            if model.hud.canCommand {
+                IconButton(size: 46, red: showArmy || model.hud.pick != nil, action: {
+                    if showArmy || model.hud.pick != nil {
+                        showArmy = false
+                        model.select(nil)
+                    } else {
+                        showArmy = true
+                    }
+                }) {
+                    PixelIcon(image: Art.icon(5), size: 28)
+                }
+                .accessibilityLabel("Quân")
+            }
             Spacer(minLength: 0)
-            IconButton(size: 38, action: { model.toggleFast() }) {
+            IconButton(size: 36, action: { model.gift() }) {
+                Image(systemName: "gift.fill").font(.system(size: 17, weight: .bold)).outlined(Color(rgb: 0xFFD23F))
+            }
+            .accessibilityLabel("Quà thử nghiệm")
+            IconButton(size: 36, action: { model.toggleFast() }) {
                 Text("x\(model.fast)").font(.system(size: 14, weight: .heavy, design: .rounded)).outlined()
             }
             .accessibilityLabel("Tua nhanh")
-            IconButton(size: 38, action: { showSettings = true }) {
+            IconButton(size: 36, action: { showSettings = true }) {
                 PixelIcon(image: Art.icon(10), size: 24)
             }
             .overlay(alignment: .topTrailing) {
@@ -238,9 +282,16 @@ struct TopHUD: View {
     let hud: HUDSnapshot
 
     var body: some View {
-        HStack(spacing: 9) {
+        HStack(spacing: 7) {
             Amount(icon: 2, value: hud.myWood, size: 20)
             Amount(icon: 4, value: hud.myMeat, size: 20)
+            HStack(spacing: 1) {
+                Image(uiImage: Art.portrait(hud.myTeam, "Pawn")).interpolation(.none).resizable().frame(width: 22, height: 22)
+                Text("\(hud.villagers)")
+                    .font(.system(size: 14, weight: .heavy, design: .rounded).monospacedDigit())
+                    .foregroundStyle(Ink.dark)
+                    .fixedSize()
+            }
             HStack(spacing: 2) {
                 PixelIcon(image: Art.icon(5), size: 20)
                 Text("\(hud.army.reduce(0, +))/\(hud.soldierCap)")
@@ -249,15 +300,23 @@ struct TopHUD: View {
                     .lineLimit(1)
                     .fixedSize()
             }
-            Text(hud.timer)
-                .font(.system(size: 14, weight: .heavy, design: .rounded).monospacedDigit())
-                .foregroundStyle(Ink.dark)
-                .lineLimit(1)
-                .fixedSize()
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(SkinView(skin: .paper, px: 0.2))
+        .overlay(alignment: .bottomLeading) {
+            // Đồng hồ đếm tới (thời gian đã chơi), treo dưới dải tài nguyên.
+            Text(hud.timer)
+                .font(.system(size: 12, weight: .heavy, design: .rounded).monospacedDigit())
+                .foregroundStyle(Ink.dark)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(SkinView(skin: .paper, px: 0.14))
+                .offset(x: 6, y: 24)
+        }
+        .padding(.bottom, 22)
         .allowsHitTesting(false)
     }
 }
@@ -364,22 +423,23 @@ struct MiniMapView: View {
     }
 }
 
-/// Thanh chọn lính ngay trên thanh dưới: từng loại lính hoặc tất cả. Đang chọn thì chạm bản đồ để lính đi tới.
+/// Hàng chọn quân gọn (mở bằng nút kiếm ở thanh dưới): Vua, Dân làng, Kiếm sĩ, Cung thủ, Kỵ thương, Tất cả lính.
+/// Mỗi ô vuông nhỏ có số ở góc. Đang chọn thì chạm bản đồ để cắm cờ, quân đi tới đó.
 struct ArmyBar: View {
     @ObservedObject var model: GameModel
 
     var body: some View {
         let h = model.hud
         VStack(spacing: 6) {
-            if h.pick != nil {
+            if let p = h.pick {
                 HStack(spacing: 8) {
-                    Text(h.onOwnMap ? "Chạm bản đồ để lính đi tới" : "Đang về nước bạn…")
+                    Text(h.onOwnMap ? hint(p) : "Đang về nước bạn…")
                         .font(.system(size: 12, weight: .heavy, design: .rounded))
                         .foregroundStyle(Ink.dark)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
                         .background(SkinView(skin: .paper, px: 0.16))
-                    if h.ordered > 0 {
+                    if sent(p, h) {
                         Button { model.releasePick() } label: {
                             Text("Thả tự do").font(.system(size: 12, weight: .heavy, design: .rounded)).outlined()
                         }
@@ -387,44 +447,63 @@ struct ArmyBar: View {
                     }
                 }
             }
-            HStack(spacing: 4) {
-                unit(.warrior, "Warrior", "Kiếm sĩ", h.army[0])
-                unit(.archer, "Archer", "Cung thủ", h.army[1])
-                unit(.lancer, "Lancer", "Kỵ thương", h.army[2])
-                pickButton(.all, selected: h.pick == .all) {
-                    PixelIcon(image: Art.icon(5), size: 24)
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("Tất cả").font(.system(size: 10, weight: .bold, design: .rounded))
-                        Text("\(h.army.reduce(0, +))").font(.system(size: 14, weight: .heavy, design: .rounded).monospacedDigit())
-                    }
+            HStack(spacing: 6) {
+                chip(.king, count: nil, enabled: h.kingAlive) {
+                    Image(uiImage: Art.crownImage).interpolation(.none).resizable().scaledToFit().frame(width: 28, height: 20)
                 }
+                chip(.villagers, count: h.villagers, enabled: h.villagers > 0) { portrait("Pawn") }
+                chip(.type(.warrior), count: h.army[0], enabled: h.army[0] > 0) { portrait("Warrior") }
+                chip(.type(.archer), count: h.army[1], enabled: h.army[1] > 0) { portrait("Archer") }
+                chip(.type(.lancer), count: h.army[2], enabled: h.army[2] > 0) { portrait("Lancer") }
+                chip(.all, count: h.army.reduce(0, +), enabled: h.army.reduce(0, +) > 0) { PixelIcon(image: Art.icon(5), size: 26) }
             }
         }
         .padding(.horizontal, 8)
     }
 
-    private func unit(_ t: SoldierType, _ art: String, _ title: String, _ n: Int) -> some View {
-        pickButton(.type(t), selected: model.hud.pick == .type(t)) {
-            Image(uiImage: Art.portrait(model.hud.myTeam, art))
-                .interpolation(.none)
-                .resizable()
-                .frame(width: 28, height: 28)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(title).font(.system(size: 10, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.7)
-                Text("\(n)").font(.system(size: 14, weight: .heavy, design: .rounded).monospacedDigit())
-            }
+    private func hint(_ p: ArmyPick) -> String {
+        switch p {
+        case .king: return "Chạm bản đồ để Vua đi tới"
+        case .villagers: return "Chạm bản đồ để dân tới làm"
+        default: return "Chạm bản đồ để lính đi tới"
         }
     }
 
-    private func pickButton<C: View>(_ p: ArmyPick, selected: Bool, @ViewBuilder _ content: () -> C) -> some View {
-        Button { model.select(p) } label: {
-            HStack(spacing: 3) { content() }
-                .foregroundStyle(selected ? Color.white : Ink.dark)
-                .padding(.horizontal, 7)
-                .frame(maxWidth: .infinity, minHeight: 46, maxHeight: 46, alignment: .leading)
-                .background(SkinView(skin: selected ? .blueButton : .paper, px: 0.18))
+    private func sent(_ p: ArmyPick, _ h: HUDSnapshot) -> Bool {
+        switch p {
+        case .king: return h.kingOrdered
+        case .villagers: return h.villagersSent
+        default: return h.ordered > 0
+        }
+    }
+
+    private func portrait(_ art: String) -> some View {
+        Image(uiImage: Art.portrait(model.hud.myTeam, art))
+            .interpolation(.none)
+            .resizable()
+            .frame(width: 32, height: 32)
+    }
+
+    private func chip<C: View>(_ p: ArmyPick, count: Int?, enabled: Bool, @ViewBuilder _ content: () -> C) -> some View {
+        let selected = model.hud.pick == p
+        return Button { model.select(p) } label: {
+            content()
+                .frame(width: 46, height: 46)
+                .background(SkinView(skin: selected ? .blueButton : .paper, px: 0.16))
+                .overlay(alignment: .bottomTrailing) {
+                    if let count {
+                        Text("\(count)")
+                            .font(.system(size: 12, weight: .black, design: .rounded).monospacedDigit())
+                            .outlined()
+                            .padding(.trailing, 4)
+                            .padding(.bottom, 2)
+                    }
+                }
+                .saturation(enabled ? 1 : 0)
+                .opacity(enabled ? 1 : 0.6)
         }
         .buttonStyle(.plain)
+        .disabled(!enabled && !selected)
     }
 }
 
@@ -550,6 +629,7 @@ struct UpgradePanel: View {
     @ObservedObject var model: GameModel
     let buildingId: Int
     let onClose: () -> Void
+    @State private var confirmDemolish = false
 
     var body: some View {
         let h = model.hud
@@ -607,6 +687,28 @@ struct UpgradePanel: View {
                 Text("Đã đạt cấp tối đa")
                     .font(.system(size: 15, weight: .heavy, design: .rounded))
                     .outlined(Ink.gold)
+            }
+            if let r = row.refund {
+                HStack(spacing: 8) {
+                    Text("Giữ và kéo nhà để dời chỗ")
+                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                        .outlined()
+                        .lineLimit(2)
+                    Spacer(minLength: 0)
+                    Button {
+                        if confirmDemolish { model.demolish(buildingId) } else { confirmDemolish = true }
+                    } label: {
+                        VStack(spacing: 1) {
+                            Text(confirmDemolish ? "Bấm lần nữa để phá" : "Phá dỡ")
+                                .font(.system(size: 12, weight: .heavy, design: .rounded))
+                                .outlined()
+                            Text("hoàn \(r.wood) gỗ · \(r.meat) thịt")
+                                .font(.system(size: 9, weight: .bold, design: .rounded))
+                                .outlined()
+                        }
+                    }
+                    .buttonStyle(GameButtonStyle(red: true))
+                }
             }
         }
     }
