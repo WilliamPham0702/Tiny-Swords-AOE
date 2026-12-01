@@ -345,10 +345,13 @@ final class GameScene: SKScene {
             lv.setSoldiers(home, town: flow.towns[code])
             lv.sim.defend = flow.stance(code) == .defend
             // Quân nước bạn sang bảo vệ: đứng canh cạnh thành nước được bảo vệ.
-            lv.setAllies(flow.guards.filter { $0.value == code && flow.alive.contains($0.key) }.compactMap { helper, _ in
-                guard let c = match?.countries.first(where: { $0.code == helper }) else { return nil }
-                return (c.color, min(9, max(1, (flow.economy[helper]?.soldiers ?? 0) / 3)))
-            })
+            var allies: [(TeamColor, Int)] = []
+            for (helper, target) in flow.guards where target == code && flow.alive.contains(helper) {
+                if let c = match?.countries.first(where: { $0.code == helper }) {
+                    allies.append((c.color, min(9, max(1, (flow.economy[helper]?.soldiers ?? 0) / 3))))
+                }
+            }
+            lv.setAllies(allies.sorted { $0.0.rawValue < $1.0.rawValue })
             if let t = flow.towns[code] { lv.syncTown(t) }
             lv.setStrength(flow.strength[code] ?? 0)
             let war = flow.battle.map { $0.attacker == code || $0.defender == code } ?? false
