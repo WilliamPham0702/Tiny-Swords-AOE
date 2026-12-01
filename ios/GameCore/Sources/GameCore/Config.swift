@@ -25,7 +25,7 @@ public enum Job: String, CaseIterable, Sendable {
     }
 
     /// Thứ tự tự chia việc cho dân mới.
-    public static let autoOrder: [Job] = [.wood, .farm, .wood, .hunt, .gold, .stone, .wood, .farm, .gold, .stone]
+    public static let autoOrder: [Job] = [.wood, .farm, .hunt, .wood, .gold, .stone, .farm, .wood, .hunt, .gold, .stone]
 }
 
 public enum Config {
@@ -49,8 +49,8 @@ public enum Config {
     public static let workerEvery = 20.0
     /// Mỗi dân mỗi giây: đốn củi, trồng trọt, săn cừu, đào vàng, đục đá.
     public static let yieldWood = 2.6
-    public static let yieldFarm = 1.6
-    public static let yieldHunt = 2.0
+    public static let yieldFarm = 1.8
+    public static let yieldHunt = 2.2
     public static let yieldGold = 0.7
     public static let yieldStone = 0.7
     /// Chế độ chiến tranh: nghỉ giữa hai lần tự đánh (giây game).
