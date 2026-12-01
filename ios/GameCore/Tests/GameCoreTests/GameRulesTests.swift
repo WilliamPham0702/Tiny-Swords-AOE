@@ -209,3 +209,28 @@ final class UnitsTests: XCTestCase {
         XCTAssertTrue(s.soldiers.allSatisfy { $0.order == nil })
     }
 }
+
+/// Bản đồ thế giới (cấp zoom "Thế giới").
+final class WorldMapTests: XCTestCase {
+    func testWorldGridHasRealCountries() throws {
+        let w = try XCTUnwrap(WorldMap.shared)
+        XCTAssertEqual(w.cols, 720)
+        XCTAssertEqual(w.rows, 288)
+        func at(_ lon: Double, _ lat: Double) -> (String?, WorldTerrain) {
+            let p = w.point(lon: lon, lat: lat)
+            return (w.code(at: Int(p.x), Int(p.y)), w.terrainAt(Int(p.x), Int(p.y)))
+        }
+        XCTAssertEqual(at(2.35, 48.86).0, "FRA")
+        XCTAssertEqual(at(139.7, 35.7).0, "JPN")
+        XCTAssertEqual(at(-100, 40).0, "USA")
+        XCTAssertEqual(at(105.8, 21.0).0, "VNM")
+        XCTAssertEqual(at(-30, 30).1, .sea)
+        XCTAssertEqual(at(10, 25).1, .desert)
+        // Đổi qua lại giữa lưới thế giới và lưới châu Âu.
+        let e = try XCTUnwrap(EuropeMap.shared)
+        let paris = e.point(lon: 2.35, lat: 48.86)
+        let back = e.lonLat(x: paris.x, y: paris.y)
+        XCTAssertEqual(back.lon, 2.35, accuracy: 1e-9)
+        XCTAssertEqual(back.lat, 48.86, accuracy: 1e-9)
+    }
+}

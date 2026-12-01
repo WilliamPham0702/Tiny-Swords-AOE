@@ -5,6 +5,8 @@ public enum CameraTarget: Sendable, Equatable {
     case country(String)
     case battle
     case overview
+    /// Bản đồ thế giới (chỉ khi người chơi chọn).
+    case world
 }
 
 public final class CameraDirector {
@@ -24,8 +26,8 @@ public final class CameraDirector {
     public init() {}
 
     /// Người chơi tự điều khiển (nil = kéo tay, giữ nguyên chỗ đang xem).
-    public func takeManual(_ target: CameraTarget?) {
-        manual = (target, clock + CameraDirector.manualHold)
+    public func takeManual(_ target: CameraTarget?, hold: Double = CameraDirector.manualHold) {
+        manual = (target, clock + hold)
     }
 
     public func onBattle() { battleIntroUntil = clock + CameraDirector.battleIntro }

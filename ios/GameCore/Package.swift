@@ -8,7 +8,7 @@ let package = Package(
     platforms: [.iOS(.v17), .macOS(.v14)],
     products: [.library(name: "GameCore", targets: ["GameCore"])],
     targets: [
-        .target(name: "GameCore", resources: [.copy("Resources/local-maps.json"), .copy("Resources/europe-grid.json")]),
+        .target(name: "GameCore", resources: [.copy("Resources/local-maps.json"), .copy("Resources/europe-grid.json"), .copy("Resources/world-grid.json")]),
         .testTarget(name: "GameCoreTests", dependencies: ["GameCore"]),
     ]
 )
