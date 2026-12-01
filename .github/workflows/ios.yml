@@ -99,11 +99,12 @@ jobs:
           for i in $(seq 1 40); do
             sleep 6
             xcrun simctl spawn "$IPAD" launchctl list | grep -q tinyswordsaoe || { echo "APP DA THOAT sau $((i*6))s"; break; }
-            xcrun simctl spawn "$IPAD" log show --last 10s --predicate 'eventMessage CONTAINS "MONKEY done"' --style compact | grep -q "MONKEY done" && { echo "MONKEY xong"; break; }
+            xcrun simctl spawn "$IPAD" log show --last 10s --predicate 'eventMessage CONTAINS "MONKEY done"' --style compact | grep -q "TinySwordsAOE.*MONKEY done" && { echo "MONKEY xong sau $((i*6))s"; break; }
           done
           xcrun simctl io "$IPAD" screenshot shots/ipad-monkey.png || true
           xcrun simctl spawn "$IPAD" log show --start "$(date -u -r $START '+%Y-%m-%d %H:%M:%S')" --predicate 'process == "TinySwordsAOE"' --style compact > /tmp/full.txt || true
-          grep -E "MONKEY|Fatal|fatal|crash|Terminating|exception" /tmp/full.txt | tail -80 > shots/ipad-monkey.txt
+          grep -E "MONKEY (start|panel|pick|stance|zoom|country|foreign|done|no view)|Fatal|fatal|crash|Terminating|exception" /tmp/full.txt > shots/ipad-monkey.txt
+          echo "--- dòng cuối:" >> shots/ipad-monkey.txt; grep MONKEY /tmp/full.txt | tail -5 >> shots/ipad-monkey.txt
           tail -40 shots/ipad-monkey.txt
           for f in ~/Library/Logs/DiagnosticReports/*TinySwords*; do [ -f "$f" ] && head -c 30000 "$f" > "shots/crash-$(basename "$f").txt" && echo "CRASH $f"; done
           true
