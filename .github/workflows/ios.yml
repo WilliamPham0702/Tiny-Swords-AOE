@@ -64,8 +64,22 @@ jobs:
             xcrun simctl io "$UDID" screenshot "shots/iphone-$D.png"
           done
           xcrun simctl spawn "$UDID" log show --last 1m --predicate 'process == "TinySwordsAOE"' --style compact | tail -50 > shots/app-log.txt || true
+      - name: Build file .ipa chưa ký
+        run: |
+          cd ios
+          xcodebuild -project TinySwordsAOE.xcodeproj -scheme TinySwordsAOE -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" CURRENT_PROJECT_VERSION=${{ github.run_number }} build > device.log 2>&1 || { grep -n "error:" device.log | head -60; tail -40 device.log; exit 1; }
+          tail -5 device.log
+          mkdir -p Payload
+          cp -R build/Build/Products/Release-iphoneos/TinySwordsAOE.app Payload/
+          zip -qr ../shots/TinySwordsAOE-unsigned.ipa Payload
+          MSG=$(git log -1 --pretty=%s | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read().strip()))')
+          VER=$(grep -m1 MARKETING_VERSION project.yml | sed -E 's/.*"(.*)".*/\1/')
+          printf '{"version":"%s","build":%s,"ipa":"TinySwordsAOE-unsigned.ipa","notes":%s}\n' "$VER" "${{ github.run_number }}" "$MSG" > ../shots/update.json
       - name: Chạy trên iPad giả lập, chạm khắp nơi để bắt lỗi văng
         continue-on-error: true
+        timeout-minutes: 14
         run: |
           IPAD=$(xcrun simctl list devices available -j | python3 -c '
           import json, sys
@@ -83,9 +97,10 @@ jobs:
           done
           xcrun simctl terminate "$IPAD" com.williampham.tinyswordsaoe || true
           cd ios
-          xcodebuild test -project TinySwordsAOE.xcodeproj -scheme TinySwordsAOE -destination "id=$IPAD" \
-            -derivedDataPath build-ui -only-testing:TinySwordsAOEUITests CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO \
-            > ../shots/ipad-uitest.txt 2>&1; RC=$?
+          set -o pipefail
+          timeout 600 xcodebuild test -project TinySwordsAOE.xcodeproj -scheme TinySwordsAOE -destination "platform=iOS Simulator,id=$IPAD" \
+            -derivedDataPath build -only-testing:TinySwordsAOEUITests CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee ../shots/ipad-uitest.txt | grep -E "TAP ok|BTN ok|ROUND|văng|error:|Test Case|\*\*" ; RC=$?
           cd ..
           grep -nE "error|failed|Fail|văng|ROUND|passed|Crash" shots/ipad-uitest.txt | tail -60 || true
           mkdir -p shots/crash
@@ -94,19 +109,6 @@ jobs:
           for f in shots/crash/*; do [ -f "$f" ] && head -c 20000 "$f" > "shots/crash-$(basename "$f").txt"; done
           echo "UITEST_RC=$RC"
           exit $RC
-      - name: Build file .ipa chưa ký
-        run: |
-          cd ios
-          xcodebuild -project TinySwordsAOE.xcodeproj -scheme TinySwordsAOE -configuration Release \
-            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" CURRENT_PROJECT_VERSION=${{ github.run_number }} build > device.log 2>&1 || { grep -n "error:" device.log | head -60; tail -40 device.log; exit 1; }
-          tail -5 device.log
-          mkdir -p Payload
-          cp -R build/Build/Products/Release-iphoneos/TinySwordsAOE.app Payload/
-          zip -qr ../shots/TinySwordsAOE-unsigned.ipa Payload
-          MSG=$(git log -1 --pretty=%s | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read().strip()))')
-          VER=$(grep -m1 MARKETING_VERSION project.yml | sed -E 's/.*"(.*)".*/\1/')
-          printf '{"version":"%s","build":%s,"ipa":"TinySwordsAOE-unsigned.ipa","notes":%s}\n' "$VER" "${{ github.run_number }}" "$MSG" > ../shots/update.json
       # Ảnh chụp đẩy lên nhánh riêng `ci-screens` (chỉ có ảnh, ghi đè mỗi lần) để xem nhanh không cần tải gói.
       - name: Đăng ảnh chụp lên nhánh ci-screens
         if: always() && github.event_name != 'pull_request'

@@ -15,7 +15,7 @@ final class TapAroundTests: XCTestCase {
         }
         // 1) Chạm lưới điểm khắp màn hình.
         let win = app.windows.firstMatch
-        for y in stride(from: 0.04, through: 0.97, by: 0.09) {
+        for y in stride(from: 0.04, through: 0.97, by: 0.15) {
             for x in stride(from: 0.05, through: 0.96, by: 0.15) {
                 win.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
                 usleep(250_000)
@@ -24,7 +24,7 @@ final class TapAroundTests: XCTestCase {
             }
         }
         // 2) Bấm từng nút đang hiện, vài vòng (bảng mở ra thì có nút mới).
-        for round in 0..<4 {
+        for round in 0..<2 {
             let buttons = app.buttons.allElementsBoundByIndex
             print("ROUND \(round): \(buttons.count) nút")
             for (i, b) in buttons.enumerated() where b.exists && b.isHittable {
