@@ -26,7 +26,7 @@ final class GameRulesTests: XCTestCase {
         let m = try XCTUnwrap(EuropeMap.shared)
         let match = createMatch(seed: 12345, playable: playableCountries.map(\.code), geo: EuropeGeo(m))
         XCTAssertEqual(match.countries.map(\.code), ["DEU", "FRA", "GBR", "ESP", "ITA"])
-        XCTAssertEqual(match.countries.map(\.speed), [90, 95, 105, 100, 110])
+        XCTAssertEqual(match.countries.map(\.speed), [100, 100, 100, 100, 100])
         XCTAssertEqual(match.viewer, "ESP")
 
         let path = { (a: String, b: String) -> Int in
@@ -128,7 +128,6 @@ final class KingdomTests: XCTestCase {
         XCTAssertEqual(t.count(.barracks), 0)
         XCTAssertEqual(t.workerCap, 2)
         XCTAssertEqual(f.economy[me]!.soldiers, 0)
-        XCTAssertEqual(t.soldierCap, 12)
         // Vốn đầu ván đủ xây doanh trại, sau đó hết tiền.
         XCTAssertEqual(f.perform(me, .build(.barracks))?.level, 1)
         XCTAssertNil(f.perform(me, .build(.house)))
@@ -197,8 +196,9 @@ final class KingdomTests: XCTestCase {
         t.raise(castle)
         t.raise(castle)
         XCTAssertEqual(t.maxCount(.barracks), 3)
-        XCTAssertEqual(t.maxCount(.archery), 2)
-        XCTAssertEqual(t.maxCount(.tower), 1)
+        XCTAssertEqual(t.maxCount(.archery), 3)
+        XCTAssertEqual(t.maxCount(.tower), 3)
+        XCTAssertEqual(BuildingKind.castle.maxLevel, 10)
         var e = Economy()
         e.wood = 5000
         e.meat = 5000
@@ -311,12 +311,24 @@ final class UnitsTests: XCTestCase {
         s.setKingStars(3)
         XCTAssertEqual(s.auraRadius, 2.8, accuracy: 0.001)
         for _ in 0..<4 { s.addSoldier(.archer) }
-        var escorted = false
-        for _ in 0..<1200 {
-            s.step(0.1, war: false)
-            if s.soldiers.contains(where: { $0.state == .escort }) { escorted = true }
+        for _ in 0..<2 { s.addSoldier(.warrior) }
+        // Tuần tra (mặc định): không ai tự thành cận vệ.
+        for _ in 0..<300 { s.step(0.1, war: false) }
+        XCTAssertFalse(s.soldiers.contains { $0.state == .escort })
+        // Bảo vệ Vua: cả loại Cung thủ đi vòng quanh Vua, Kiếm sĩ vẫn tuần tra.
+        s.modes[.archer] = .guardKing
+        for _ in 0..<300 { s.step(0.1, war: false) }
+        let guards = s.soldiers.filter { $0.state == .escort }
+        XCTAssertEqual(guards.count, 4)
+        XCTAssertTrue(guards.allSatisfy { $0.type == .archer })
+        if let k = s.king {
+            let c = k.onWall ? s.gate : k.pos
+            XCTAssertTrue(guards.allSatisfy { hypot($0.x - c.x, $0.y - c.y) < 4 })
         }
-        XCTAssertTrue(escorted)
+        s.modes[.archer] = .fight
+        s.step(0.1, war: false)
+        XCTAssertFalse(s.soldiers.contains { $0.state == .escort })
+        XCTAssertEqual(UnitMode.guardKing.title, "Bảo vệ Vua")
         // Dời thành: lính lấy cổng mới làm nhà.
         s.moveCastle(to: (s.castle.col + 1, s.castle.row))
         XCTAssertTrue(s.soldiers.allSatisfy { $0.home == s.gate })

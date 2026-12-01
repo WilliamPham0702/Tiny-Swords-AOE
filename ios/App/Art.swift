@@ -175,6 +175,8 @@ enum Art {
 
     private static let gold: [Character: UInt32] = [
         "o": 0x3B2410, "y": 0xFFD23F, "h": 0xFFF09A, "d": 0xD6961E, "r": 0xE2504C, "b": 0x50A3FF,
+        // Sao đỏ ruby cho cấp 6 đến 10.
+        "Y": 0xFF5A7A, "H": 0xFFC2D0, "D": 0xB0204A,
     ]
 
     /// Vương miện pixel 17 x 11: ba mũi có ngọc, vành có ngọc đỏ, xanh.
@@ -227,14 +229,22 @@ enum Art {
     }()
 
     static let starImage: UIImage = pixelArt(starRows, gold)
+    static let rubyStarRows: [String] = starRows.map { String($0.map { "yhd".contains($0) ? Character($0.uppercased()) : $0 }) }
+    static let rubyStarImage: UIImage = pixelArt(rubyStarRows, gold)
+
+    /// Sao thứ `i` (từ 0) khi có `n` sao: hiện tối đa 5 sao, từ 6 sao trở lên `n - 5` sao đầu đổi màu đỏ ruby.
+    static func isRuby(_ i: Int, of n: Int) -> Bool { i < n - 5 }
 
     private static var starRowCache: [Int: SKTexture] = [:]
 
-    /// Hàng `n` ngôi sao sát nhau (mỗi sao 13 điểm ảnh, cách 1). n = 0 trả về nil.
+    /// Hàng sao (mỗi sao 13 điểm ảnh, cách 1). Tối đa 5 sao; cấp 6 đến 10 đổi màu sao đầu. n = 0 trả về nil.
     static func stars(_ n: Int) -> SKTexture? {
         guard n > 0 else { return nil }
         if let t = starRowCache[n] { return t }
-        let rows = starRows.map { r in Array(repeating: r, count: n).joined(separator: ".") }
+        let shown = min(n, 5)
+        let rows = (0..<starRows.count).map { y in
+            (0..<shown).map { i in isRuby(i, of: n) ? rubyStarRows[y] : starRows[y] }.joined(separator: ".")
+        }
         let t = SKTexture(image: pixelArt(rows, gold))
         t.filteringMode = .nearest
         starRowCache[n] = t

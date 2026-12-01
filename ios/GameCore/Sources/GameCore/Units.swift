@@ -99,6 +99,24 @@ public struct SimGrid {
     }
 }
 
+/// Chế độ của một loại lính (người chơi chọn cho cả loại).
+public enum UnitMode: String, CaseIterable, Sendable {
+    /// Chiến đấu: thấy xa, đuổi xa, rảnh là đi săn quái khắp lãnh thổ.
+    case fight
+    /// Bảo vệ Vua: đi vòng quanh Vua canh gác, chỉ đánh quái lại gần Vua.
+    case guardKing
+    /// Tuần tra: đi dạo trong lãnh thổ, chỉ đánh quái lọt vào tầm mắt.
+    case patrol
+
+    public var title: String {
+        switch self {
+        case .fight: return "Chiến đấu"
+        case .guardKing: return "Bảo vệ Vua"
+        case .patrol: return "Tuần tra"
+        }
+    }
+}
+
 /// Thông số (đơn vị ô, giây).
 /// Cá tính từng loại lính: tầm nhìn, đuổi xa bao nhiêu, chạy nhanh bao nhiêu, hay đi săn quái cỡ nào.
 public struct Temper: Sendable {
@@ -184,6 +202,11 @@ public final class LocalSim {
     }
 
     public var soldiers: [SimUnit] { units.filter { $0.kind == .soldier } }
+    /// Chế độ từng loại lính (mặc định Tuần tra).
+    public var modes: [SoldierType: UnitMode] = [:]
+    public func mode(_ t: SoldierType?) -> UnitMode { t.flatMap { modes[$0] } ?? .patrol }
+    /// Đồng hồ mô phỏng (giây) cho vòng đi canh quanh Vua.
+    private var clock = 0.0
     public var villagers: [SimUnit] { units.filter { $0.kind == .villager } }
 
     /// Chỗ làm của từng việc (ô, toạ độ giữa ô): rừng, ruộng, mỏ vàng, mỏ đá; săn cừu thì đuổi theo cừu.
@@ -311,7 +334,8 @@ public final class LocalSim {
     /// Bán kính vòng hào quang dưới chân Vua (ô): sao càng nhiều vòng càng rộng.
     public var auraRadius: Double {
         guard let k = king, k.state != .dead else { return 0 }
-        return 1.6 + 0.4 * Double(k.stars)
+        let st = Double(k.stars)
+        return 1.6 + 0.4 * min(st, 5) + 0.15 * max(0, st - 5)
     }
 
     /// Tâm vòng hào quang.
@@ -425,6 +449,7 @@ public final class LocalSim {
 
     /// Bước mô phỏng. `war`: nước này đang trong một lượt đánh (tập hợp trước thành).
     public func step(_ dt: Double, war: Bool) {
+        clock += dt
         for u in units {
             u.swing = max(0, u.swing - dt)
             u.cooldown = max(0, u.cooldown - dt)
@@ -629,10 +654,18 @@ public final class LocalSim {
             stepOrdered(u, dt)
             return
         }
-        var t = byId(u.target)
+        let mode = self.mode(u.type)
+        let k = king
+        let kingUp = k != nil && k!.state != .dead
         let castlePt = gate
-        if let tt = t, dist(tt.pos, castlePt) > tp.leash { t = nil }
-        if t == nil, let seen = nearest(u, .goblin, tp.sight), dist(seen.pos, castlePt) <= tp.leash { t = seen }
+        // Vùng đánh theo chế độ: Bảo vệ Vua lấy Vua làm tâm, vùng nhỏ; Chiến đấu vùng rộng, thấy xa.
+        let guarding = mode == .guardKing && kingUp
+        let center = guarding ? (k!.onWall ? gate : k!.pos) : castlePt
+        let leash = guarding ? 3.5 : mode == .fight ? tp.leash * 1.6 : tp.leash
+        let sight = guarding ? 3.0 : mode == .fight ? tp.sight * 1.5 : tp.sight
+        var t = byId(u.target)
+        if let tt = t, dist(tt.pos, center) > leash { t = nil }
+        if t == nil, let seen = nearest(u, .goblin, sight), dist(seen.pos, center) <= leash { t = seen }
         if let t {
             fight(u, t, tp, dt)
             return
@@ -677,47 +710,36 @@ public final class LocalSim {
             u.wait = rand.next() * 2
         }
 
-        // Hộ tống Vua.
-        u.escortCd = max(0, u.escortCd - dt)
-        let k = king
-        let kingUp = k != nil && k!.state != .dead
-        let maxGuards = SIM.escortMax + (k?.stars ?? 0)
-        if u.state == .escort {
-            u.wait -= dt
-            if !kingUp || u.wait <= 0 {
-                u.state = .rest
-                u.wait = 0.5
-                u.escortCd = SIM.escortCooldown
+        // Bảo vệ Vua: đi vòng quanh Vua canh gác (vòng chậm, nhiều lính thì xếp nhiều vòng).
+        if guarding, let k {
+            if u.state != .escort {
+                u.state = .escort
                 u.path = []
-            } else if let k {
-                // Chỗ đứng cố định theo id (không đổi khi lính khác vào / ra) quanh Vua.
-                let guards = units.filter { $0.state == .escort }.sorted { $0.id < $1.id }
-                let i = guards.firstIndex { $0 === u } ?? 0
-                let a = Double(i) / Double(max(1, guards.count)) * .pi * 2 + .pi / 2
-                let base = k.onWall ? gate : k.pos
-                let r = min(auraRadius * 0.75, k.onWall ? 1.2 : 1.4)
-                let slot = Pt(base.x + cos(a) * r, base.y + 0.4 + sin(a) * r * 0.6)
-                let d = dist(u.pos, slot)
-                // Trễ (hysteresis): xa hơn 0.5 ô mới đi, tới gần 0.12 ô mới dừng, nên không giật.
-                if d > 0.5 || (u.escortMoving && d > 0.12) {
-                    u.escortMoving = true
-                    let speed = max(SIM.soldierSpeed, k.moving ? SIM.kingSpeed * 1.6 : 0) * (d > 2 ? 1.3 : 1)
-                    moveTo(u, slot, speed, dt, free: true)
-                    if d - speed * dt < 0.12 { u.escortMoving = false }
-                } else {
-                    u.escortMoving = false
-                    u.faceLeft = k.faceLeft
-                }
-                return
             }
-        } else if kingUp, u.escortCd <= 0, inAura(u),
-                  units.filter({ $0.state == .escort }).count < maxGuards {
-            // Ai bước vào vòng hào quang thì thành cận vệ, theo Vua.
-            u.state = .escort
-            u.wait = SIM.escortFor
-            u.escortMoving = true
-            u.path = []
+            let guards = units.filter { $0.state == .escort }.sorted { $0.id < $1.id }
+            let i = guards.firstIndex { $0 === u } ?? 0
+            let perRing = 10
+            let ring = i / perRing
+            let inRing = min(perRing, guards.count - ring * perRing)
+            let spin = clock * 0.22 * (ring % 2 == 0 ? 1 : -1)
+            let a = Double(i % perRing) / Double(max(1, inRing)) * .pi * 2 + spin
+            let base = k.onWall ? gate : k.pos
+            let r = min(auraRadius * 0.8, 1.8) + 0.7 * Double(ring)
+            let slot = Pt(base.x + cos(a) * r, base.y + 0.4 + sin(a) * r * 0.6)
+            let d = dist(u.pos, slot)
+            if d > 0.08 {
+                // Xa thì chạy theo, gần thì bước chậm theo vòng canh.
+                let speed = d > 0.6 ? max(SIM.soldierSpeed, k.moving ? SIM.kingSpeed * 1.6 : 0) * (d > 2 ? 1.3 : 1) : SIM.soldierSpeed * 0.6
+                moveTo(u, slot, speed, dt, free: true)
+            } else {
+                u.faceLeft = k.faceLeft
+            }
             return
+        }
+        if u.state == .escort {
+            u.state = .rest
+            u.wait = 0.5
+            u.path = []
         }
 
         // Tuần tra.
@@ -731,8 +753,10 @@ public final class LocalSim {
         u.wait -= dt
         if u.wait > 0 { return }
         // Máu chiến: rảnh tay và còn khoẻ thì tự đi săn quái trong vùng.
-        if u.hp > u.maxHp * 0.7, rand.next() < tp.hunt,
-           let prey = nearest(u, .goblin, tp.leash), dist(prey.pos, castlePt) <= tp.leash {
+        // Chiến đấu: luôn đi săn khi còn khoẻ; Tuần tra: không đi săn, chỉ đánh quái lọt vào tầm mắt.
+        let huntChance = mode == .fight ? 1.0 : mode == .patrol ? 0 : tp.hunt
+        if u.hp > u.maxHp * (mode == .fight ? 0.5 : 0.7), rand.next() < huntChance,
+           let prey = nearest(u, .goblin, leash), dist(prey.pos, castlePt) <= leash {
             u.target = prey.id
             u.charge = 0
             return

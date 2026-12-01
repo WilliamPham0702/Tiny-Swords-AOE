@@ -81,6 +81,8 @@ struct UnitInfo: Equatable, Identifiable {
     var queueSeconds = 0
     /// Vì sao chưa luyện được.
     var needs: String?
+    /// Chế độ của loại lính này: Chiến đấu, Bảo vệ Vua, Tuần tra.
+    var mode = UnitMode.patrol
 }
 
 struct HUDSnapshot: Equatable {
@@ -172,6 +174,9 @@ final class GameScene: SKScene {
     private var touchStart: CGPoint?
     private var lastTouch: CGPoint?
     private var dragging = false
+    /// Kéo quá mép bản đồ riêng bao xa (điểm màn hình): đủ xa thì sang nước kề theo hướng kéo.
+    private var edgePull = CGVector.zero
+    static let crossPull: CGFloat = 150
     /// Giữ ngón trên một nhà của mình: đủ lâu thì nhấc nhà lên để kéo đi chỗ khác.
     private var pressId: Int?
     private var pressAt = 0.0
@@ -224,7 +229,11 @@ final class GameScene: SKScene {
         locals = [:]
         for mc in m.countries {
             let title = europe.info(mc.code)?.name ?? mc.code
-            if let lv = LocalView(code: mc.code, name: title, color: mc.color, viewer: mc.code == m.viewer) { locals[mc.code] = lv }
+            if let lv = LocalView(code: mc.code, name: title, color: mc.color, viewer: mc.code == m.viewer) {
+                // Máy: Kỵ thương đi săn, Cung thủ bảo vệ Vua, Kiếm sĩ tuần tra.
+                if mc.code != m.viewer { lv.sim.modes = [.lancer: .fight, .archer: .guardKing] }
+                locals[mc.code] = lv
+            }
         }
         overview.applyMatch(m)
         eliminatedCodes = []
@@ -546,6 +555,14 @@ final class GameScene: SKScene {
         return "🎁 +1000 gỗ, +1000 thịt, +500 vàng, +500 đá"
     }
 
+    /// Đổi chế độ cho cả một loại lính của nước bạn.
+    func setMode(_ type: SoldierType, _ mode: UnitMode) -> String? {
+        guard let m = match, let lv = locals[m.viewer] else { return nil }
+        lv.sim.modes[type] = mode
+        pushHUD()
+        return "\(type.title): \(mode.title)"
+    }
+
     /// Chia việc cho dân làng nước bạn.
     func setJobs(_ plan: [Job: Int]) {
         guard let m = match, let flow else { return }
@@ -735,6 +752,7 @@ final class GameScene: SKScene {
         touchStart = touches.first?.location(in: view)
         lastTouch = touchStart
         dragging = false
+        edgePull = .zero
         pressId = nil
         if (event?.allTouches?.count ?? 1) == 1, pick == nil, let t = touches.first, let m = match, space == m.viewer,
            flow?.alive.contains(m.viewer) == true, let lv = locals[m.viewer],
@@ -770,7 +788,61 @@ final class GameScene: SKScene {
         cam.position.x -= (p.x - last.x) * cam.xScale
         cam.position.y += (p.y - last.y) * cam.yScale
         lastTouch = p
+        let want = cam.position
         clampCamera()
+        // Bản đồ riêng: kéo quá mép thì sang bản đồ nước kề theo hướng đó.
+        if locals[space] != nil {
+            let ox = (want.x - cam.position.x) / cam.xScale, oy = (want.y - cam.position.y) / cam.yScale
+            edgePull.dx = abs(ox) > 0.5 ? edgePull.dx + ox : 0
+            edgePull.dy = abs(oy) > 0.5 ? edgePull.dy + oy : 0
+            if hypot(edgePull.dx, edgePull.dy) > GameScene.crossPull {
+                let pull = edgePull
+                edgePull = .zero
+                crossBorder(east: pull.dx, north: pull.dy)
+            }
+        }
+    }
+
+    /// Nước kề theo hướng (đông = +col, bắc = -row) tính bằng thủ đô trên bản đồ châu Âu; nil nếu không có nước nào phía đó.
+    private func neighbour(of code: String, east: CGFloat, north: CGFloat) -> String? {
+        guard let m = match, let here = europe.info(code)?.capital else { return nil }
+        let len = max(0.001, hypot(east, north))
+        let dx = Double(east / len), dy = Double(-north / len)
+        var best: (code: String, score: Double)?
+        for mc in m.countries where mc.code != code && locals[mc.code] != nil {
+            guard let c = europe.info(mc.code)?.capital else { continue }
+            let vx = Double(c.col - here.col), vy = Double(c.row - here.row)
+            let d = max(0.001, hypot(vx, vy))
+            let cos = (vx * dx + vy * dy) / d
+            guard cos > 0.35 else { continue }
+            let score = cos - d * 0.004
+            if best == nil || score > best!.score { best = (mc.code, score) }
+        }
+        return best?.code
+    }
+
+    /// Sang bản đồ nước kề: vào ở mép đối diện (kéo sang phải thì vào từ mép trái), giữ vị trí theo chiều còn lại.
+    private func crossBorder(east: CGFloat, north: CGFloat) {
+        guard !switching, let code = neighbour(of: space, east: east, north: north), let lv = locals[code] else {
+            onFlash?("Không có nước nào phía này")
+            return
+        }
+        let old = spaceSize
+        let fx = cam.position.x / max(1, old.width), fy = cam.position.y / max(1, old.height)
+        var c = CGPoint(x: fx * lv.width, y: fy * lv.height)
+        if abs(east) >= abs(north) {
+            c.x = east > 0 ? 0 : lv.width
+        } else {
+            c.y = north > 0 ? -lv.height : 0
+        }
+        dragging = false
+        touchStart = nil
+        lastTouch = nil
+        focusCode = code
+        director.takeManual(nil, hold: CameraDirector.manualHold)
+        fade(CamFrame(space: code, center: c, scale: localScale))
+        onFlash?("Sang \(countryName(code))")
+        pushHUD()
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -833,7 +905,7 @@ final class GameScene: SKScene {
             detail = o.kind == .barracks ? "\(now) · từ cấp 2 luyện thêm Kỵ thương" : now
             if o.level > 0 && next <= o.kind.maxLevel { detail += " · cấp \(next): \(Int(Town.spawnInterval(next))) giây" }
         } else if o.kind == .castle {
-            detail = "Lính tối đa \(t.soldierCap) · mỗi cấp mở loại nhà mới, xây thêm được nhiều nhà hơn"
+            detail = "Mua lính không giới hạn · mỗi cấp mở loại nhà mới, mỗi loại xây được số nhà bằng cấp Thành"
         } else if o.level == 0 && o.block != .limit {
             detail += " · có \(t.count(o.kind))/\(t.maxCount(o.kind))"
         }
@@ -935,6 +1007,7 @@ final class GameScene: SKScene {
                 u.hasHome = t.count(type.trainedAt) > 0
                 u.seconds = Int(Town.spawnInterval(homes.map(\.level).max() ?? 1))
                 u.queueSeconds = Int(t.queueSeconds(type).rounded(.up))
+                u.mode = locals[me]?.sim.mode(type) ?? .patrol
                 if !u.hasHome {
                     u.needs = "Cần \(type.trainedAt.title)"
                 } else if !u.canTrain {

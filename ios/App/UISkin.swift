@@ -257,6 +257,14 @@ struct PaperCard<Content: View>: View {
 
 /// Biểu tượng tài nguyên + số; số đỏ khi thiếu.
 struct Amount: View {
+    /// Số gọn cho HUD: 12345 thành "12.3k", 1234567 thành "1.2M", để HUD không tràn khi nhiều tiền.
+    static func short(_ v: Int) -> String {
+        let a = abs(v)
+        if a >= 1_000_000 { return String(format: "%.1fM", Double(v) / 1_000_000) }
+        if a >= 10_000 { return String(format: "%.1fk", Double(v) / 1000) }
+        return "\(v)"
+    }
+
     let icon: Int
     let value: Int
     var need: Int?
@@ -266,7 +274,7 @@ struct Amount: View {
     var body: some View {
         HStack(spacing: 3) {
             PixelIcon(image: Art.icon(icon), size: size)
-            let text = need.map { "\(min(value, $0))/\($0)" } ?? "\(value)"
+            let text = need.map { "\(Amount.short(min(value, $0)))/\(Amount.short($0))" } ?? Amount.short(value)
             let short = need.map { value < $0 } ?? false
             if onPaper {
                 Text(text)

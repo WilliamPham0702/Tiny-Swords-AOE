@@ -342,8 +342,11 @@ final class LocalView {
         }
     }
 
-    /// Cỡ thành chính theo cấp: mỗi cấp to thêm 7% (cấp 5 to gấp 1,28 lần cấp 1).
-    static func castleScaleAt(_ level: Int) -> CGFloat { castleScale * (1 + 0.07 * CGFloat(max(1, level) - 1)) }
+    /// Cỡ thành chính theo cấp: cấp 1 đến 5 mỗi cấp to thêm 7%, cấp 6 đến 10 mỗi cấp thêm 3%.
+    static func castleScaleAt(_ level: Int) -> CGFloat {
+        let l = CGFloat(max(1, level))
+        return castleScale * (1 + 0.07 * (min(l, 5) - 1) + 0.03 * max(0, l - 5))
+    }
 
     /// Sao cấp thành (1 đến 5) ngay trên mái thành, tên nước phía trên sao.
     private func placeCastleStars() {
@@ -431,6 +434,7 @@ final class LocalView {
                 celebrate(at: CGPoint(x: q.x, y: q.y - 70), text: "\(b.kind.title) lên \(b.level) sao!", big: false)
             }
         }
+        syncTraining(town)
     }
 
     // MARK: - Dời nhà (giữ rồi kéo)
@@ -608,7 +612,37 @@ final class LocalView {
         stars.position = pt(x, q.y - visibleH * 0.92 - 4)
         stars.zPosition = 1880
         n.addChild(stars)
+        if b.kind.trains {
+            // Bảng đếm ngược hàng chờ luyện lính (ẩn khi nhà không luyện gì).
+            let tag = SKLabelNode()
+            tag.name = "train"
+            tag.horizontalAlignmentMode = .center
+            tag.verticalAlignmentMode = .bottom
+            tag.position = pt(x, q.y - visibleH * 0.92 - 34)
+            tag.zPosition = 1890
+            tag.isHidden = true
+            n.addChild(tag)
+        }
         return n
+    }
+
+    private var trainText: [Int: String] = [:]
+
+    /// Đếm ngược trên nhà luyện: số lính còn chờ ra và giây tới lính kế tiếp, ví dụ "⏳ 7 · 5s".
+    private func syncTraining(_ town: Town) {
+        for b in town.buildings where b.kind.trains {
+            guard let tag = buildingNodes[b.id]?.node.childNode(withName: "train") as? SKLabelNode else { continue }
+            let text = town.trainingStatus(b.id).map { "⏳ \($0.left) · \(Int(ceil($0.next)))s" } ?? ""
+            if trainText[b.id] == text && tag.attributedText != nil { continue }
+            trainText[b.id] = text
+            tag.isHidden = text.isEmpty
+            tag.attributedText = NSAttributedString(string: text, attributes: [
+                .font: UIFont.systemFont(ofSize: 26, weight: .heavy),
+                .foregroundColor: SKColor(rgb: 0xFFE066),
+                .strokeColor: SKColor(rgb: 0x1B1B1B),
+                .strokeWidth: -7,
+            ])
+        }
     }
 
     /// Ảnh công trình theo màu đội (Đồn gác dùng tháp của bộ Knights; đội đen dùng tháp xanh tô tối).
@@ -679,9 +713,9 @@ final class LocalView {
     }
 
     /// Hiệu ứng thành theo sao: quầng sáng to dần, hạt lấp lánh dày hơn; 3 sao có vòng vàng quay,
-    /// 4 sao hạt chuyển vàng, 5 sao thêm tia sáng vàng sau thành.
+    /// 4 sao trở lên hạt chuyển vàng. Không còn tia sáng (user thấy xấu). Từ cấp 6 hiệu ứng không to thêm.
     private func applyCastleLevel() {
-        let l = CGFloat(castleLevel)
+        let l = CGFloat(min(castleLevel, 5))
         castleGlow.removeAction(forKey: "grow")
         castleGlow.run(.scale(to: 1 + 0.14 * (l - 1), duration: 0.6), withKey: "grow")
         if let e = castleSparks {
@@ -692,7 +726,6 @@ final class LocalView {
         }
         castleHalo.removeAllChildren()
         let p = castleOrigin
-        let roof = LocalView.visible["Castle"]!.1 * LocalView.castleScaleAt(castleLevel)
         if castleLevel >= 3 {
             // Vòng vàng chạy quanh chân thành.
             let ring = SKShapeNode(ellipseOf: CGSize(width: 250 + 20 * l, height: 90 + 6 * l))
@@ -704,7 +737,8 @@ final class LocalView {
             ring.zPosition = -84
             castleHalo.addChild(ring)
             ring.run(.repeatForever(.sequence([.fadeAlpha(to: 0.35, duration: 1.1), .fadeAlpha(to: 0.95, duration: 1.1)])))
-            for i in 0..<(castleLevel * 2) {
+            let dots = min(castleLevel, 5) * 2
+            for i in 0..<dots {
                 let dot = SKSpriteNode(texture: Art.spark)
                 dot.blendMode = .add
                 dot.color = SKColor(rgb: 0xFFE066)
@@ -714,34 +748,9 @@ final class LocalView {
                 ring.addChild(dot)
                 let w = (250 + 20 * l) / 2, h = (90 + 6 * l) / 2
                 let path = CGPath(ellipseIn: CGRect(x: -w, y: -h, width: w * 2, height: h * 2), transform: nil)
-                let start = Double(i) / Double(castleLevel * 2)
+                let start = Double(i) / Double(dots)
                 dot.run(.sequence([.wait(forDuration: start * 4), .repeatForever(.follow(path, asOffset: false, orientToPath: false, duration: 4))]))
             }
-        }
-        if castleLevel >= 5 {
-            // Tia sáng vàng xoay chậm sau thành.
-            let rays = SKNode()
-            rays.position = pt(p.x, p.y - roof * 0.55)
-            rays.zPosition = (p.y - 1) / 10 - 0.5
-            castleHalo.addChild(rays)
-            for i in 0..<8 {
-                let ray = SKSpriteNode(color: SKColor(rgb: 0xFFE9A0, alpha: 0.22), size: CGSize(width: 26, height: 360))
-                ray.anchorPoint = CGPoint(x: 0.5, y: 0)
-                ray.zRotation = CGFloat(i) * .pi / 4
-                ray.blendMode = .add
-                rays.addChild(ray)
-            }
-            rays.run(.repeatForever(.rotate(byAngle: .pi * 2, duration: 24)))
-            rays.run(.repeatForever(.sequence([.fadeAlpha(to: 0.5, duration: 1.6), .fadeAlpha(to: 1, duration: 1.6)])))
-            let gold = SKSpriteNode(texture: Art.glow)
-            gold.color = SKColor(rgb: 0xFFD23F)
-            gold.colorBlendFactor = 1
-            gold.blendMode = .add
-            gold.alpha = 0.45
-            gold.setScale(2.2)
-            gold.position = rays.position
-            gold.zPosition = rays.zPosition - 0.1
-            castleHalo.addChild(gold)
         }
     }
 

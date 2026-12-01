@@ -81,6 +81,7 @@ final class GameModel: ObservableObject {
     func goHome() { scene.goHome() }
     func train(_ t: SoldierType, _ n: Int) { if let msg = scene.train(t, n) { flash(msg) } }
     func research(_ t: SoldierType) { if let msg = scene.research(t) { flash(msg) } }
+    func setMode(_ t: SoldierType, _ m: UnitMode) { if let msg = scene.setMode(t, m) { flash(msg) } }
     func overview() { scene.showOverview() }
     func focus(_ code: String) { scene.focus(code) }
 
@@ -111,6 +112,8 @@ struct GameView: View {
     @State private var showBuild = false
     @State private var showArmy = false
     @State private var mapOpen = true
+    /// Bề rộng màn hình (đo từ HUD): mọi bảng gỗ bị chặn không rộng hơn, để không đẩy cả giao diện lệch ra hai mép.
+    @State private var screenW: CGFloat = 390
 
     private var panelOpen: Bool { showBuild || model.upgrade != nil || model.unitPanel != nil || model.jobsOpen }
 
@@ -118,10 +121,15 @@ struct GameView: View {
         ZStack(alignment: .bottom) {
             SpriteView(scene: model.scene, preferredFramesPerSecond: 60, options: [.ignoresSiblingOrder])
                 .ignoresSafeArea()
+            // Khung cố định đúng bề rộng màn hình: HUD, bản đồ nhỏ, thanh nút không bao giờ đẩy nhau tràn ra hai mép
+            // (lỗi lệch icon sau khi ra bản đồ lớn rồi về).
+            GeometryReader { g in
+            let mapW = min(150, max(96, g.size.width * 0.33))
             VStack(spacing: 6) {
                 HStack(alignment: .top, spacing: 6) {
                     VStack(alignment: .leading, spacing: 4) {
                         TopHUD(hud: model.hud)
+                            .frame(maxWidth: max(120, g.size.width - mapW - 40), alignment: .leading)
                         if !model.hud.status.isEmpty {
                             Text(model.hud.status)
                                 .font(.system(size: 12, weight: .heavy, design: .rounded))
@@ -136,7 +144,7 @@ struct GameView: View {
                     }
                     Spacer(minLength: 0)
                     if mapOpen {
-                        MiniMapView(hud: model.hud, onTap: { model.overview() }, onFocus: { model.focus($0) }, onZoom: { model.scene.zoomStep($0) })
+                        MiniMapView(hud: model.hud, width: mapW, onTap: { model.overview() }, onFocus: { model.focus($0) }, onZoom: { model.scene.zoomStep($0) })
                             .overlay(alignment: .topLeading) {
                                 IconButton(size: 22, red: true, action: { mapOpen = false }) {
                                     Image(systemName: "minus").font(.system(size: 11, weight: .black)).outlined()
@@ -155,27 +163,35 @@ struct GameView: View {
                 if model.hud.canCommand && !panelOpen && (showArmy || model.hud.pick != nil) { ArmyBar(model: model) }
                 bottomBar
             }
+            .frame(width: g.size.width, height: g.size.height)
+            .onAppear { screenW = g.size.width }
+            .onChange(of: g.size.width) { _, w in screenW = w }
+            }
             flashLayer
             if showBuild {
                 BuildPanel(model: model) { showBuild = false }
+                    .frame(maxWidth: max(200, screenW - 12))
                     .padding(.horizontal, 6)
                     .padding(.bottom, 4)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if let t = model.upgrade {
                 UpgradePanel(model: model, buildingId: t.id) { model.upgrade = nil }
+                    .frame(maxWidth: max(200, screenW - 12))
                     .padding(.horizontal, 6)
                     .padding(.bottom, 4)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if model.jobsOpen {
                 JobsPanel(model: model) { model.jobsOpen = false }
+                    .frame(maxWidth: max(200, screenW - 12))
                     .padding(.horizontal, 6)
                     .padding(.bottom, 4)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if let t = model.unitPanel {
                 UnitPanel(model: model, type: t) { model.unitPanel = nil }
+                    .frame(maxWidth: max(200, screenW - 12))
                     .padding(.horizontal, 6)
                     .padding(.bottom, 4)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -357,7 +373,7 @@ struct TopHUD: View {
                 }
                 HStack(spacing: 2) {
                     PixelIcon(image: Art.icon(5), size: 18)
-                    Text("\(hud.army.reduce(0, +))/\(hud.soldierCap)")
+                    Text(Amount.short(hud.army.reduce(0, +)))
                         .font(.system(size: 13, weight: .heavy, design: .rounded).monospacedDigit())
                         .foregroundStyle(Ink.dark)
                         .lineLimit(1)
@@ -383,6 +399,7 @@ struct TopHUD: View {
 /// Hai kính lúp ở góc dưới để thu nhỏ, phóng to qua 5 mức.
 struct MiniMapView: View {
     let hud: HUDSnapshot
+    var width: CGFloat = 150
     let onTap: () -> Void
     let onFocus: (String) -> Void
     let onZoom: (Int) -> Void
@@ -392,7 +409,7 @@ struct MiniMapView: View {
         let cols = CGFloat(map?.cols ?? 888), rows = CGFloat(map?.rows ?? 569)
         // Chỉ vẽ vùng quanh 5 nước trong trận để các điểm đánh dấu tách nhau, dễ chạm.
         let reg = MiniMapView.region(hud.dots, cols: cols, rows: rows)
-        let w: CGFloat = 150, h = w * reg.height / reg.width
+        let w: CGFloat = width, h = w * reg.height / reg.width
         let s = w / reg.width
         Image(uiImage: MiniMapView.crop(reg, cols: cols))
             .interpolation(.none)
@@ -482,12 +499,45 @@ struct MiniMapView: View {
 
 /// Hàng chọn quân gọn (mở bằng nút kiếm ở thanh dưới): Vua, Dân làng, Kiếm sĩ, Cung thủ, Kỵ thương, Tất cả lính.
 /// Mỗi ô vuông nhỏ có số ở góc. Đang chọn thì chạm bản đồ để cắm cờ, quân đi tới đó.
+/// Chọn chế độ cho cả một loại lính: Chiến đấu, Bảo vệ Vua, Tuần tra (nút gỗ, nút đang chọn màu đỏ).
+struct ModePicker: View {
+    @ObservedObject var model: GameModel
+    let type: SoldierType
+    let mode: UnitMode
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(UnitMode.allCases, id: \.self) { m in
+                Button { model.setMode(type, m) } label: {
+                    HStack(spacing: 3) {
+                        Text(icon(m)).font(.system(size: 12))
+                        Text(m.title).font(.system(size: 11, weight: .heavy, design: .rounded)).lineLimit(1).outlined()
+                    }
+                }
+                .buttonStyle(GameButtonStyle(red: m == mode))
+                .accessibilityLabel("\(type.title): \(m.title)")
+            }
+        }
+    }
+
+    private func icon(_ m: UnitMode) -> String {
+        switch m {
+        case .fight: return "⚔️"
+        case .guardKing: return "👑"
+        case .patrol: return "🚩"
+        }
+    }
+}
+
 struct ArmyBar: View {
     @ObservedObject var model: GameModel
 
     var body: some View {
         let h = model.hud
         VStack(spacing: 6) {
+            if let t = h.pick?.soldierType, let u = h.units.first(where: { $0.type == t }) {
+                ModePicker(model: model, type: t, mode: u.mode)
+            }
             if let p = h.pick {
                 HStack(spacing: 8) {
                     Text(h.onOwnMap ? hint(p) : "Đang về nước bạn…")
@@ -754,8 +804,18 @@ struct UpgradePanel: View {
             // Giá, Thăng cấp và Phá dỡ cùng một dòng.
             HStack(spacing: 8) {
                 if let c = row.cost {
-                    Amount(icon: 2, value: h.myWood, need: c.wood, size: 20, onPaper: false)
-                    Amount(icon: 4, value: h.myMeat, need: c.meat, size: 20, onPaper: false)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 8) {
+                            Amount(icon: 2, value: h.myWood, need: c.wood, size: 18, onPaper: false)
+                            Amount(icon: 4, value: h.myMeat, need: c.meat, size: 18, onPaper: false)
+                        }
+                        if c.gold > 0 || c.stone > 0 {
+                            HStack(spacing: 8) {
+                                Amount(icon: 3, value: h.myGold, need: c.gold, size: 18, onPaper: false)
+                                Amount(icon: 13, value: h.myStone, need: c.stone, size: 18, onPaper: false)
+                            }
+                        }
+                    }
                     Spacer(minLength: 0)
                     Button { model.perform(row.action) } label: {
                         Text("Thăng cấp \(row.level + 1)").font(.system(size: 14, weight: .heavy, design: .rounded)).outlined()
@@ -877,7 +937,7 @@ struct TrainCard: View {
                 if let needs = u.needs {
                     Text(needs).font(.system(size: 12, weight: .bold, design: .rounded)).foregroundStyle(Ink.soft)
                 } else if u.maxTrain == 0 {
-                    Text(room == 0 ? "Hết chỗ cho lính: xây thêm Nhà dân hoặc lên cấp Thành" : "Chưa đủ gỗ, thịt để mua")
+                    Text("Chưa đủ tài nguyên để mua")
                         .font(.system(size: 12, weight: .bold, design: .rounded))
                         .foregroundStyle(Ink.bad)
                 } else {
@@ -940,6 +1000,7 @@ struct UnitPanel: View {
                         }
                     }
                 }
+                ModePicker(model: model, type: type, mode: u.mode)
                 HStack(spacing: 8) {
                     if let c = u.upgrade {
                         VStack(alignment: .leading, spacing: 3) {
@@ -1058,8 +1119,8 @@ struct StarRow: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            ForEach(0..<max(0, count), id: \.self) { _ in
-                Image(uiImage: Art.starImage).interpolation(.none).resizable().frame(width: size, height: size)
+            ForEach(0..<max(0, min(count, 5)), id: \.self) { i in
+                Image(uiImage: Art.isRuby(i, of: count) ? Art.rubyStarImage : Art.starImage).interpolation(.none).resizable().frame(width: size, height: size)
             }
         }
     }
