@@ -102,7 +102,10 @@ struct GameView: View {
                             .allowsHitTesting(false)
                     }
                     Spacer(minLength: 0)
-                    MiniMapView(hud: model.hud) { model.overview() }
+                    VStack(alignment: .trailing, spacing: 6) {
+                        MiniMapView(hud: model.hud) { model.overview() }
+                        ZoomBar(level: model.hud.zoom) { model.scene.zoomTo($0) }
+                    }
                 }
                 .padding(.horizontal, 8)
                 Spacer(minLength: 0)
@@ -125,6 +128,8 @@ struct GameView: View {
         switch args[i + 1] {
         case "build": showBuild = true
         case "army": model.scene.demoCommand()
+        case "world": model.scene.zoomTo(3)
+        case "unit": model.scene.zoomTo(0)
         default: break
         }
     }
@@ -533,5 +538,36 @@ struct BuildRowView: View {
         }
         .padding(.vertical, 2)
         .opacity(row.status != nil && row.status != "Cấp tối đa" ? 0.7 : 1)
+    }
+}
+
+
+/// Thanh zoom bên phải: 4 cấp từ gần tới xa. Chạm để nhảy cấp; hoặc dùng hai ngón chụm/mở trên bản đồ
+/// để zoom liền mạch qua các cấp.
+struct ZoomBar: View {
+    let level: Int
+    let onPick: (Int) -> Void
+    private let items: [(icon: String, title: String)] = [("figure.fencing", "Lính"), ("house.lodge.fill", "Nước"), ("map.fill", "Vùng"), ("globe.europe.africa.fill", "Thế giới")]
+
+    var body: some View {
+        VStack(spacing: 2) {
+            Image(systemName: "plus.magnifyingglass").font(.system(size: 11, weight: .bold)).foregroundStyle(.white.opacity(0.7))
+            ForEach(items.indices, id: \.self) { i in
+                Button { onPick(i) } label: {
+                    VStack(spacing: 1) {
+                        Image(systemName: items[i].icon).font(.system(size: 15, weight: .semibold))
+                        Text(items[i].title).font(.system(size: 9, weight: .bold)).lineLimit(1).fixedSize()
+                    }
+                    .foregroundStyle(level == i ? Color(rgb: 0x3A2A10) : .white)
+                    .frame(width: 50, height: 40)
+                    .background(level == i ? gold : Color(rgb: 0x14232E, opacity: 0.85), in: RoundedRectangle(cornerRadius: 7))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Zoom \(items[i].title)")
+            }
+            Image(systemName: "minus.magnifyingglass").font(.system(size: 11, weight: .bold)).foregroundStyle(.white.opacity(0.7))
+        }
+        .padding(4)
+        .background(Color(rgb: 0x0B151B, opacity: 0.55), in: RoundedRectangle(cornerRadius: 10))
     }
 }
