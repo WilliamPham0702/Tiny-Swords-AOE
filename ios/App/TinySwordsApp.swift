@@ -350,7 +350,7 @@ struct SmallButton: View {
 }
 
 /// Bản đồ nhỏ cả thế giới: chấm màu ở thủ đô 5 nước (vòng vàng là nước của bạn), khung trắng là chỗ đang xem.
-/// Hai góc có kính lúp: phóng to (vào gần) và thu nhỏ (ra xa) qua 5 mức: Toàn thế giới, Châu lục,
+/// Hai góc dưới có kính lúp: thu nhỏ (ra xa, bên trái) và phóng to (vào gần, bên phải) qua 5 mức: Toàn thế giới, Châu lục,
 /// Vùng đất 5 nước, Quốc gia, Bản đồ vùng game. Chạm vào giữa bản đồ để xem vùng 5 nước.
 struct MiniMapView: View {
     let hud: HUDSnapshot
@@ -384,8 +384,9 @@ struct MiniMapView: View {
                 .clipped()
                 .contentShape(Rectangle())
                 .onTapGesture(perform: onTap)
-                .overlay(alignment: .topLeading) { lens("plus.magnifyingglass", "Phóng to") { onZoom(-1) } }
+                // Thu nhỏ (ra xa) ở góc dưới bên trái, phóng to (vào gần) ở góc dưới bên phải.
                 .overlay(alignment: .bottomLeading) { lens("minus.magnifyingglass", "Thu nhỏ") { onZoom(1) } }
+                .overlay(alignment: .bottomTrailing) { lens("plus.magnifyingglass", "Phóng to") { onZoom(-1) } }
                 .padding(3)
                 .background(Color(rgb: 0x0B151B, opacity: 0.85))
                 .overlay(Rectangle().stroke(Color(rgb: 0x9FD3EA), lineWidth: 1.5))
