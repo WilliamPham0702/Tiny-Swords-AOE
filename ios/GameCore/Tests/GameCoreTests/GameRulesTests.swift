@@ -65,12 +65,30 @@ final class GameRulesTests: XCTestCase {
     func testVillagerJobsAndYields() {
         var e = Economy()
         e.workers = 6
-        XCTAssertEqual(e.jobs(), [.wood: 2, .farm: 1, .hunt: 1, .gold: 1, .stone: 1])
+        // Tự động: đủ 6 dân, có người làm gỗ và thịt; thiếu gỗ thì dồn người sang gỗ.
+        XCTAssertEqual(e.jobs().values.reduce(0, +), 6)
+        XCTAssertGreaterThan(e.jobs()[.wood] ?? 0, 0)
+        XCTAssertGreaterThan((e.jobs()[.farm] ?? 0) + (e.jobs()[.hunt] ?? 0), 0)
+        var poor = e
+        poor.wood = 0
+        poor.meat = 2000
+        poor.gold = 2000
+        poor.stone = 2000
+        XCTAssertGreaterThanOrEqual(poor.jobs()[.wood] ?? 0, 4)
+        var rich = e
+        rich.wood = 3000
+        rich.meat = 3000
+        rich.gold = 0
+        rich.stone = 0
+        XCTAssertGreaterThanOrEqual((rich.jobs()[.gold] ?? 0) + (rich.jobs()[.stone] ?? 0), 4)
         e.jobPlan = [.gold: 3, .stone: 3]
         XCTAssertEqual(e.jobs()[.gold], 3)
         XCTAssertEqual(e.jobs()[.wood] ?? 0, 0)
         e.workers = 7
-        XCTAssertEqual(e.jobs()[.wood], 1)
+        // Dân dư ngoài kế hoạch tự làm tài nguyên đang ít nhất (đầu ván: thịt).
+        XCTAssertEqual(e.jobs()[.gold], 3)
+        XCTAssertEqual(e.jobs().values.reduce(0, +), 7)
+        XCTAssertEqual((e.jobs()[.farm] ?? 0) + (e.jobs()[.hunt] ?? 0), 1)
         let match = createMatch(seed: 7, playable: playableCountries.map(\.code))
         let flow = MatchFlow(setup: match, travelTiles: { _, _ in 40 }, rand: Mulberry32(1))
         flow.setJobs(match.viewer, [.gold: 1, .stone: 1])
@@ -96,6 +114,35 @@ final class GameRulesTests: XCTestCase {
         XCTAssertEqual(flow.phase, .war)
         XCTAssertEqual(started?.attacker, me)
         XCTAssertEqual(started?.defender, near)
+        XCTAssertEqual(flow.stance(me), .attack)
+        // Đi đánh: chỉ còn 1/3 lính ở nhà.
+        XCTAssertEqual(flow.homeShare(me), 1.0 / 3, accuracy: 0.001)
+    }
+
+    func testStanceTargetAndGuards() {
+        let match = createMatch(seed: 7, playable: playableCountries.map(\.code))
+        let me = match.viewer
+        let others = match.countries.map(\.code).filter { $0 != me }
+        let far = others.last!, ally = others.first!
+        let flow = MatchFlow(setup: match, travelTiles: { _, _ in 20 }, rand: Mulberry32(1))
+        // Chạm nhà chính nước khác, chọn Tấn công: đánh đúng nước đó.
+        flow.setStance(me, .attack, target: far)
+        var started: Battle?
+        for _ in 0..<40 {
+            for e in flow.advance(0.25) { if case let .battle(b) = e { started = b } }
+            if started != nil { break }
+        }
+        XCTAssertEqual(started?.defender, far)
+        // Bảo vệ: 1/3 sức mình cộng vào bên thủ.
+        let b = started!
+        let before = flow.battleStrength(b).defend
+        flow.setGuard(ally, far)
+        XCTAssertEqual(flow.battleStrength(b).defend, before + (flow.strength[ally] ?? 0) / 3, accuracy: 0.001)
+        flow.setGuard(me, ally)
+        XCTAssertEqual(flow.homeShare(me), 0, accuracy: 0.001)
+        flow.setStance(me, .defend)
+        XCTAssertFalse(flow.warMode.contains(me))
+        XCTAssertEqual(Stance.defend.title, "Phòng thủ")
     }
 
     func testDirectorFollowsViewerAndHonoursManual() {
@@ -226,8 +273,8 @@ final class KingdomTests: XCTestCase {
         XCTAssertEqual(fast.train(.warrior, 5, &e2), 5)
         XCTAssertEqual(e1.wood, 1000 - 5 * 30, accuracy: 0.001)
         XCTAssertEqual(slow.queued, 5)
-        // 30 giây: cấp 1 (12 giây / lính) ra 2, cấp 3 (5 giây / lính) ra 5.
-        for _ in 0..<120 {
+        // 15 giây: cấp 1 (6 giây / lính) ra 2, cấp 3 (2,5 giây / lính) ra 5.
+        for _ in 0..<60 {
             slow.step(0.25, 1, &e1)
             fast.step(0.25, 1, &e2)
         }

@@ -98,6 +98,7 @@ enum Art {
         let file: String
         switch (unit, anim) {
         case ("Warrior", "attack"): file = "Warrior_Attack1"
+        case ("Warrior", "attack2"): file = "Warrior_Attack2"
         case ("Archer", "attack"): file = "Archer_Shoot"
         case ("Lancer", "attack"): file = "Lancer_Right_Attack"
         case ("Pawn", let a) where a.hasPrefix("Pawn_"): file = a
@@ -105,7 +106,7 @@ enum Art {
         default: file = "\(unit)_Idle"
         }
         let fast = anim == "run" || anim.hasPrefix("Pawn_Run")
-        let a = Anim(frames: strip("\(dir)/\(file).png", size: size), fps: fast ? 12 : anim == "attack" || anim.hasPrefix("Pawn_Interact") ? 10 : 8)
+        let a = Anim(frames: strip("\(dir)/\(file).png", size: size), fps: fast ? 12 : anim.hasPrefix("attack") || anim.hasPrefix("Pawn_Interact") ? 10 : 8)
         anims[key] = a
         return a
     }
@@ -229,6 +230,31 @@ enum Art {
     }()
 
     static let starImage: UIImage = pixelArt(starRows, gold)
+
+    /// Cánh cửa gỗ pixel 7 x 14: ván gỗ dọc, hai đai sắt, núm đồng ở mép trong (cánh trái; cánh phải lật ngang).
+    static let doorLeafRows: [String] = [
+        "ooooooo",
+        "owWwWwo",
+        "owWwWwo",
+        "oiiiiio",
+        "owWwWwo",
+        "owWwWwo",
+        "owWwWko",
+        "owWwWwo",
+        "owWwWwo",
+        "oiiiiio",
+        "owWwWwo",
+        "owWwWwo",
+        "owWwWwo",
+        "ooooooo",
+    ]
+    static let doorLeaf: SKTexture = {
+        let t = SKTexture(image: pixelArt(doorLeafRows, [
+            "o": 0x3B2410, "w": 0xB07434, "W": 0x8A5626, "i": 0x55565E, "k": 0xFFD23F,
+        ]))
+        t.filteringMode = .nearest
+        return t
+    }()
     static let rubyStarRows: [String] = starRows.map { String($0.map { "yhd".contains($0) ? Character($0.uppercased()) : $0 }) }
     static let rubyStarImage: UIImage = pixelArt(rubyStarRows, gold)
 

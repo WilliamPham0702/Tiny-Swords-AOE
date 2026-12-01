@@ -137,9 +137,10 @@ extension SoldierType {
 
 public enum Kingdom {
     /// Giây game để luyện xong một lính theo cấp công trình (chia cho hệ số Tốc độ).
-    public static let spawnSeconds = [12.0, 8.0, 5.0]
+    /// Giây ra một lính theo cấp nhà luyện (user 22:25: giảm một nửa).
+    public static let spawnSeconds = [6.0, 4.0, 2.5]
     /// Mua một lần tối đa bấy nhiêu lính.
-    public static let maxBatch = 100
+    public static let maxBatch = 9999
     public static let towerBonus = 25.0
     public static let monasteryBonus = 20.0
     public static let fortBonus = 35.0
@@ -284,7 +285,8 @@ public struct Town: Sendable, Equatable {
     public func maxTrain(_ type: SoldierType, _ e: Economy) -> Int {
         if trainers(type).isEmpty { return 0 }
         let c = type.cost
-        let money = min(c.wood > 0 ? Int(e.wood) / c.wood : 99, c.meat > 0 ? Int(e.meat) / c.meat : 99)
+        // Thanh trượt chỉ tới đúng số lính đủ tiền mua.
+        let money = min(c.wood > 0 ? Int(e.wood) / c.wood : Kingdom.maxBatch, c.meat > 0 ? Int(e.meat) / c.meat : Kingdom.maxBatch)
         return max(0, min(money, Kingdom.maxBatch))
     }
 

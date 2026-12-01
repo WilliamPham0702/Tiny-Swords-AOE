@@ -38,7 +38,7 @@ final class LocalView {
     private let castleStars = SKSpriteNode()
     private var kingStarCount = -1
     /// Mã công trình thành chính trong `Town` (để chạm vào thành mở bảng thăng cấp).
-    private var castleId = 0
+    private(set) var castleId = 0
     private let kingBar = HPBar(width: 80, height: 9, color: SKColor(rgb: 0xFFD23F))
     private var eliminated = false
     private var clock = 0.0
@@ -476,14 +476,85 @@ final class LocalView {
 
     private func liftNode(_ id: Int) -> SKNode? { id == castleId ? castleNode : buildingNodes[id]?.node }
 
-    /// Nhấc nhà lên (mờ đi) để kéo.
+    /// Nhấc nhà lên (mờ đi) để kéo, hiện lưới chỗ đặt được.
     func beginMove(_ id: Int) -> Bool {
         guard let n = liftNode(id), let sp = spotOf[id] else { return false }
         liftBase = n.position
         n.alpha = 0.75
         n.zPosition += 5
         lifted = (id, sp, true)
+        showGrid(id)
         return true
+    }
+
+    private var gridNode: SKNode?
+    private var footNode: SKShapeNode?
+
+    /// Lưới ô trên lãnh thổ khi dời nhà: ô xanh là nơi đặt được công trình này, ô đỏ nhạt là bị chặn.
+    /// Khung dưới chân nhà đang kéo xanh / đỏ theo chỗ đang trỏ.
+    private func showGrid(_ id: Int) {
+        hideGrid()
+        guard let b = built[id] else { return }
+        let fp = LocalView.footprint[LocalView.footKey(b.kind)]!
+        var ok = Set<Int>()
+        for r in 0..<map.rows {
+            for c in 0..<map.cols where map.ownerAt(c, r) == .own {
+                guard (c, r) == (spotOf[id]!.col, spotOf[id]!.row) || canPlace(id, (c, r)) else { continue }
+                let c0 = c - fp.0 / 2
+                for rr in (r - fp.1 + 1)...r { for cc in c0..<(c0 + fp.0) { ok.insert(idx(cc, rr)) } }
+            }
+        }
+        let k = 8
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = 1
+        fmt.opaque = false
+        let img = UIGraphicsImageRenderer(size: CGSize(width: map.cols * k, height: map.rows * k), format: fmt).image { ctx in
+            let g = ctx.cgContext
+            for r in 0..<map.rows {
+                for c in 0..<map.cols where map.ownerAt(c, r) == .own {
+                    let good = ok.contains(idx(c, r))
+                    g.setFillColor(good ? UIColor(red: 0.30, green: 0.85, blue: 0.35, alpha: 0.30).cgColor
+                                        : UIColor(red: 0.90, green: 0.25, blue: 0.20, alpha: 0.16).cgColor)
+                    g.fill(CGRect(x: c * k, y: r * k, width: k, height: k))
+                    // Đường lưới mảnh ở cạnh trên và trái mỗi ô.
+                    g.setFillColor(UIColor(white: 1, alpha: good ? 0.45 : 0.18).cgColor)
+                    g.fill(CGRect(x: c * k, y: r * k, width: k, height: 1))
+                    g.fill(CGRect(x: c * k, y: r * k, width: 1, height: k))
+                }
+            }
+        }
+        let tex = SKTexture(image: img)
+        tex.filteringMode = .nearest
+        let grid = SKSpriteNode(texture: tex)
+        grid.anchorPoint = CGPoint(x: 0, y: 1)
+        grid.position = .zero
+        grid.setScale(CGFloat(64) / CGFloat(k))
+        grid.zPosition = -70
+        grid.alpha = 0
+        grid.run(.fadeIn(withDuration: 0.15))
+        root.addChild(grid)
+        gridNode = grid
+        let foot = SKShapeNode(rect: CGRect(x: 0, y: 0, width: CGFloat(fp.0) * 64, height: CGFloat(fp.1) * 64), cornerRadius: 6)
+        foot.lineWidth = 4
+        foot.zPosition = -69
+        root.addChild(foot)
+        footNode = foot
+        placeFoot(spotOf[id]!, fp, true)
+    }
+
+    private func placeFoot(_ spot: (col: Int, row: Int), _ fp: (Int, Int), _ ok: Bool) {
+        guard let f = footNode else { return }
+        let c0 = spot.col - fp.0 / 2
+        f.position = CGPoint(x: CGFloat(c0) * 64, y: -CGFloat(spot.row + 1) * 64)
+        f.strokeColor = ok ? SKColor(rgb: 0x6AF27A) : SKColor(rgb: 0xFF5A4C)
+        f.fillColor = ok ? SKColor(rgb: 0x6AF27A, alpha: 0.25) : SKColor(rgb: 0xFF5A4C, alpha: 0.3)
+    }
+
+    private func hideGrid() {
+        gridNode?.removeFromParent()
+        footNode?.removeFromParent()
+        gridNode = nil
+        footNode = nil
     }
 
     func dragMove(_ id: Int, to p: CGPoint) {
@@ -494,6 +565,7 @@ final class LocalView {
         let ok = (spot == from) || canPlace(id, spot)
         tint(n, ok ? 0 : 0.6)
         lifted = (id, spot, ok)
+        placeFoot(spot, LocalView.footprint[LocalView.footKey(b.kind)]!, ok)
     }
 
     private func tint(_ n: SKNode, _ f: CGFloat) {
@@ -511,6 +583,7 @@ final class LocalView {
             return false
         }
         lifted = nil
+        hideGrid()
         if !l.ok || l.spot == from {
             cancelMove(id)
             return l.ok
@@ -530,6 +603,7 @@ final class LocalView {
 
     func cancelMove(_ id: Int) {
         lifted = nil
+        hideGrid()
         if id == castleId {
             placeCastleNode()
             return
@@ -725,33 +799,7 @@ final class LocalView {
             e.particleColorSequence = SKKeyframeSequence(keyframeValues: [SKColor(rgb: 0xFFF3B0), SKColor(rgb: 0xFFE066), tip], times: [0, 0.5, 1])
         }
         castleHalo.removeAllChildren()
-        let p = castleOrigin
-        if castleLevel >= 3 {
-            // Vòng vàng chạy quanh chân thành.
-            let ring = SKShapeNode(ellipseOf: CGSize(width: 250 + 20 * l, height: 90 + 6 * l))
-            ring.strokeColor = SKColor(rgb: 0xFFD23F, alpha: 0.85)
-            ring.lineWidth = 4
-            ring.glowWidth = 3
-            ring.fillColor = .clear
-            ring.position = pt(p.x, p.y + 4)
-            ring.zPosition = -84
-            castleHalo.addChild(ring)
-            ring.run(.repeatForever(.sequence([.fadeAlpha(to: 0.35, duration: 1.1), .fadeAlpha(to: 0.95, duration: 1.1)])))
-            let dots = min(castleLevel, 5) * 2
-            for i in 0..<dots {
-                let dot = SKSpriteNode(texture: Art.spark)
-                dot.blendMode = .add
-                dot.color = SKColor(rgb: 0xFFE066)
-                dot.colorBlendFactor = 1
-                dot.setScale(1.4)
-                dot.zPosition = -83
-                ring.addChild(dot)
-                let w = (250 + 20 * l) / 2, h = (90 + 6 * l) / 2
-                let path = CGPath(ellipseIn: CGRect(x: -w, y: -h, width: w * 2, height: h * 2), transform: nil)
-                let start = Double(i) / Double(dots)
-                dot.run(.sequence([.wait(forDuration: start * 4), .repeatForever(.follow(path, asOffset: false, orientToPath: false, duration: 4))]))
-            }
-        }
+        // Không còn vòng vàng quay quanh thành (user thấy xấu).
     }
 
     // MARK: - Hiệu ứng chúc mừng, bụi, cửa
@@ -816,18 +864,50 @@ final class LocalView {
 
     /// Cửa mở: ô cửa tối mở ra rồi đóng lại, kèm chút bụi (toạ độ kiểu web, chân cửa).
     private func door(_ p: CGPoint) {
-        let d = SKShapeNode(rect: CGRect(x: -11, y: 0, width: 22, height: 28), cornerRadius: 8)
-        d.fillColor = SKColor(rgb: 0x1B1410)
-        d.strokeColor = SKColor(rgb: 0x6B4A2A)
-        d.lineWidth = 3
+        // Cửa gỗ hai cánh: khung cửa hiện ra, hai cánh mở ra hai bên (bản lề ở mép ngoài), chờ người đi qua rồi đóng lại.
+        let d = SKNode()
         d.position = pt(p.x, p.y)
         d.zPosition = (p.y + 1) / 10
-        d.yScale = 0.05
+        d.alpha = 0
         root.addChild(d)
-        d.run(.sequence([.scaleY(to: 1, duration: 0.18), .wait(forDuration: 0.7), .scaleY(to: 0.05, duration: 0.18), .removeFromParent()]))
-        let frames = Art.strip("free/Particle_FX/Dust_01.png", size: 64)
-        let s = still(frames[0], p.x, p.y + 6, scale: 0.6, depth: p.y + 2)
-        s.run(.sequence([.wait(forDuration: 0.15), .animate(with: frames, timePerFrame: 0.06), .removeFromParent()]))
+        let w: CGFloat = 26, h: CGFloat = 30
+        let frame = SKShapeNode(rect: CGRect(x: -w / 2 - 3, y: 0, width: w + 6, height: h + 3), cornerRadius: 2)
+        frame.fillColor = SKColor(rgb: 0x5A3A1E)
+        frame.strokeColor = SKColor(rgb: 0x2A1A0C)
+        frame.lineWidth = 2
+        d.addChild(frame)
+        let inside = SKSpriteNode(color: SKColor(rgb: 0x1E140C), size: CGSize(width: w, height: h))
+        inside.anchorPoint = CGPoint(x: 0.5, y: 0)
+        d.addChild(inside)
+        // Ánh đèn ấm hắt ra từ trong nhà khi cửa mở.
+        let light = SKSpriteNode(color: SKColor(rgb: 0xFFC46B), size: CGSize(width: w - 6, height: h - 6))
+        light.anchorPoint = CGPoint(x: 0.5, y: 0)
+        light.alpha = 0
+        light.blendMode = .add
+        d.addChild(light)
+        var leaves: [SKSpriteNode] = []
+        for side: CGFloat in [-1, 1] {
+            let leaf = SKSpriteNode(texture: Art.doorLeaf)
+            leaf.anchorPoint = CGPoint(x: 0, y: 0)
+            leaf.position = CGPoint(x: side * w / 2, y: 0)
+            leaf.size = CGSize(width: w / 2, height: h)
+            // Cánh trái bản lề bên trái mở sang trái; cánh phải lật ngang.
+            leaf.xScale = side < 0 ? 1 : -1
+            d.addChild(leaf)
+            leaves.append(leaf)
+        }
+        let open = SKAction.group(leaves.enumerated().map { i, l in
+            SKAction.run { l.run(.scaleX(to: (i == 0 ? 1 : -1) * 0.18, duration: 0.2)) }
+        })
+        let close = SKAction.group(leaves.enumerated().map { i, l in
+            SKAction.run { l.run(.scaleX(to: i == 0 ? 1 : -1, duration: 0.2)) }
+        })
+        light.run(.sequence([.wait(forDuration: 0.18), .fadeAlpha(to: 0.35, duration: 0.15), .wait(forDuration: 0.55), .fadeOut(withDuration: 0.15)]))
+        d.run(.sequence([
+            .fadeIn(withDuration: 0.1), .wait(forDuration: 0.05), open,
+            .wait(forDuration: 0.85), close,
+            .wait(forDuration: 0.25), .fadeOut(withDuration: 0.2), .removeFromParent(),
+        ]))
     }
 
     /// Hai đuốc lửa trên tường sát hai bên cổng thành.
@@ -1167,6 +1247,37 @@ final class LocalView {
         }
     }
 
+    private var allyNodes: [SKSpriteNode] = []
+    private var alliesDrawn: [String] = []
+
+    /// Quân nước khác sang bảo vệ: đứng canh thành hàng bên trái cổng thành, màu nước gửi quân.
+    func setAllies(_ allies: [(TeamColor, Int)]) {
+        let key = allies.map { "\($0.0.rawValue)\($0.1)" }
+        if key == alliesDrawn { return }
+        alliesDrawn = key
+        for n in allyNodes { n.removeFromParent() }
+        allyNodes = []
+        let gate = CGPoint(x: castlePos.x, y: castlePos.y + 70)
+        var i = 0
+        for (team, count) in allies {
+            for j in 0..<count {
+                let type = LocalView.armyTypes[j % 3]
+                let a = Art.unit(team, type, "idle")
+                let s = SKSpriteNode(texture: a.frames[0])
+                s.setScale(type == "Lancer" ? 0.55 : 0.9)
+                let x = gate.x - 200 - CGFloat(i % 3) * 52, y = gate.y + CGFloat(i / 3) * 46
+                s.position = pt(x, y)
+                s.zPosition = y / 10
+                Art.animate(s, a.frames, fps: a.fps, start: Int.random(in: 0..<a.frames.count))
+                s.alpha = 0
+                s.run(.fadeIn(withDuration: 0.5))
+                root.addChild(s)
+                allyNodes.append(s)
+                i += 1
+            }
+        }
+    }
+
     /// Cửa nhà luyện loại lính `t` (lần lượt từng nhà): mở cửa, trả về chỗ đứng (ô) trước cửa.
     private func doorFor(_ t: SoldierType, _ town: Town) -> Pt? {
         let homes = town.buildings.filter { $0.kind == t.trainedAt }.compactMap { spotOf[$0.id] }
@@ -1330,7 +1441,8 @@ final class LocalView {
             scale = 0.8
         case .soldier, .king:
             let t = (u.type ?? .warrior).rawValue
-            let a = u.swing > 0 ? "attack" : u.moving ? "run" : "idle"
+            // Kiếm sĩ xen kẽ hai đòn chém.
+            let a = u.swing > 0 ? (u.type == .warrior && u.hits % 2 == 0 ? "attack2" : "attack") : u.moving ? "run" : "idle"
             key = "\(t)-\(a)"
             anim = Art.unit(color, t, a)
             if u.type == .lancer { scale = 0.55 }
@@ -1358,6 +1470,11 @@ final class LocalView {
             Art.animate(n.sprite, anim.frames, fps: anim.fps)
         }
         n.node.position = pt(x, y)
+        // Hiệu ứng đánh nhau: vừa ra đòn thì bắn tên / tia chém; vừa mất máu thì nháy đỏ, giật lùi.
+        if u.swing > n.lastSwing + 0.05 { onStrike(u) }
+        n.lastSwing = u.swing
+        if n.lastHp >= 0 && u.hp < n.lastHp - 0.01 && u.kind != .sheep { flashHit(n, u) }
+        n.lastHp = u.hp
         // Hạ được quái thì nhảy lên mừng.
         if u.cheer > 0 { n.node.position.y += CGFloat(sin((0.8 - u.cheer) / 0.8 * .pi)) * 22 }
         // Vua trên tường thành vẽ đè lên thành.
@@ -1384,6 +1501,94 @@ final class LocalView {
             n.stars.isHidden = st == 0
         }
         n.stars.position = CGPoint(x: 0, y: u.type == .lancer ? 50 : 46)
+    }
+
+    // MARK: - Hiệu ứng đánh nhau
+
+    /// Một đòn vừa ra: Cung thủ bắn tên bay tới mục tiêu (khi buông dây), cận chiến có tia chém ở chỗ trúng.
+    private func onStrike(_ u: SimUnit) {
+        guard let tid = u.target, let t = sim.units.first(where: { $0.id == tid }) else { return }
+        let from = CGPoint(x: CGFloat(u.x) * 64, y: CGFloat(u.y) * 64 - 30)
+        let to = CGPoint(x: CGFloat(t.x) * 64, y: CGFloat(t.y) * 64 - 28)
+        if u.type == .archer {
+            shootArrow(from: from, to: to, color: u.kind == .goblin ? .red : color, delay: 0.42)
+        } else {
+            let mid = CGPoint(x: from.x + (to.x - from.x) * 0.6, y: from.y + (to.y - from.y) * 0.6)
+            slash(at: mid, delay: u.type == .lancer ? 0.12 : 0.18, big: u.type == .lancer || u.kind == .king)
+        }
+    }
+
+    /// Mũi tên bay theo đường cong từ `from` tới `to` (toạ độ kiểu web), xoay theo hướng bay, trúng thì loé sáng.
+    func shootArrow(from: CGPoint, to: CGPoint, color team: TeamColor, delay: Double = 0) {
+        let arrow = SKSpriteNode(texture: path("free/Units/\(team.rawValue)_Units/Archer/Arrow.png"))
+        arrow.setScale(0.55)
+        arrow.position = pt(from.x, from.y)
+        arrow.zPosition = 1900
+        arrow.isHidden = true
+        root.addChild(arrow)
+        let d = hypot(to.x - from.x, to.y - from.y)
+        let dur = max(0.15, Double(d) / 700)
+        let lift = min(60, d * 0.25)
+        let p0 = pt(from.x, from.y), p1 = pt(to.x, to.y)
+        let fly = SKAction.customAction(withDuration: dur) { node, e in
+            let f = CGFloat(e) / CGFloat(dur)
+            let x = p0.x + (p1.x - p0.x) * f
+            let y = p0.y + (p1.y - p0.y) * f + sin(f * .pi) * lift
+            let dx = p1.x - p0.x, dy = (p1.y - p0.y) + cos(f * .pi) * lift * .pi
+            node.position = CGPoint(x: x, y: y)
+            node.zRotation = atan2(dy, dx)
+        }
+        arrow.run(.sequence([
+            .wait(forDuration: delay), .unhide(), fly,
+            .run { [weak self] in self?.slash(at: to, delay: 0, big: false) },
+            .removeFromParent(),
+        ]))
+    }
+
+    /// Tia chém loé sáng (vệt trắng chéo + hạt vàng) ở chỗ trúng đòn.
+    func slash(at p: CGPoint, delay: Double, big: Bool) {
+        let n = SKNode()
+        n.position = pt(p.x, p.y)
+        n.zPosition = 1920
+        n.alpha = 0
+        root.addChild(n)
+        let streak = SKSpriteNode(color: SKColor(rgb: 0xFFFBE8), size: CGSize(width: big ? 54 : 40, height: 5))
+        streak.zRotation = CGFloat.random(in: -0.9 ... -0.4)
+        streak.blendMode = .add
+        n.addChild(streak)
+        let glow = SKSpriteNode(texture: Art.spark)
+        glow.color = SKColor(rgb: 0xFFD23F)
+        glow.colorBlendFactor = 1
+        glow.blendMode = .add
+        glow.setScale(big ? 2.4 : 1.7)
+        n.addChild(glow)
+        for i in 0..<5 {
+            let bit = SKSpriteNode(texture: Art.spark)
+            bit.color = SKColor(rgb: 0xFFE066)
+            bit.colorBlendFactor = 1
+            bit.blendMode = .add
+            bit.setScale(0.7)
+            n.addChild(bit)
+            let a = Double(i) / 5 * .pi * 2 + Double.random(in: 0...0.6)
+            bit.run(.group([.moveBy(x: CGFloat(cos(a)) * 26, y: CGFloat(sin(a)) * 26 + 8, duration: 0.3), .fadeOut(withDuration: 0.3)]))
+        }
+        n.run(.sequence([
+            .wait(forDuration: delay), .fadeIn(withDuration: 0.03),
+            .group([.scale(to: 1.25, duration: 0.22), .fadeOut(withDuration: 0.22)]),
+            .removeFromParent(),
+        ]))
+    }
+
+    /// Trúng đòn: nháy đỏ và giật lùi nhẹ.
+    private func flashHit(_ n: UnitNode, _ u: SimUnit) {
+        n.sprite.removeAction(forKey: "hit")
+        n.sprite.color = SKColor(rgb: 0xFF3B30)
+        n.sprite.run(.sequence([
+            .colorize(withColorBlendFactor: 0.75, duration: 0.02),
+            .colorize(withColorBlendFactor: 0, duration: 0.2),
+        ]), withKey: "hit")
+        let k: CGFloat = u.faceLeft ? 6 : -6
+        n.sprite.run(.sequence([.moveBy(x: k, y: 0, duration: 0.05), .moveTo(x: 0, duration: 0.12)]), withKey: "knock")
     }
 
     /// Vòng hào quang dưới chân Vua: Kiếm sĩ đỏ (tăng sát thương), Cung thủ xanh lá (hồi máu),
@@ -1504,52 +1709,114 @@ final class LocalView {
         return s
     }
 
-    /// Quân địch (màu bên tấn công) vào từ mép bản đồ; quân thủ đứng quanh thành.
+    /// Quân địch (màu bên tấn công) vào từ mép bản đồ; quân thủ ra trước cổng thành dàn trận.
     func beginBattle(attacker: TeamColor, from dir: (Double, Double)) {
         clearBattle()
         let entry = entryPoint(dir.0, dir.1)
         let home = castlePos
-        let attackers = (0..<12).map { soldierSprite(attacker, LocalView.armyTypes[$0 % 3], "run", at: entry) }
-        let defenders = (0..<10).map { i -> SKSpriteNode in
+        let aTypes = (0..<12).map { LocalView.armyTypes[$0 % 3] }
+        let dTypes = (0..<10).map { LocalView.armyTypes[$0 % 3] }
+        let attackers = aTypes.map { soldierSprite(attacker, $0, "run", at: entry) }
+        let defenders = dTypes.enumerated().map { i, t -> SKSpriteNode in
             let a = Double(i) / 10 * .pi * 2
-            return soldierSprite(color, LocalView.armyTypes[i % 3], "run", at: CGPoint(x: home.x + CGFloat(cos(a)) * 150, y: home.y + 110 + CGFloat(sin(a)) * 70))
+            return soldierSprite(color, t, "run", at: CGPoint(x: home.x + CGFloat(cos(a)) * 150, y: home.y + 110 + CGFloat(sin(a)) * 70))
         }
-        let clash = SKLabelNode(text: "⚔️")
-        clash.fontSize = 110
-        clash.verticalAlignmentMode = .center
-        clash.position = pt(home.x, home.y - 120)
-        clash.zPosition = 1950
+        let clash = SKLabelNode(text: "")
         clash.isHidden = true
         root.addChild(clash)
-        fight = LocalBattle(attackers: attackers, defenders: defenders, entry: entry, clash: clash)
+        let b = LocalBattle(attackers: attackers, defenders: defenders, entry: entry, clash: clash)
+        b.attackerTypes = aTypes
+        b.defenderTypes = dTypes
+        b.attackerColor = attacker
+        b.defenderStart = defenders.map { CGPoint(x: $0.position.x, y: -$0.position.y) }
+        // Bên đánh tới từ phía nào thì đứng phía đó của trận.
+        b.side = entry.x < home.x ? -1 : 1
+        fight = b
     }
 
-    /// Đặt vị trí quân theo tiến độ lượt đánh (giống updateArmy của bản web).
+    /// Chỗ đứng trong trận: cận chiến đứng thành cặp đối mặt nhau trước cổng thành, cung thủ đứng sau bắn tên.
+    private func battleSlot(_ b: LocalBattle, attacker: Bool, _ i: Int) -> CGPoint {
+        let home = castlePos
+        let c = CGPoint(x: home.x, y: home.y + 190)
+        let types = attacker ? b.attackerTypes : b.defenderTypes
+        let s: CGFloat = attacker ? b.side : -b.side
+        if types[i] == "Archer" {
+            let k = types[..<i].filter { $0 == "Archer" }.count
+            return CGPoint(x: c.x + s * (250 + CGFloat(k % 2) * 40), y: c.y + CGFloat(k) * 55 - 70)
+        }
+        let k = types[..<i].filter { $0 != "Archer" }.count
+        let pair = k % 7
+        let col = pair % 4, row = pair / 4
+        let base = CGPoint(x: c.x + (CGFloat(col) - 1.5) * 105 * 0.9, y: c.y + CGFloat(row) * 80 - 30 + CGFloat(col % 2) * 20)
+        // Lính thừa (không có cặp) đứng ngay sau đồng đội.
+        let extra: CGFloat = k >= 7 ? 46 : 0
+        return CGPoint(x: base.x + s * (34 + extra), y: base.y + (k >= 7 ? 14 : 0))
+    }
+
+    /// Đặt vị trí quân theo tiến độ lượt đánh: tiến vào, dàn cặp, rồi chém nhau thật (động tác đánh, tên bay, tia chém).
     func updateBattle(marching: Bool, progress: Double, now t: Double) {
         guard let b = fight else { return }
-        let home = castlePos
         let approach = min(1, progress / 0.35)
         for (i, s) in b.attackers.enumerated() {
             s.isHidden = marching
             if marching { continue }
-            let ang = Double(i) / Double(b.attackers.count) * .pi * 2 + t * 0.6
-            let ringX = home.x + CGFloat(cos(ang) * (120 + 30 * sin(t * 5 + Double(i))))
-            let ringY = home.y + 110 + CGFloat(sin(ang) * 70)
+            let goal = battleSlot(b, attacker: true, i)
             let sx = b.entry.x + CGFloat(i % 4 - 2) * 40 + 20
             let sy = b.entry.y + CGFloat(i / 4 - 1) * 40
-            let x = sx + (ringX - sx) * CGFloat(approach), y = sy + (ringY - sy) * CGFloat(approach)
-            place(s, x, y)
+            let f = CGFloat(min(1, approach * 1.05))
+            place(s, sx + (goal.x - sx) * f, sy + (goal.y - sy) * f)
         }
         for (i, s) in b.defenders.enumerated() {
             s.isHidden = marching
-            if marching || approach < 1 { continue }
-            let ang = Double(i) / Double(b.defenders.count) * .pi * 2 - t * 0.6
-            let x = home.x + CGFloat(cos(ang) * (80 + 25 * sin(t * 6 + Double(i))))
-            let y = home.y + 110 + CGFloat(sin(ang) * 50)
-            place(s, x, y)
+            if marching { continue }
+            let goal = battleSlot(b, attacker: false, i)
+            let st = b.defenderStart[i]
+            let f = CGFloat(min(1, approach * 1.6))
+            place(s, st.x + (goal.x - st.x) * f, st.y + (goal.y - st.y) * f)
         }
-        b.clash.isHidden = marching || approach < 1
-        b.clash.setScale(1 + 0.15 * CGFloat(sin(t * 8)))
+        b.clash.isHidden = true
+        guard !marching, approach >= 1 else { return }
+        if !b.engaged {
+            // Vào trận: đổi sang động tác đánh, quay mặt về phía địch.
+            b.engaged = true
+            for (i, s) in b.attackers.enumerated() { engage(s, b.attackerTypes[i], b.attackerColor, faceRight: b.side < 0, i) }
+            for (i, s) in b.defenders.enumerated() { engage(s, b.defenderTypes[i], color, faceRight: b.side > 0, i) }
+        }
+        // Cung thủ hai bên bắn tên vào hàng cận chiến của địch.
+        for (side, archers, types, team, targets) in [(0, b.attackers, b.attackerTypes, b.attackerColor, b.defenders),
+                                                      (1, b.defenders, b.defenderTypes, color, b.attackers)] {
+            for (i, s) in archers.enumerated() where types[i] == "Archer" {
+                let tick = Int((t + Double(i) * 0.37 + Double(side) * 0.5) / 1.1)
+                let key = side * 100 + i
+                if b.shots[key] == tick { continue }
+                b.shots[key] = tick
+                guard let tgt = targets.randomElement() else { continue }
+                let from = CGPoint(x: s.position.x, y: -s.position.y - 30)
+                let to = CGPoint(x: tgt.position.x + CGFloat.random(in: -10...10), y: -tgt.position.y - 28)
+                shootArrow(from: from, to: to, color: team, delay: 0.42)
+            }
+        }
+        // Tia chém ở các cặp đang giáp lá cà.
+        let beat = Int(t / 0.28)
+        if b.lastSpark != beat {
+            b.lastSpark = beat
+            let melee = b.attackers.enumerated().filter { b.attackerTypes[$0.offset] != "Archer" }.map(\.element)
+            if let s = melee.randomElement() {
+                slash(at: CGPoint(x: s.position.x - b.side * 34, y: -s.position.y - 30), delay: 0, big: Bool.random())
+            }
+        }
+    }
+
+    /// Một lính vào trận: lặp động tác đánh (Kiếm sĩ xen kẽ hai đòn), quay mặt về địch.
+    private func engage(_ s: SKSpriteNode, _ type: String, _ team: TeamColor, faceRight: Bool, _ i: Int) {
+        let a = Art.unit(team, type, type == "Warrior" && i % 2 == 1 ? "attack2" : "attack")
+        // Nghỉ một nhịp giữa các đòn để động tác rõ ràng, lệch pha giữa các lính.
+        let swing = SKAction.animate(with: a.frames, timePerFrame: 1 / a.fps)
+        let idle = Art.unit(team, type, "idle")
+        let rest = SKAction.animate(with: Array(idle.frames.prefix(3)), timePerFrame: 0.12)
+        s.removeAction(forKey: "anim")
+        s.run(.sequence([.wait(forDuration: Double(i % 5) * 0.13), .repeatForever(.sequence([swing, rest]))]), withKey: "anim")
+        s.xScale = abs(s.xScale) * (faceRight ? 1 : -1)
     }
 
     private func place(_ s: SKSpriteNode, _ x: CGFloat, _ y: CGFloat) {
@@ -1588,11 +1855,27 @@ final class LocalView {
     }
 }
 
-private struct LocalBattle {
+private final class LocalBattle {
     let attackers: [SKSpriteNode]
     let defenders: [SKSpriteNode]
     let entry: CGPoint
     let clash: SKLabelNode
+    var attackerTypes: [String] = []
+    var defenderTypes: [String] = []
+    var attackerColor = TeamColor.red
+    var defenderStart: [CGPoint] = []
+    /// -1: bên đánh ở bên trái trận, 1: bên phải.
+    var side: CGFloat = 1
+    var engaged = false
+    var shots: [Int: Int] = [:]
+    var lastSpark = -1
+
+    init(attackers: [SKSpriteNode], defenders: [SKSpriteNode], entry: CGPoint, clash: SKLabelNode) {
+        self.attackers = attackers
+        self.defenders = defenders
+        self.entry = entry
+        self.clash = clash
+    }
 }
 
 /// Một lính / quái / cừu trên bản đồ: hình, thanh máu, dấu chiến đấu.
@@ -1612,6 +1895,9 @@ final class UnitNode {
     let load = SKSpriteNode()
     var loadKey: String?
     var animKey = ""
+    /// Theo dõi đòn đánh và máu để vẽ hiệu ứng (mũi tên, tia chém, nháy đỏ khi trúng đòn).
+    var lastSwing = 0.0
+    var lastHp = -1.0
 
     init() {
         ring.lineWidth = 3
