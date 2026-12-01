@@ -301,6 +301,8 @@ final class LocalView {
         let s = LocalView.castleScaleAt(castleLevel)
         let roof = castlePos.y - LocalView.visible["Castle"]!.1 * s
         castleStars.texture = Art.stars(castleLevel)
+        // Đặt cỡ khi tỉ lệ = 1 (SpriteKit tính size theo tỉ lệ đang có).
+        castleStars.setScale(1)
         castleStars.size = castleStars.texture?.size() ?? .zero
         castleStars.setScale(2.6)
         castleStars.anchorPoint = CGPoint(x: 0.5, y: 0)
@@ -876,6 +878,8 @@ final class LocalView {
         if n.starCount != st {
             n.starCount = st
             n.stars.texture = Art.stars(st)
+            // Đặt cỡ khi tỉ lệ = 1 (SpriteKit tính size theo tỉ lệ đang có).
+            n.stars.setScale(1)
             n.stars.size = n.stars.texture.map { $0.size() } ?? .zero
             n.stars.setScale(0.9)
             n.stars.isHidden = st == 0
@@ -906,6 +910,8 @@ final class LocalView {
         if kingStarCount != k.stars {
             kingStarCount = k.stars
             kingStars.texture = Art.stars(k.stars)
+            // Đặt cỡ khi tỉ lệ = 1 (SpriteKit tính size theo tỉ lệ đang có).
+            kingStars.setScale(1)
             kingStars.size = kingStars.texture.map { $0.size() } ?? .zero
             kingStars.setScale(1.1)
             kingStars.anchorPoint = CGPoint(x: 0.5, y: 0)
