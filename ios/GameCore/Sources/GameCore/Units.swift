@@ -206,6 +206,8 @@ public final class LocalSim {
     public var soldiers: [SimUnit] { units.filter { $0.kind == .soldier } }
     /// Chế độ từng loại lính (mặc định Tuần tra).
     public var modes: [SoldierType: UnitMode] = [:]
+    /// Thế Phòng thủ của cả nước: lính (trừ cận vệ Vua) giữ quanh thành, không đi săn xa.
+    public var defend = false
     public func mode(_ t: SoldierType?) -> UnitMode { t.flatMap { modes[$0] } ?? .patrol }
     /// Đồng hồ mô phỏng (giây) cho vòng đi canh quanh Vua.
     private var clock = 0.0
@@ -665,8 +667,8 @@ public final class LocalSim {
         // Vùng đánh theo chế độ: Bảo vệ Vua lấy Vua làm tâm, vùng nhỏ; Chiến đấu vùng rộng, thấy xa.
         let guarding = mode == .guardKing && kingUp
         let center = guarding ? (k!.onWall ? gate : k!.pos) : castlePt
-        let leash = guarding ? 3.5 : mode == .fight ? tp.leash * 1.6 : tp.leash
-        let sight = guarding ? 3.0 : mode == .fight ? tp.sight * 1.5 : tp.sight
+        let leash = guarding ? 3.5 : defend ? 4.5 : mode == .fight ? tp.leash * 1.6 : tp.leash
+        let sight = guarding ? 3.0 : defend ? 4.5 : mode == .fight ? tp.sight * 1.5 : tp.sight
         var t = byId(u.target)
         if let tt = t, dist(tt.pos, center) > leash { t = nil }
         if t == nil, let seen = nearest(u, .goblin, sight), dist(seen.pos, center) <= leash { t = seen }
@@ -746,6 +748,20 @@ public final class LocalSim {
             u.path = []
         }
 
+        // Phòng thủ: về đứng canh quanh cổng thành.
+        if defend {
+            let a = Double(u.id % 12) / 12 * .pi * 2
+            let post = Pt(castlePt.x + cos(a) * 2.4, castlePt.y + 0.8 + sin(a) * 1.4)
+            if dist(u.pos, post) > 0.4 {
+                u.state = .patrol
+                if goTo(u, post, SIM.soldierSpeed, dt) { u.state = .rest }
+            } else {
+                u.state = .rest
+                u.faceLeft = post.x < castlePt.x
+            }
+            return
+        }
+
         // Tuần tra.
         if u.state == .patrol {
             if followPath(u, SIM.soldierSpeed, dt) {
@@ -758,7 +774,7 @@ public final class LocalSim {
         if u.wait > 0 { return }
         // Máu chiến: rảnh tay và còn khoẻ thì tự đi săn quái trong vùng.
         // Chiến đấu: luôn đi săn khi còn khoẻ; Tuần tra: không đi săn, chỉ đánh quái lọt vào tầm mắt.
-        let huntChance = mode == .fight ? 1.0 : mode == .patrol ? 0 : tp.hunt
+        let huntChance = defend ? 0 : mode == .fight ? 1.0 : mode == .patrol ? 0 : tp.hunt
         if u.hp > u.maxHp * (mode == .fight ? 0.5 : 0.7), rand.next() < huntChance,
            let prey = nearest(u, .goblin, leash), dist(prey.pos, castlePt) <= leash {
             u.target = prey.id

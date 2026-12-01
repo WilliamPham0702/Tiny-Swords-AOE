@@ -51,12 +51,12 @@ public struct Economy: Sendable, Equatable {
     /// Việc cho tài nguyên đang thiếu nhất. Vàng, đá cần ít hơn gỗ, thịt nên tính nhẹ hơn; thịt chia đều ruộng và săn.
     func scarcest(_ have: [Job: Int]) -> Job {
         func stock(_ v: Double) -> Double { (v / 25).rounded(.down) * 25 }
-        func made(_ jobs: [Job]) -> Double { jobs.reduce(0) { $0 + Double(have[$1] ?? 0) * $1.yield } * 90 }
+        func made(_ jobs: [Job]) -> Double { jobs.reduce(0) { $0 + Double(have[$1] ?? 0) * $1.yield } * 9 }
         let scores: [(Job, Double)] = [
             (.wood, (stock(wood) + made([.wood])) / 1.0),
             (.farm, (stock(meat) + made([.farm, .hunt])) / 0.8),
-            (.gold, (stock(gold) + 120 + made([.gold])) / 0.5),
-            (.stone, (stock(stone) + 120 + made([.stone])) / 0.5),
+            (.gold, (stock(gold) + 600 + made([.gold])) / 0.5),
+            (.stone, (stock(stone) + 600 + made([.stone])) / 0.5),
         ]
         let best = scores.min { $0.1 < $1.1 }!.0
         if best == .farm && (have[.farm] ?? 0) > (have[.hunt] ?? 0) { return .hunt }
@@ -81,6 +81,19 @@ public struct Battle: Sendable, Equatable {
     public let fightSeconds: Double
     /// Giây game đã trôi qua kể từ lúc xuất quân.
     public var elapsed: Double
+}
+
+/// Thế trận của một nước (nút ⚔️): Tấn công kéo 2/3 lính đi đánh, Tuần tra như thường, Phòng thủ giữ lính quanh thành.
+public enum Stance: String, CaseIterable, Sendable {
+    case attack, patrol, defend
+
+    public var title: String {
+        switch self {
+        case .attack: return "Tấn công"
+        case .patrol: return "Tuần tra"
+        case .defend: return "Phòng thủ"
+        }
+    }
 }
 
 public enum SpeedupReason: Sendable { case viewerLost, overtime }
@@ -112,8 +125,14 @@ public final class MatchFlow {
     private var growth: [String: Double] = [:]
     private var workerTimer: [String: Double] = [:]
     private var aiTimer = 0.0
-    /// Nước bật chế độ chiến tranh.
+    /// Nước bật chế độ chiến tranh (thế Tấn công).
     public private(set) var warMode: Set<String> = []
+    /// Thế trận từng nước (mặc định Tuần tra).
+    public private(set) var stances: [String: Stance] = [:]
+    /// Nước bị chọn để tấn công (chạm nhà chính nước đó, chọn Tấn công).
+    public private(set) var attackTarget: [String: String] = [:]
+    /// Nước này gửi 1/3 lính sang bảo vệ nước kia.
+    public private(set) var guards: [String: String] = [:]
     private var warWait = 0.0
     private var speeds: [String: Double] = [:]
     private let travelTiles: (String, String) -> Int
@@ -215,12 +234,35 @@ public final class MatchFlow {
 
     /// Chế độ chiến tranh: nước này chủ động đánh nước gần nhất (đang chuẩn bị thì vào chiến tranh luôn).
     public func setWarMode(_ code: String, _ on: Bool) {
-        if on {
+        setStance(code, on ? .attack : .patrol)
+    }
+
+    public func stance(_ code: String) -> Stance { stances[code] ?? .patrol }
+
+    /// Đổi thế trận. Tấn công: kéo 2/3 lính đánh `target` (nil = nước gần nhất). Phòng thủ: thủ thành mạnh hơn 25%.
+    public func setStance(_ code: String, _ s: Stance, target: String? = nil) {
+        stances[code] = s
+        if s == .attack {
             warMode.insert(code)
             warWait = 3
+            if let target { attackTarget[code] = target } else { attackTarget[code] = nil }
         } else {
             warMode.remove(code)
+            attackTarget[code] = nil
         }
+    }
+
+    /// Gửi 1/3 lính sang bảo vệ nước `target` (nil = gọi về).
+    public func setGuard(_ code: String, _ target: String?) {
+        guards[code] = target == code ? nil : target
+    }
+
+    /// Phần lính đang ở nhà (đi đánh thì còn 1/3, đi bảo vệ nước khác thì còn 2/3).
+    public func homeShare(_ code: String) -> Double {
+        var k = 1.0
+        if let b = battle, b.attacker == code, stance(code) == .attack { k -= 2.0 / 3 }
+        if let g = guards[code], alive.contains(g) { k -= 1.0 / 3 }
+        return max(0, k)
     }
 
     public var remaining: Double { max(0, Config.matchSeconds - time) }
@@ -336,7 +378,8 @@ public final class MatchFlow {
         let attacker = forced ?? pick(alive)
         let others = alive.filter { $0 != attacker }
         // Nước chủ động đánh thì đánh nước gần nhất.
-        let defender = forced != nil ? (others.min { travelTiles(attacker, $0) < travelTiles(attacker, $1) } ?? pick(others)) : pick(others)
+        let chosen = attackTarget[attacker].flatMap { others.contains($0) ? $0 : nil }
+        let defender = chosen ?? (forced != nil ? (others.min { travelTiles(attacker, $0) < travelTiles(attacker, $1) } ?? pick(others)) : pick(others))
         let tiles = travelTiles(attacker, defender)
         let march = Double(tiles) / (Config.marchTilesPerSec * ((speeds[attacker] ?? 100) / 100))
         let b = Battle(attacker: attacker, defender: defender, tiles: tiles, marchSeconds: march, fightSeconds: Config.fightSeconds, elapsed: 0)
@@ -344,11 +387,25 @@ public final class MatchFlow {
         events.append(.battle(b))
     }
 
+    /// Sức hai bên trong trận: bên Tấn công chỉ mang 2/3 lính; bên thủ Phòng thủ mạnh hơn 25%,
+    /// cộng 1/3 sức của các nước đang gửi lính sang bảo vệ (không tính bên đánh).
+    public func battleStrength(_ b: Battle) -> (attack: Double, defend: Double) {
+        let base = { (c: String) in self.strength[c] ?? 0 }
+        let growthA = growth[b.attacker] ?? 0
+        var sa = base(b.attacker)
+        if stance(b.attacker) == .attack { sa = growthA + (sa - growthA) * 2 / 3 }
+        var sd = base(b.defender) * (stance(b.defender) == .defend ? 1.25 : 1)
+        for (helper, target) in guards where target == b.defender && helper != b.attacker && alive.contains(helper) {
+            sd += base(helper) / 3
+        }
+        return (sa, sd)
+    }
+
     private func resolveBattle(_ events: inout [FlowEvent]) {
         guard let b = battle else { return }
         battle = nil
-        let sa = strength[b.attacker] ?? 0
-        let sd = strength[b.defender] ?? 0
+        let sa = battleStrength(b).attack
+        let sd = battleStrength(b).defend
         let attackerWins = rand.next() < sa / max(0.0001, sa + sd)
         let winner = attackerWins ? b.attacker : b.defender
         let loser = attackerWins ? b.defender : b.attacker
@@ -366,6 +423,9 @@ public final class MatchFlow {
         economy[loser]?.archers = 0
         economy[loser]?.lancers = 0
         eliminated.append(loser)
+        guards[loser] = nil
+        for (k, v) in guards where v == loser { guards[k] = nil }
+        attackTarget = attackTarget.filter { $0.value != loser }
         gap = Config.battleGap
         events.append(.battleEnd(b, winner: winner, loser: loser))
 

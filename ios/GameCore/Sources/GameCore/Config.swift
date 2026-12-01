@@ -49,11 +49,12 @@ public enum Config {
     public static let maxWorkers = 30
     public static let workerEvery = 20.0
     /// Mỗi dân mỗi giây: đốn củi, trồng trọt, săn cừu, đào vàng, đục đá.
-    public static let yieldWood = 2.6
-    public static let yieldFarm = 1.8
-    public static let yieldHunt = 2.2
-    public static let yieldGold = 0.7
-    public static let yieldStone = 0.7
+    /// Năng suất mỗi dân mỗi giây (user 2026-12-01 22:25: tăng gấp 10 để 10 phút đủ tài nguyên đánh).
+    public static let yieldWood = 26.0
+    public static let yieldFarm = 18.0
+    public static let yieldHunt = 22.0
+    public static let yieldGold = 7.0
+    public static let yieldStone = 7.0
     /// Chế độ chiến tranh: nghỉ giữa hai lần tự đánh (giây game).
     public static let warModeGap = 30.0
     /// Thịt lính mang về sau mỗi con quái hạ được.

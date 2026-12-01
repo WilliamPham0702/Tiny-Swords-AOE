@@ -38,7 +38,7 @@ final class LocalView {
     private let castleStars = SKSpriteNode()
     private var kingStarCount = -1
     /// Mã công trình thành chính trong `Town` (để chạm vào thành mở bảng thăng cấp).
-    private var castleId = 0
+    private(set) var castleId = 0
     private let kingBar = HPBar(width: 80, height: 9, color: SKColor(rgb: 0xFFD23F))
     private var eliminated = false
     private var clock = 0.0
@@ -799,33 +799,7 @@ final class LocalView {
             e.particleColorSequence = SKKeyframeSequence(keyframeValues: [SKColor(rgb: 0xFFF3B0), SKColor(rgb: 0xFFE066), tip], times: [0, 0.5, 1])
         }
         castleHalo.removeAllChildren()
-        let p = castleOrigin
-        if castleLevel >= 3 {
-            // Vòng vàng chạy quanh chân thành.
-            let ring = SKShapeNode(ellipseOf: CGSize(width: 250 + 20 * l, height: 90 + 6 * l))
-            ring.strokeColor = SKColor(rgb: 0xFFD23F, alpha: 0.85)
-            ring.lineWidth = 4
-            ring.glowWidth = 3
-            ring.fillColor = .clear
-            ring.position = pt(p.x, p.y + 4)
-            ring.zPosition = -84
-            castleHalo.addChild(ring)
-            ring.run(.repeatForever(.sequence([.fadeAlpha(to: 0.35, duration: 1.1), .fadeAlpha(to: 0.95, duration: 1.1)])))
-            let dots = min(castleLevel, 5) * 2
-            for i in 0..<dots {
-                let dot = SKSpriteNode(texture: Art.spark)
-                dot.blendMode = .add
-                dot.color = SKColor(rgb: 0xFFE066)
-                dot.colorBlendFactor = 1
-                dot.setScale(1.4)
-                dot.zPosition = -83
-                ring.addChild(dot)
-                let w = (250 + 20 * l) / 2, h = (90 + 6 * l) / 2
-                let path = CGPath(ellipseIn: CGRect(x: -w, y: -h, width: w * 2, height: h * 2), transform: nil)
-                let start = Double(i) / Double(dots)
-                dot.run(.sequence([.wait(forDuration: start * 4), .repeatForever(.follow(path, asOffset: false, orientToPath: false, duration: 4))]))
-            }
-        }
+        // Không còn vòng vàng quay quanh thành (user thấy xấu).
     }
 
     // MARK: - Hiệu ứng chúc mừng, bụi, cửa
@@ -1270,6 +1244,37 @@ final class LocalView {
                 have += 1
             }
             while have > want { sim.removeSoldier(t); have -= 1 }
+        }
+    }
+
+    private var allyNodes: [SKSpriteNode] = []
+    private var alliesDrawn: [String] = []
+
+    /// Quân nước khác sang bảo vệ: đứng canh thành hàng bên trái cổng thành, màu nước gửi quân.
+    func setAllies(_ allies: [(TeamColor, Int)]) {
+        let key = allies.map { "\($0.0.rawValue)\($0.1)" }
+        if key == alliesDrawn { return }
+        alliesDrawn = key
+        for n in allyNodes { n.removeFromParent() }
+        allyNodes = []
+        let gate = CGPoint(x: castlePos.x, y: castlePos.y + 70)
+        var i = 0
+        for (team, count) in allies {
+            for j in 0..<count {
+                let type = LocalView.armyTypes[j % 3]
+                let a = Art.unit(team, type, "idle")
+                let s = SKSpriteNode(texture: a.frames[0])
+                s.setScale(type == "Lancer" ? 0.55 : 0.9)
+                let x = gate.x - 200 - CGFloat(i % 3) * 52, y = gate.y + CGFloat(i / 3) * 46
+                s.position = pt(x, y)
+                s.zPosition = y / 10
+                Art.animate(s, a.frames, fps: a.fps, start: Int.random(in: 0..<a.frames.count))
+                s.alpha = 0
+                s.run(.fadeIn(withDuration: 0.5))
+                root.addChild(s)
+                allyNodes.append(s)
+                i += 1
+            }
         }
     }
 

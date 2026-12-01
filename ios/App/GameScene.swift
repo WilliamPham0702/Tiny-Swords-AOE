@@ -102,6 +102,11 @@ struct HUDSnapshot: Equatable {
     /// Dân đang tự chia việc (ưu tiên tài nguyên ít).
     var jobsAuto = true
     var warOn = false
+    var stance = Stance.patrol
+    /// Nước bạn đang gửi lính bảo vệ; nước bạn đang nhắm đánh.
+    var guarding: String?
+    var guardingName = ""
+    var attackName = ""
     var soldierCap = 0
     /// Kiếm sĩ, cung thủ, kỵ thương của nước bạn.
     var army = [0, 0, 0]
@@ -144,6 +149,8 @@ final class GameScene: SKScene {
     var onBuildingTap: ((Int) -> Void)?
     /// Người chơi chạm vào một lính của mình (mở bảng nâng cấp loại lính).
     var onUnitTap: ((SoldierType) -> Void)?
+    /// Chạm nhà chính của nước khác: mở bảng Tấn công / Bảo vệ.
+    var onForeignCastle: ((String, String) -> Void)?
     var onBanner: ((String?, Bool) -> Void)?
     /// Tua nhanh do người chơi chọn (1, 10, 30).
     var fast = 1.0
@@ -176,9 +183,10 @@ final class GameScene: SKScene {
     private var touchStart: CGPoint?
     private var lastTouch: CGPoint?
     private var dragging = false
-    /// Kéo quá mép bản đồ riêng bao xa (điểm màn hình): đủ xa thì sang nước kề theo hướng kéo.
-    private var edgePull = CGVector.zero
-    static let crossPull: CGFloat = 150
+    /// Gốc (toạ độ kiểu web, y xuống) của bản đồ riêng từng nước trong một bản đồ lớn liền mạch.
+    private var localOrigin: [String: CGPoint] = [:]
+    /// Khung bao toàn bộ bản đồ lớn (toạ độ kiểu web).
+    private var localBounds = CGRect.zero
     /// Giữ ngón trên một nhà của mình: đủ lâu thì nhấc nhà lên để kéo đi chỗ khác.
     private var pressId: Int?
     private var pressAt = 0.0
@@ -237,6 +245,7 @@ final class GameScene: SKScene {
                 locals[mc.code] = lv
             }
         }
+        layoutLocals(m)
         overview.applyMatch(m)
         eliminatedCodes = []
         armyPath = []
@@ -250,6 +259,56 @@ final class GameScene: SKScene {
     }
 
     private func countryName(_ code: String) -> String { europe.info(code)?.name ?? code }
+
+    /// Ghép bản đồ riêng của 5 nước thành một bản đồ lớn: mỗi nước một ô lưới đặt theo hướng thủ đô so với nước bạn,
+    /// các ô sát nhau nên kéo màn hình đi thẳng sang nước kề như cùng một bản đồ.
+    private func layoutLocals(_ m: MatchSetup) {
+        localOrigin = [:]
+        guard let me = europe.info(m.viewer)?.capital else { return }
+        let cw = locals.values.map(\.width).max() ?? 1, ch = locals.values.map(\.height).max() ?? 1
+        var cells: [String: (Int, Int)] = [m.viewer: (0, 0)]
+        var taken: Set<Int> = [0]
+        let others = m.countries.map(\.code).filter { $0 != m.viewer && locals[$0] != nil }.sorted { a, b in
+            let pa = europe.info(a)?.capital ?? me, pb = europe.info(b)?.capital ?? me
+            return hypot(Double(pa.col - me.col), Double(pa.row - me.row)) < hypot(Double(pb.col - me.col), Double(pb.row - me.row))
+        }
+        for code in others {
+            guard let c = europe.info(code)?.capital else { continue }
+            let dx = Double(c.col - me.col), dy = Double(c.row - me.row)
+            let d = max(0.001, hypot(dx, dy))
+            var best: (cell: (Int, Int), score: Double)?
+            for cy in -2...2 {
+                for cx in -2...2 where !taken.contains(cy * 10 + cx) && (cx, cy) != (0, 0) {
+                    let len = hypot(Double(cx), Double(cy))
+                    let cos = (Double(cx) * dx + Double(cy) * dy) / (len * d)
+                    // Đúng hướng là chính; gần (sát ô khác) thì tốt hơn để bản đồ liền nhau.
+                    let touching = cells.values.contains { abs($0.0 - cx) + abs($0.1 - cy) == 1 }
+                    let score = (1 - cos) * 2 + (len - 1) * 0.6 + (touching ? 0 : 1)
+                    if best == nil || score < best!.score { best = ((cx, cy), score) }
+                }
+            }
+            if let b = best {
+                cells[code] = b.cell
+                taken.insert(b.cell.1 * 10 + b.cell.0)
+            }
+        }
+        var bounds: CGRect?
+        for (code, cell) in cells {
+            guard let lv = locals[code] else { continue }
+            let o = CGPoint(x: CGFloat(cell.0) * cw + (cw - lv.width) / 2, y: CGFloat(cell.1) * ch + (ch - lv.height) / 2)
+            localOrigin[code] = o
+            lv.root.position = CGPoint(x: o.x, y: -o.y)
+            let r = CGRect(x: o.x, y: o.y, width: lv.width, height: lv.height)
+            bounds = bounds.map { $0.union(r) } ?? r
+        }
+        localBounds = bounds ?? .zero
+    }
+
+    /// Khung một nước trong bản đồ lớn (toạ độ cảnh SpriteKit).
+    private func localRect(_ code: String) -> CGRect? {
+        guard let lv = locals[code], let o = localOrigin[code] else { return nil }
+        return CGRect(x: o.x, y: -o.y - lv.height, width: lv.width, height: lv.height)
+    }
 
     private func pathBetween(_ a: String, _ b: String) -> [(col: Int, row: Int)] {
         let key = "\(a)>\(b)"
@@ -272,8 +331,24 @@ final class GameScene: SKScene {
         updateArmy()
         checkHold()
         let simDt = min(0.5, dt * fast * flow.timeScale)
+        let viewRect = CGRect(x: cam.position.x - size.width * cam.xScale / 2, y: cam.position.y - size.height * cam.yScale / 2,
+                              width: size.width * cam.xScale, height: size.height * cam.yScale)
         for (code, lv) in locals {
-            lv.setSoldiers(flow.economy[code] ?? Economy(), town: flow.towns[code])
+            // Lính đi đánh (2/3) hay đi bảo vệ nước khác (1/3) thì không ở nhà.
+            var home = flow.economy[code] ?? Economy()
+            let share = flow.homeShare(code)
+            if share < 1 {
+                home.warriors = Int((Double(home.warriors) * share).rounded())
+                home.archers = Int((Double(home.archers) * share).rounded())
+                home.lancers = Int((Double(home.lancers) * share).rounded())
+            }
+            lv.setSoldiers(home, town: flow.towns[code])
+            lv.sim.defend = flow.stance(code) == .defend
+            // Quân nước bạn sang bảo vệ: đứng canh cạnh thành nước được bảo vệ.
+            lv.setAllies(flow.guards.filter { $0.value == code && flow.alive.contains($0.key) }.compactMap { helper, _ in
+                guard let c = match?.countries.first(where: { $0.code == helper }) else { return nil }
+                return (c.color, min(9, max(1, (flow.economy[helper]?.soldiers ?? 0) / 3)))
+            })
             if let t = flow.towns[code] { lv.syncTown(t) }
             lv.setStrength(flow.strength[code] ?? 0)
             let war = flow.battle.map { $0.attacker == code || $0.defender == code } ?? false
@@ -285,7 +360,14 @@ final class GameScene: SKScene {
             // Thịt lính mang về từ quái.
             let meat = lv.sim.takeMeat()
             if meat > 0 { flow.grant(code, meat: Double(meat)) }
-            lv.update(simDt, war: war, visible: space == code, now: now, selected: sel)
+            lv.update(simDt, war: war, visible: locals[space] != nil && (localRect(code)?.intersects(viewRect.insetBy(dx: -200, dy: -200)) ?? false), now: now, selected: sel)
+        }
+        // Bản đồ lớn liền mạch: nước đang xem là nước có tâm màn hình.
+        if locals[space] != nil {
+            if let code = locals.keys.first(where: { localRect($0)?.contains(cam.position) ?? false }), code != space {
+                space = code
+                focusCode = code
+            }
         }
         if let target = director.update(dt, flow) { steer(target, dt) }
         if space == "europe" {
@@ -355,7 +437,10 @@ final class GameScene: SKScene {
         let scale: CGFloat?
     }
 
-    private func localCenter(_ lv: LocalView) -> CGPoint { CGPoint(x: lv.castlePos.x, y: -(lv.castlePos.y + 64)) }
+    private func localCenter(_ lv: LocalView) -> CGPoint {
+        let o = localOrigin[lv.code] ?? .zero
+        return CGPoint(x: o.x + lv.castlePos.x, y: -(o.y + lv.castlePos.y + 64))
+    }
 
     private func fitScale(_ w: CGFloat, _ h: CGFloat) -> CGFloat {
         max(w / max(1, size.width), h / max(1, size.height))
@@ -403,7 +488,9 @@ final class GameScene: SKScene {
         case .overview, .world: focusCode = nil
         case let .nation(code), let .continent(code): focusCode = code
         }
-        if f.space != space {
+        if f.space != space && locals[f.space] != nil && locals[space] != nil {
+            // Cùng bản đồ lớn: camera lướt sang, không cần màn mờ.
+        } else if f.space != space {
             if snap {
                 snap = false
                 enter(f)
@@ -439,11 +526,14 @@ final class GameScene: SKScene {
     /// Chỉ hiện một không gian (toàn cảnh hoặc một bản đồ riêng) cho nhẹ máy.
     private func setSpace(_ s: String) {
         guard s != space else { return }
+        let wasLocal = locals[space] != nil
         space = s
+        if locals[s] != nil && wasLocal { return }
         world.removeAllChildren()
         backgroundColor = SKColor(rgb: 0x47ABA9)
-        if let lv = locals[s] {
-            world.addChild(lv.root)
+        if locals[s] != nil {
+            // Cả 5 nước cùng nằm trên một bản đồ lớn (SpriteKit tự bỏ qua phần ngoài màn hình).
+            for lv in locals.values { world.addChild(lv.root) }
         } else {
             backgroundColor = SKColor(rgb: 0x2C6F86)
             world.addChild(overview.root)
@@ -458,10 +548,12 @@ final class GameScene: SKScene {
 
     private func clampCamera() {
         let w = size.width * cam.xScale / 2, h = size.height * cam.yScale / 2
-        let maxX = spaceSize.width, minY = -spaceSize.height
+        // Bản đồ riêng: khung cả bản đồ lớn ghép 5 nước. Toàn cảnh: cả bản đồ thế giới.
+        let r = locals[space] != nil ? CGRect(x: localBounds.minX, y: -localBounds.maxY, width: localBounds.width, height: localBounds.height)
+                                     : CGRect(x: 0, y: -spaceSize.height, width: spaceSize.width, height: spaceSize.height)
         var p = cam.position
-        p.x = maxX > 2 * w ? min(max(p.x, w), maxX - w) : maxX / 2
-        p.y = -minY > 2 * h ? min(max(p.y, minY + h), -h) : minY / 2
+        p.x = r.width > 2 * w ? min(max(p.x, r.minX + w), r.maxX - w) : r.midX
+        p.y = r.height > 2 * h ? min(max(p.y, r.minY + h), r.maxY - h) : r.midY
         if locals[space] != nil {
             // Làm tròn theo điểm ảnh màn hình để hình không rung khi kéo.
             let step = cam.xScale / screenScale
@@ -579,6 +671,26 @@ final class GameScene: SKScene {
         guard let m = match, let flow else { return }
         flow.setJobs(m.viewer, plan)
         pushHUD()
+    }
+
+    /// Đổi thế trận nước bạn (nút ⚔️). `target`: nước bị chọn để tấn công.
+    func setStance(_ st: Stance, target: String? = nil) -> String? {
+        guard let m = match, let flow, flow.alive.contains(m.viewer), flow.phase != .over else { return nil }
+        flow.setStance(m.viewer, st, target: target)
+        pushHUD()
+        switch st {
+        case .attack: return "⚔️ Tấn công \(target.map(countryName) ?? "nước gần nhất") · kéo 2/3 lính đi đánh"
+        case .patrol: return "🚩 Tuần tra · lính đi canh lãnh thổ"
+        case .defend: return "🛡 Phòng thủ · lính giữ quanh thành, thủ mạnh hơn"
+        }
+    }
+
+    /// Gửi 1/3 lính sang bảo vệ nước `code` (nil = gọi về).
+    func protect(_ code: String?) -> String? {
+        guard let m = match, let flow, flow.alive.contains(m.viewer) else { return nil }
+        flow.setGuard(m.viewer, code)
+        pushHUD()
+        return code.map { "🛡 Gửi 1/3 lính sang bảo vệ \(countryName($0))" } ?? "Gọi lính bảo vệ về nước"
     }
 
     /// Bật / tắt chế độ chiến tranh của nước bạn.
@@ -763,7 +875,6 @@ final class GameScene: SKScene {
         touchStart = touches.first?.location(in: view)
         lastTouch = touchStart
         dragging = false
-        edgePull = .zero
         pressId = nil
         if (event?.allTouches?.count ?? 1) == 1, pick == nil, let t = touches.first, let m = match, space == m.viewer,
            flow?.alive.contains(m.viewer) == true, let lv = locals[m.viewer],
@@ -799,61 +910,7 @@ final class GameScene: SKScene {
         cam.position.x -= (p.x - last.x) * cam.xScale
         cam.position.y += (p.y - last.y) * cam.yScale
         lastTouch = p
-        let want = cam.position
         clampCamera()
-        // Bản đồ riêng: kéo quá mép thì sang bản đồ nước kề theo hướng đó.
-        if locals[space] != nil {
-            let ox = (want.x - cam.position.x) / cam.xScale, oy = (want.y - cam.position.y) / cam.yScale
-            edgePull.dx = abs(ox) > 0.5 ? edgePull.dx + ox : 0
-            edgePull.dy = abs(oy) > 0.5 ? edgePull.dy + oy : 0
-            if hypot(edgePull.dx, edgePull.dy) > GameScene.crossPull {
-                let pull = edgePull
-                edgePull = .zero
-                crossBorder(east: pull.dx, north: pull.dy)
-            }
-        }
-    }
-
-    /// Nước kề theo hướng (đông = +col, bắc = -row) tính bằng thủ đô trên bản đồ châu Âu; nil nếu không có nước nào phía đó.
-    private func neighbour(of code: String, east: CGFloat, north: CGFloat) -> String? {
-        guard let m = match, let here = europe.info(code)?.capital else { return nil }
-        let len = max(0.001, hypot(east, north))
-        let dx = Double(east / len), dy = Double(-north / len)
-        var best: (code: String, score: Double)?
-        for mc in m.countries where mc.code != code && locals[mc.code] != nil {
-            guard let c = europe.info(mc.code)?.capital else { continue }
-            let vx = Double(c.col - here.col), vy = Double(c.row - here.row)
-            let d = max(0.001, hypot(vx, vy))
-            let cos = (vx * dx + vy * dy) / d
-            guard cos > 0.35 else { continue }
-            let score = cos - d * 0.004
-            if best == nil || score > best!.score { best = (mc.code, score) }
-        }
-        return best?.code
-    }
-
-    /// Sang bản đồ nước kề: vào ở mép đối diện (kéo sang phải thì vào từ mép trái), giữ vị trí theo chiều còn lại.
-    private func crossBorder(east: CGFloat, north: CGFloat) {
-        guard !switching, let code = neighbour(of: space, east: east, north: north), let lv = locals[code] else {
-            onFlash?("Không có nước nào phía này")
-            return
-        }
-        let old = spaceSize
-        let fx = cam.position.x / max(1, old.width), fy = cam.position.y / max(1, old.height)
-        var c = CGPoint(x: fx * lv.width, y: fy * lv.height)
-        if abs(east) >= abs(north) {
-            c.x = east > 0 ? 0 : lv.width
-        } else {
-            c.y = north > 0 ? -lv.height : 0
-        }
-        dragging = false
-        touchStart = nil
-        lastTouch = nil
-        focusCode = code
-        director.takeManual(nil, hold: CameraDirector.manualHold)
-        fade(CamFrame(space: code, center: c, scale: localScale))
-        onFlash?("Sang \(countryName(code))")
-        pushHUD()
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -891,6 +948,11 @@ final class GameScene: SKScene {
                   flow?.alive.contains(m.viewer) == true, let lv = locals[m.viewer], let type = lv.soldierType(at: t.location(in: lv.root)) {
             // Chạm vào lính của mình: mở bảng nâng cấp loại lính đó.
             onUnitTap?(type)
+        } else if !dragging, !switching, touches.count == 1, pick == nil, let t = touches.first, let m = match, space != m.viewer,
+                  flow?.alive.contains(space) == true, flow?.alive.contains(m.viewer) == true, let lv = locals[space],
+                  lv.buildingId(at: t.location(in: lv.root)) == lv.castleId {
+            // Chạm nhà chính nước khác: Tấn công hoặc Bảo vệ nước đó.
+            onForeignCastle?(space, countryName(space))
         }
         touchStart = nil
         lastTouch = nil
@@ -912,14 +974,15 @@ final class GameScene: SKScene {
         let next = o.level + 1
         var detail = o.kind.role
         if o.kind.trains {
-            let now = "Luyện 1 lính mất \(Int(Town.spawnInterval(max(1, o.level)))) giây"
+            let now = "Luyện 1 lính mất \(String(format: "%g", Town.spawnInterval(max(1, o.level)))) giây"
             detail = o.kind == .barracks ? "\(now) · từ cấp 2 luyện thêm Kỵ thương" : now
-            if o.level > 0 && next <= o.kind.maxLevel { detail += " · cấp \(next): \(Int(Town.spawnInterval(next))) giây" }
+            if o.level > 0 && next <= o.kind.maxLevel { detail += " · cấp \(next): \(String(format: "%g", Town.spawnInterval(next))) giây" }
         } else if o.kind == .castle {
             detail = "Mua lính không giới hạn · mỗi cấp mở loại nhà mới, mỗi loại xây được số nhà bằng cấp Thành"
-        } else if o.level == 0 && o.block != .limit {
-            detail += " · có \(t.count(o.kind))/\(t.maxCount(o.kind))"
         }
+        // Mọi loại nhà (trừ thành chính) ghi số đã xây / tối đa, ví dụ "Doanh trại 1/3".
+        let built = o.kind == .castle ? "" : " \(t.count(o.kind))/\(max(t.count(o.kind), t.maxCount(o.kind)))"
+        if o.level > 0 && o.kind != .castle { detail += " · đã xây\(built)" }
         var status: String?
         switch o.block {
         case .maxed: status = "Cấp tối đa"
@@ -928,7 +991,7 @@ final class GameScene: SKScene {
         case .closed: status = "Không xây được nữa"
         case .resources, .none: status = nil
         }
-        let title = o.level == 0 ? o.kind.title : "\(o.kind.title) · Cấp \(o.level)/\(o.kind.maxLevel)"
+        let title = o.level == 0 ? "\(o.kind.title)\(built)" : "\(o.kind.title) · Cấp \(o.level)/\(o.kind.maxLevel)"
         let id: String
         switch o.action {
         case let .build(k): id = "new-\(k.rawValue)-\(o.block == .limit ? "limit" : "ok")"
@@ -937,7 +1000,7 @@ final class GameScene: SKScene {
         var row = BuildRow(id: id, action: o.action, image: LocalView.buildingImage(o.kind, max(1, o.level), color), title: title, detail: detail,
                            cost: o.block == .maxed ? nil : o.cost, status: status, enabled: o.block == nil, isNew: o.level == 0)
         row.kind = o.kind
-        row.name = o.kind.title
+        row.name = o.level == 0 ? title : o.kind.title
         row.level = o.level
         row.maxLevel = o.kind.maxLevel
         if case let .needCastle(n) = o.block { row.needCastle = n }
@@ -1003,6 +1066,10 @@ final class GameScene: SKScene {
             h.jobs = Job.allCases.map { jobs[$0] ?? 0 }
             h.jobsAuto = e.jobPlan == nil
             h.warOn = flow.warMode.contains(me)
+            h.stance = flow.stance(me)
+            h.guarding = flow.guards[me]
+            h.guardingName = flow.guards[me].map(countryName) ?? ""
+            h.attackName = flow.attackTarget[me].map(countryName) ?? ""
             h.soldierCap = t.soldierCap
             h.army = SoldierType.allCases.map { e.count($0) }
             h.room = max(0, t.soldierCap - e.soldiers - t.queued)
@@ -1017,7 +1084,7 @@ final class GameScene: SKScene {
                 let homes = t.trainers(type)
                 u.canTrain = !homes.isEmpty
                 u.hasHome = t.count(type.trainedAt) > 0
-                u.seconds = Int(Town.spawnInterval(homes.map(\.level).max() ?? 1))
+                u.seconds = Int(Town.spawnInterval(homes.map(\.level).max() ?? 1).rounded(.up))
                 u.queueSeconds = Int(t.queueSeconds(type).rounded(.up))
                 u.mode = locals[me]?.sim.mode(type) ?? .patrol
                 if !u.hasHome {

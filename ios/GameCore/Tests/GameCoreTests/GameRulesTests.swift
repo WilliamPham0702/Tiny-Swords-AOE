@@ -111,6 +111,35 @@ final class GameRulesTests: XCTestCase {
         XCTAssertEqual(flow.phase, .war)
         XCTAssertEqual(started?.attacker, me)
         XCTAssertEqual(started?.defender, near)
+        XCTAssertEqual(flow.stance(me), .attack)
+        // Đi đánh: chỉ còn 1/3 lính ở nhà.
+        XCTAssertEqual(flow.homeShare(me), 1.0 / 3, accuracy: 0.001)
+    }
+
+    func testStanceTargetAndGuards() {
+        let match = createMatch(seed: 7, playable: playableCountries.map(\.code))
+        let me = match.viewer
+        let others = match.countries.map(\.code).filter { $0 != me }
+        let far = others.last!, ally = others.first!
+        let flow = MatchFlow(setup: match, travelTiles: { _, _ in 20 }, rand: Mulberry32(1))
+        // Chạm nhà chính nước khác, chọn Tấn công: đánh đúng nước đó.
+        flow.setStance(me, .attack, target: far)
+        var started: Battle?
+        for _ in 0..<40 {
+            for e in flow.advance(0.25) { if case let .battle(b) = e { started = b } }
+            if started != nil { break }
+        }
+        XCTAssertEqual(started?.defender, far)
+        // Bảo vệ: 1/3 sức mình cộng vào bên thủ.
+        let b = started!
+        let before = flow.battleStrength(b).defend
+        flow.setGuard(ally, far)
+        XCTAssertEqual(flow.battleStrength(b).defend, before + (flow.strength[ally] ?? 0) / 3, accuracy: 0.001)
+        flow.setGuard(me, ally)
+        XCTAssertEqual(flow.homeShare(me), 0, accuracy: 0.001)
+        flow.setStance(me, .defend)
+        XCTAssertFalse(flow.warMode.contains(me))
+        XCTAssertEqual(Stance.defend.title, "Phòng thủ")
     }
 
     func testDirectorFollowsViewerAndHonoursManual() {
@@ -241,8 +270,8 @@ final class KingdomTests: XCTestCase {
         XCTAssertEqual(fast.train(.warrior, 5, &e2), 5)
         XCTAssertEqual(e1.wood, 1000 - 5 * 30, accuracy: 0.001)
         XCTAssertEqual(slow.queued, 5)
-        // 30 giây: cấp 1 (12 giây / lính) ra 2, cấp 3 (5 giây / lính) ra 5.
-        for _ in 0..<120 {
+        // 15 giây: cấp 1 (6 giây / lính) ra 2, cấp 3 (2,5 giây / lính) ra 5.
+        for _ in 0..<60 {
             slow.step(0.25, 1, &e1)
             fast.step(0.25, 1, &e2)
         }
