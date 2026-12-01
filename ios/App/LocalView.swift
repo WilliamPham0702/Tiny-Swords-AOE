@@ -265,7 +265,7 @@ final class LocalView {
         if eliminated {
             setLabel("✗ \(name) · Bị loại", color: SKColor(white: 0.69, alpha: 1))
         } else {
-            setLabel("\(viewer ? "★ " : "")\(name) · Thành cấp \(castleLevel)", color: viewer ? SKColor(rgb: 0xFFE066) : .white)
+            setLabel("\(viewer ? "★ " : "")\(name) \(String(repeating: "⭑", count: castleLevel))", color: viewer ? SKColor(rgb: 0xFFE066) : .white)
         }
     }
 
@@ -340,7 +340,9 @@ final class LocalView {
             .strokeWidth: -6,
         ])
         stars.verticalAlignmentMode = .bottom
-        stars.position = pt(x, q.y - sprite.size.height * 0.92 - 4)
+        // Đặt sát mái (phần có hình của ảnh), không theo khung ảnh có viền trống.
+        let visibleH = (LocalView.visible[img]?.1 ?? sprite.size.height / sc) * sc
+        stars.position = pt(x, q.y - visibleH * 0.92 - 2)
         stars.zPosition = 1880
         n.addChild(stars)
         return n
