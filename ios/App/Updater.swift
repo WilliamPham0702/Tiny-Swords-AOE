@@ -60,11 +60,22 @@ final class Updater: ObservableObject {
 /// Trang Cài đặt (mở từ nút bánh răng góc dưới phải).
 struct SettingsView: View {
     @ObservedObject var updater: Updater
+    var onNewMatch: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
             Form {
+                if let onNewMatch {
+                    Section("Ván chơi") {
+                        Button(role: .destructive) {
+                            onNewMatch()
+                            dismiss()
+                        } label: {
+                            Label("Bắt đầu ván mới", systemImage: "arrow.counterclockwise")
+                        }
+                    }
+                }
                 Section("Cập nhật") {
                     LabeledContent("Phiên bản", value: "\(updater.currentVersion) (bản \(updater.currentBuild))")
                     statusRow

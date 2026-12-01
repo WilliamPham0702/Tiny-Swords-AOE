@@ -55,7 +55,9 @@ final class GameRulesTests: XCTestCase {
         let e = flow.economy[match.viewer]!
         XCTAssertGreaterThan(e.wood, 0)
         XCTAssertGreaterThan(e.workers, Config.startWorkers)
-        flow.advance(250)
+        flow.advance(Config.prepSeconds - 60 - 1)
+        XCTAssertEqual(flow.phase, .prep)
+        flow.advance(2)
         XCTAssertEqual(flow.phase, .war)
     }
 
@@ -64,10 +66,13 @@ final class GameRulesTests: XCTestCase {
         let flow = MatchFlow(setup: match, travelTiles: { _, _ in 40 }, rand: Mulberry32(2))
         let d = CameraDirector()
         XCTAssertEqual(d.update(1, flow), .country(match.viewer))
+        // Không tự lướt sang nước khác.
+        for _ in 0..<200 { XCTAssertEqual(d.update(1, flow), .country(match.viewer)) }
         d.takeManual(.overview)
         XCTAssertEqual(d.update(1, flow), .overview)
         _ = d.update(CameraDirector.manualHold, flow)
-        XCTAssertNotNil(d.update(0.1, flow))
+        // Sau khi người chơi tự điều khiển: camera đứng yên ở chỗ đã chọn.
+        XCTAssertNil(d.update(0.1, flow))
     }
 }
 
@@ -95,18 +100,22 @@ final class KingdomTests: XCTestCase {
 
     func testBuildAndUpgradeSpendResources() {
         let (f, me) = flow()
-        f.advance(120)
+        f.economy[me]!.wood += 1000
+        f.economy[me]!.meat += 1000
         let before = f.economy[me]!
         let castle = f.towns[me]!.buildings.first { $0.kind == .castle }!
         XCTAssertNotNil(f.perform(me, .upgrade(castle.id)))
         XCTAssertEqual(f.towns[me]!.castleLevel, 2)
-        XCTAssertEqual(f.economy[me]!.wood, before.wood - 150, accuracy: 0.001)
-        XCTAssertEqual(f.economy[me]!.meat, before.meat - 100, accuracy: 0.001)
-        // Cấp công trình không vượt cấp thành.
+        XCTAssertEqual(f.economy[me]!.wood, before.wood - 300, accuracy: 0.001)
+        XCTAssertEqual(f.economy[me]!.meat, before.meat - 200, accuracy: 0.001)
+        // Nâng cấp từng nhà không phụ thuộc cấp thành; nhà mới xây luôn cấp 1.
         let barracks = f.towns[me]!.buildings.first { $0.kind == .barracks }!
-        f.advance(60)
+        f.economy[me]!.wood += 2000
+        f.economy[me]!.meat += 2000
         XCTAssertNotNil(f.perform(me, .upgrade(barracks.id)))
-        XCTAssertEqual(f.offers(me).first { $0.action == .upgrade(barracks.id) }?.block, .needCastle(3))
+        XCTAssertNotNil(f.perform(me, .upgrade(barracks.id)))
+        XCTAssertEqual(f.towns[me]!.buildings.first { $0.id == barracks.id }?.level, 3)
+        XCTAssertEqual(f.perform(me, .build(.archery))?.level, 1)
         XCTAssertEqual(f.towns[me]!.maxCount(.house), 4)
     }
 
@@ -148,7 +157,7 @@ final class KingdomTests: XCTestCase {
 
     func testMachinesBuildByThemselves() {
         let (f, me) = flow()
-        f.advance(290)
+        f.advance(400)
         let others = f.setup.countries.map(\.code).filter { $0 != me }
         for c in others {
             let t = f.towns[c]!

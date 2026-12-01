@@ -1,7 +1,8 @@
 // Xây dựng và thăng cấp công trình của một nước.
 //
 // - Thành chính có 5 cấp, mỗi cấp mở một loại nhà: 1 Nhà dân + Doanh trại, 2 Trường bắn, 3 Tháp canh,
-//   4 Tu viện, 5 Đồn gác. Cấp thành là giới hạn cấp của mọi công trình khác. Thành luôn to hơn mọi nhà khác.
+//   4 Tu viện, 5 Đồn gác. Cấp thành chỉ quyết định loại nhà nào xây được; nhà mới xây luôn cấp 1 và
+//   nâng cấp riêng từng nhà (chạm vào nhà), không phụ thuộc cấp thành. Thành luôn to hơn mọi nhà khác.
 // - Lính có 0 đến 3 sao theo cấp công trình ra lính lúc đó (lính ban đầu 0 sao); Vua có sao theo cấp thành.
 // - Công trình khác có 3 cấp. Mỗi lần xây / nâng cấp tốn gỗ và thịt khác nhau.
 // - Doanh trại ra Kiếm sĩ (từ cấp 2 xen thêm Kỵ thương), Trường bắn ra Cung thủ. Cấp càng cao ra lính càng nhanh.
@@ -58,13 +59,15 @@ public enum BuildingKind: String, CaseIterable, Sendable {
     public func cost(level: Int) -> Cost? {
         let table: [Cost]
         switch self {
-        case .castle: table = [Cost(0, 0), Cost(150, 100), Cost(300, 200), Cost(500, 350), Cost(800, 550)]
-        case .house: table = [Cost(60, 20), Cost(80, 40), Cost(120, 60)]
-        case .barracks: table = [Cost(100, 60), Cost(150, 90), Cost(220, 140)]
-        case .archery: table = [Cost(120, 60), Cost(170, 100), Cost(250, 150)]
-        case .tower: table = [Cost(120, 40), Cost(180, 70), Cost(260, 100)]
-        case .monastery: table = [Cost(150, 80), Cost(220, 120), Cost(320, 180)]
-        case .fort: table = [Cost(220, 120), Cost(320, 180), Cost(450, 260)]
+        // Cân bằng cho ván 30 phút: phút 10 khoảng thành cấp 3, doanh trại và trường bắn cấp 2 (sức mạnh khoảng 55-60% mức tối đa);
+        // phút 20 gần đủ hết. Giá tăng mạnh theo cấp để mỗi lần nâng cấp là một lựa chọn.
+        case .castle: table = [Cost(0, 0), Cost(300, 200), Cost(600, 400), Cost(1000, 700), Cost(1500, 1000)]
+        case .house: table = [Cost(100, 40), Cost(160, 80), Cost(240, 120)]
+        case .barracks: table = [Cost(150, 100), Cost(300, 200), Cost(500, 350)]
+        case .archery: table = [Cost(200, 120), Cost(350, 220), Cost(550, 380)]
+        case .tower: table = [Cost(220, 120), Cost(380, 220), Cost(600, 350)]
+        case .monastery: table = [Cost(280, 160), Cost(450, 280), Cost(700, 450)]
+        case .fort: table = [Cost(400, 250), Cost(650, 400), Cost(950, 600)]
         }
         return level >= 1 && level <= table.count ? table[level - 1] : nil
     }
@@ -81,14 +84,16 @@ public enum BuildingKind: String, CaseIterable, Sendable {
 public enum Kingdom {
     /// Giây game giữa hai lính theo cấp công trình (chia cho hệ số Tốc độ).
     public static let spawnSeconds = [40.0, 26.0, 16.0]
-    public static let towerBonus = 15.0
-    public static let monasteryBonus = 12.0
-    public static let fortBonus = 20.0
+    public static let towerBonus = 25.0
+    public static let monasteryBonus = 20.0
+    public static let fortBonus = 35.0
+    /// Sức mạnh cộng thêm mỗi cấp thành chính trên cấp 1.
+    public static let castleBonus = 20.0
     /// Sao tối đa của lính, Vua.
     public static let maxStars = 3
     /// Mỗi sao cộng thêm bấy nhiêu phần máu và sức đánh.
     public static let starBonus = 0.15
-    public static let strengthPerSoldier = 5.0
+    public static let strengthPerSoldier = 12.0
     public static let maxSoldiers = 30
     /// Bên thắng giữ lại bấy nhiêu phần lính sau một lượt đánh.
     public static let survivors = 0.65
@@ -169,11 +174,12 @@ public struct Town: Sendable, Equatable {
     public var soldierCap: Int { min(Kingdom.maxSoldiers, 6 + 2 * castleLevel + 2 * levels(.house)) }
 
     /// Số thợ tối đa.
-    public var workerCap: Int { min(Config.maxWorkers, Config.startWorkers + 3 * levels(.house)) }
+    public var workerCap: Int { min(Config.maxWorkers, Config.startWorkers + 2 * levels(.house)) }
 
     /// Sức mạnh cộng thêm từ tháp canh, tu viện.
     public var bonusStrength: Double {
         Double(levels(.tower)) * Kingdom.towerBonus + Double(levels(.monastery)) * Kingdom.monasteryBonus + Double(levels(.fort)) * Kingdom.fortBonus
+            + Double(castleLevel - 1) * Kingdom.castleBonus
     }
 
     /// Sao của lính `type` ra lúc này: cấp công trình ra loại lính đó (0 nếu chưa có), tối đa 3.
@@ -196,7 +202,6 @@ public struct Town: Sendable, Equatable {
             var block: BuildBlock?
             if !open { block = .closed }
             else if cost == nil { block = .maxed }
-            else if b.kind != .castle && b.level >= castleLevel { block = .needCastle(b.level + 1) }
             else if !e.afford(cost!) { block = .resources }
             out.append(BuildOffer(action: .upgrade(b.id), kind: b.kind, level: b.level, cost: cost, block: block))
         }
