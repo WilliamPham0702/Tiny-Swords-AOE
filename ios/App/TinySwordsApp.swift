@@ -112,6 +112,8 @@ struct GameView: View {
     @State private var showBuild = false
     @State private var showArmy = false
     @State private var mapOpen = true
+    /// Bề rộng màn hình (đo từ HUD): mọi bảng gỗ bị chặn không rộng hơn, để không đẩy cả giao diện lệch ra hai mép.
+    @State private var screenW: CGFloat = 390
 
     private var panelOpen: Bool { showBuild || model.upgrade != nil || model.unitPanel != nil || model.jobsOpen }
 
@@ -162,28 +164,34 @@ struct GameView: View {
                 bottomBar
             }
             .frame(width: g.size.width, height: g.size.height)
+            .onAppear { screenW = g.size.width }
+            .onChange(of: g.size.width) { _, w in screenW = w }
             }
             flashLayer
             if showBuild {
                 BuildPanel(model: model) { showBuild = false }
+                    .frame(maxWidth: max(200, screenW - 12))
                     .padding(.horizontal, 6)
                     .padding(.bottom, 4)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if let t = model.upgrade {
                 UpgradePanel(model: model, buildingId: t.id) { model.upgrade = nil }
+                    .frame(maxWidth: max(200, screenW - 12))
                     .padding(.horizontal, 6)
                     .padding(.bottom, 4)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if model.jobsOpen {
                 JobsPanel(model: model) { model.jobsOpen = false }
+                    .frame(maxWidth: max(200, screenW - 12))
                     .padding(.horizontal, 6)
                     .padding(.bottom, 4)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if let t = model.unitPanel {
                 UnitPanel(model: model, type: t) { model.unitPanel = nil }
+                    .frame(maxWidth: max(200, screenW - 12))
                     .padding(.horizontal, 6)
                     .padding(.bottom, 4)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -796,8 +804,18 @@ struct UpgradePanel: View {
             // Giá, Thăng cấp và Phá dỡ cùng một dòng.
             HStack(spacing: 8) {
                 if let c = row.cost {
-                    Amount(icon: 2, value: h.myWood, need: c.wood, size: 20, onPaper: false)
-                    Amount(icon: 4, value: h.myMeat, need: c.meat, size: 20, onPaper: false)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 8) {
+                            Amount(icon: 2, value: h.myWood, need: c.wood, size: 18, onPaper: false)
+                            Amount(icon: 4, value: h.myMeat, need: c.meat, size: 18, onPaper: false)
+                        }
+                        if c.gold > 0 || c.stone > 0 {
+                            HStack(spacing: 8) {
+                                Amount(icon: 3, value: h.myGold, need: c.gold, size: 18, onPaper: false)
+                                Amount(icon: 13, value: h.myStone, need: c.stone, size: 18, onPaper: false)
+                            }
+                        }
+                    }
                     Spacer(minLength: 0)
                     Button { model.perform(row.action) } label: {
                         Text("Thăng cấp \(row.level + 1)").font(.system(size: 14, weight: .heavy, design: .rounded)).outlined()
