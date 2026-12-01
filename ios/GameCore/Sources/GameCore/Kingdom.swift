@@ -396,9 +396,10 @@ public struct Town: Sendable, Equatable {
         if let t = kinds.filter({ unitLevel($0) < 3 && (($0.upgradeCost(level: unitLevel($0) + 1).map { e.afford($0.scaled(1.3)) }) ?? false) }).first {
             return (nil, t)
         }
-        if queued < 2, !kinds.isEmpty {
+        // Quân vừa đủ theo cấp thành, chừa tiền cho xây dựng.
+        if queued < 2, !kinds.isEmpty, e.soldiers + queued < 2 + 2 * castleLevel {
             let t = kinds[Int(rand() * Double(kinds.count)) % kinds.count]
-            if maxTrain(t, e) > 0 && e.wood > Double(t.cost.wood) + 60 { return (t, nil) }
+            if maxTrain(t, e) > 0 && e.wood > Double(t.cost.wood) + 150 && e.meat > Double(t.cost.meat) + 80 { return (t, nil) }
         }
         return (nil, nil)
     }
