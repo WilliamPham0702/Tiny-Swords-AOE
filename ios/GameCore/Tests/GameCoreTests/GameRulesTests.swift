@@ -85,7 +85,10 @@ final class GameRulesTests: XCTestCase {
         XCTAssertEqual(e.jobs()[.gold], 3)
         XCTAssertEqual(e.jobs()[.wood] ?? 0, 0)
         e.workers = 7
-        XCTAssertEqual(e.jobs()[.wood], 1)
+        // Dân dư ngoài kế hoạch tự làm tài nguyên đang ít nhất (đầu ván: thịt).
+        XCTAssertEqual(e.jobs()[.gold], 3)
+        XCTAssertEqual(e.jobs().values.reduce(0, +), 7)
+        XCTAssertEqual((e.jobs()[.farm] ?? 0) + (e.jobs()[.hunt] ?? 0), 1)
         let match = createMatch(seed: 7, playable: playableCountries.map(\.code))
         let flow = MatchFlow(setup: match, travelTiles: { _, _ in 40 }, rand: Mulberry32(1))
         flow.setJobs(match.viewer, [.gold: 1, .stone: 1])
