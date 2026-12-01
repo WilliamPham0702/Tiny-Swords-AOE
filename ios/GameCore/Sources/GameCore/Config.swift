@@ -32,7 +32,8 @@ public enum Config {
     /// Số nước mỗi trận, bốc từ 15 nước chơi được.
     public static let matchCountries = 5
     /// Các mức Tốc độ (%). Tốc độ là chỉ số ẩn, không bao giờ hiện ra màn hình.
-    public static let speedLevels = [90, 95, 100, 105, 110]
+    /// Mọi nước cùng tốc độ (bỏ chênh lệch ±5%).
+    public static let speedLevels = [100, 100, 100, 100, 100]
     /// Một ván khoảng 30 phút: 10 phút chuẩn bị (đủ nhà, lính cơ bản), rồi cứ khoảng 4 phút một trận đánh.
     public static let matchSeconds = 30.0 * 60
     public static let prepSeconds = 10.0 * 60

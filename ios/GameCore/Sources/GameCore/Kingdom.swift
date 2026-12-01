@@ -55,7 +55,8 @@ public enum BuildingKind: String, CaseIterable, Sendable {
         }
     }
 
-    public var maxLevel: Int { self == .castle ? 5 : 3 }
+    /// Thành chính 10 cấp (sao 6 đến 10 đổi màu), công trình khác 3 cấp.
+    public var maxLevel: Int { self == .castle ? 10 : 3 }
 
     /// Cấp thành chính cần có để xây.
     public var unlockCastle: Int {
@@ -74,7 +75,10 @@ public enum BuildingKind: String, CaseIterable, Sendable {
         switch self {
         // Cân bằng cho ván 30 phút: phút 10 khoảng thành cấp 3, doanh trại và trường bắn cấp 2 (sức mạnh khoảng 55-60% mức tối đa);
         // phút 20 gần đủ hết. Giá tăng mạnh theo cấp để mỗi lần nâng cấp là một lựa chọn.
-        case .castle: table = [Cost(0, 0), Cost(300, 200), Cost(600, 400), Cost(1000, 700), Cost(1500, 1000)]
+        case .castle: table = [Cost(0, 0), Cost(300, 200), Cost(600, 400), Cost(1000, 700), Cost(1500, 1000),
+                               Cost(2000, 1400, gold: 200, stone: 300), Cost(2600, 1800, gold: 300, stone: 450),
+                               Cost(3300, 2300, gold: 450, stone: 600), Cost(4100, 2900, gold: 600, stone: 800),
+                               Cost(5000, 3600, gold: 800, stone: 1000)]
         case .house: table = [Cost(100, 40), Cost(160, 80), Cost(240, 120)]
         case .barracks: table = [Cost(150, 100), Cost(300, 200), Cost(500, 350)]
         case .archery: table = [Cost(200, 120), Cost(350, 220), Cost(550, 380)]
@@ -135,7 +139,7 @@ public enum Kingdom {
     /// Giây game để luyện xong một lính theo cấp công trình (chia cho hệ số Tốc độ).
     public static let spawnSeconds = [12.0, 8.0, 5.0]
     /// Mua một lần tối đa bấy nhiêu lính.
-    public static let maxBatch = 10
+    public static let maxBatch = 100
     public static let towerBonus = 25.0
     public static let monasteryBonus = 20.0
     public static let fortBonus = 35.0
@@ -144,7 +148,7 @@ public enum Kingdom {
     /// Sao tối đa của lính, Vua.
     public static let maxStars = 3
     /// Vua và thành chính: 5 sao (5 cấp).
-    public static let kingMaxStars = 5
+    public static let kingMaxStars = 10
     /// Mỗi sao cộng thêm bấy nhiêu phần máu và sức đánh.
     public static let starBonus = 0.15
     public static let strengthPerSoldier = 12.0
@@ -240,15 +244,16 @@ public struct Town: Sendable, Equatable {
 
     public func maxCount(_ kind: BuildingKind) -> Int {
         switch kind {
-        case .house: return castleLevel + 2
+        // Mỗi loại nhà xây được bằng số cấp thành (nhà dân ít nhất 2 vì đầu ván đã có 2).
+        case .house: return max(2, castleLevel)
         case .castle: return 1
-        // Thành càng cao xây được càng nhiều: mỗi cấp thành thêm một nhà mỗi loại đã mở.
-        default: return max(0, castleLevel - kind.unlockCastle + 1)
+        default: return castleLevel >= kind.unlockCastle ? castleLevel : 0
         }
     }
 
     /// Số lính tối đa.
-    public var soldierCap: Int { min(Kingdom.maxSoldiers, 6 + 2 * castleLevel + 2 * levels(.house)) }
+    /// Không giới hạn lính: có tiền là mua được.
+    public var soldierCap: Int { 9999 }
 
     /// Số thợ tối đa.
     public var workerCap: Int { min(Config.maxWorkers, levels(.house)) }
@@ -277,10 +282,9 @@ public struct Town: Sendable, Equatable {
     /// Mua được tối đa bao nhiêu lính loại này lúc này (theo chỗ trống, tiền, tối đa một lần).
     public func maxTrain(_ type: SoldierType, _ e: Economy) -> Int {
         if trainers(type).isEmpty { return 0 }
-        let room = soldierCap - e.soldiers - queued
         let c = type.cost
         let money = min(c.wood > 0 ? Int(e.wood) / c.wood : 99, c.meat > 0 ? Int(e.meat) / c.meat : 99)
-        return max(0, min(room, money, Kingdom.maxBatch))
+        return max(0, min(money, Kingdom.maxBatch))
     }
 
     /// Mua `count` lính loại `type`: trả tiền, chia vào hàng chờ của các công trình luyện (nhà ngắn hàng nhất trước).
@@ -376,6 +380,12 @@ public struct Town: Sendable, Equatable {
             }
             timers[b.id] = t
         }
+    }
+
+    /// Hàng chờ của một nhà luyện: số lính còn chờ ra và giây (game) tới lính kế tiếp. nil nếu nhà không luyện gì.
+    public func trainingStatus(_ id: Int) -> (left: Int, next: Double, type: SoldierType)? {
+        guard let b = buildings.first(where: { $0.id == id }), let q = queues[id], let type = q.first else { return nil }
+        return (q.count, max(0, Town.spawnInterval(b.level) - (timers[id] ?? 0)), type)
     }
 
     /// Thời gian còn lại để luyện xong toàn bộ hàng chờ (giây game).
