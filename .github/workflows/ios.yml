@@ -57,10 +57,10 @@ jobs:
           sleep 15
           mkdir -p shots
           xcrun simctl io "$UDID" screenshot shots/iphone.png
-          for D in army build upgrade train unit jobs region zoomback move; do
+          for D in army build upgrade train unit jobs region zoomback move defend siege raid; do
             xcrun simctl terminate "$UDID" com.williampham.tinyswordsaoe || true
             xcrun simctl launch "$UDID" com.williampham.tinyswordsaoe -demo "$D"
-            sleep 12
+            case "$D" in siege|raid) sleep 34 ;; defend) sleep 20 ;; *) sleep 12 ;; esac
             xcrun simctl io "$UDID" screenshot "shots/iphone-$D.png"
           done
           xcrun simctl spawn "$UDID" log show --last 1m --predicate 'process == "TinySwordsAOE"' --style compact | tail -50 > shots/app-log.txt || true

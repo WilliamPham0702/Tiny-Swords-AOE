@@ -72,24 +72,64 @@ public struct Economy: Sendable, Equatable {
     }
 }
 
+/// Kiểu đánh: Chiếm (giết Vua, đánh sập nhà chính) hay Cướp (phá nhà kho, mang tài nguyên về).
+public enum BattleKind: Sendable, Equatable { case conquer, raid }
+
+/// Diễn biến trong trận: đánh lính thủ, rồi đánh Vua, rồi đánh nhà chính (Cướp: đánh nhà kho).
+public enum SiegeStage: Sendable, Equatable { case march, troops, king, castle, storage(Int), done }
+
 public struct Battle: Sendable, Equatable {
     public let attacker: String
     public let defender: String
+    public let kind: BattleKind
     /// Số ô quân phải đi.
     public let tiles: Int
     public let marchSeconds: Double
+    /// Giây giao chiến tối đa: quá thì bên đánh rút về.
     public let fightSeconds: Double
     /// Giây game đã trôi qua kể từ lúc xuất quân.
     public var elapsed: Double
+    /// Lính bên đánh mang theo (số thực, giảm dần khi chết).
+    public var force: [SoldierType: Double]
+    /// Quân lúc xuất phát (để vẽ tỉ lệ còn sống).
+    public let forceStart: Double
+    /// Vua bên đánh dẫn đầu.
+    public let kingLeads: Bool
+    /// Lính thủ lúc vào trận.
+    public var defendStart: Double = 0
+    public var kingHP: Double
+    public let kingMax: Double
+    public var castleHP: Double
+    public let castleMax: Double
+    /// Máu nhà kho đang bị đánh (Cướp).
+    public var storeHP: Double = 0
+    public var storeMax: Double = 0
+    public var stage: SiegeStage = .march
+    /// Tài nguyên đã cướp được.
+    public var loot = Stock()
+
+    public var forceLeft: Double { force.values.reduce(0, +) }
+    public var fighting: Bool { elapsed >= marchSeconds }
+}
+
+/// Kết quả một trận.
+public enum BattleResult: Sendable, Equatable {
+    /// Bên đánh giết Vua, đánh sập nhà chính: bên thủ bị loại.
+    case conquered
+    /// Bên thủ đánh lui (hết quân đánh hoặc quá giờ).
+    case repelled
+    /// Cướp xong, mang tài nguyên về.
+    case raided(Stock)
 }
 
 /// Thế trận của một nước (nút ⚔️): Tấn công kéo 2/3 lính đi đánh, Tuần tra như thường, Phòng thủ giữ lính quanh thành.
 public enum Stance: String, CaseIterable, Sendable {
-    case attack, patrol, defend
+    case attack, raid, patrol, defend
 
     public var title: String {
         switch self {
         case .attack: return "Tấn công"
+        case .raid: return "Cướp"
         case .patrol: return "Tuần tra"
         case .defend: return "Phòng thủ"
         }
@@ -101,7 +141,7 @@ public enum SpeedupReason: Sendable { case viewerLost, overtime }
 public enum FlowEvent: Sendable {
     case war
     case battle(Battle)
-    case battleEnd(Battle, winner: String, loser: String)
+    case battleEnd(Battle, BattleResult)
     case speedup(Double, SpeedupReason)
     case over(winner: String, viewerWon: Bool)
 }
@@ -133,6 +173,10 @@ public final class MatchFlow {
     public private(set) var attackTarget: [String: String] = [:]
     /// Nước này gửi 1/3 lính sang bảo vệ nước kia.
     public private(set) var guards: [String: String] = [:]
+    /// Loại lính người chơi đã chọn để đi đánh (nil = kéo 2/3 mọi loại).
+    public private(set) var attackTypes: [String: Set<SoldierType>] = [:]
+    /// Phần lẻ lính chết chưa trừ (để trừ đúng số nguyên).
+    private var lossAcc: [String: [SoldierType: Double]] = [:]
     private var warWait = 0.0
     private var speeds: [String: Double] = [:]
     private let travelTiles: (String, String) -> Int
@@ -226,6 +270,18 @@ public final class MatchFlow {
         economy[code] = e
     }
 
+    /// Thêm lính ngay (quà thử nghiệm, ảnh kiểm tra trên CI).
+    public func addSoldiers(_ code: String, _ t: SoldierType, _ n: Int) {
+        guard var e = economy[code] else { return }
+        switch t {
+        case .warrior: e.warriors += n
+        case .archer: e.archers += n
+        case .lancer: e.lancers += n
+        }
+        economy[code] = e
+        updateStrength(code)
+    }
+
     /// Người chơi chia việc cho dân.
     /// Chia việc theo kế hoạch người chơi; nil = tự động (ưu tiên tài nguyên đang ít).
     public func setJobs(_ code: String, _ plan: [Job: Int]?) {
@@ -240,15 +296,18 @@ public final class MatchFlow {
     public func stance(_ code: String) -> Stance { stances[code] ?? .patrol }
 
     /// Đổi thế trận. Tấn công: kéo 2/3 lính đánh `target` (nil = nước gần nhất). Phòng thủ: thủ thành mạnh hơn 25%.
-    public func setStance(_ code: String, _ s: Stance, target: String? = nil) {
+    /// `types`: chỉ mang các loại lính này (mọi lính của loại đó); nil = kéo 2/3 lính mọi loại.
+    public func setStance(_ code: String, _ s: Stance, target: String? = nil, types: Set<SoldierType>? = nil) {
         stances[code] = s
-        if s == .attack {
+        if s == .attack || s == .raid {
             warMode.insert(code)
             warWait = 3
             if let target { attackTarget[code] = target } else { attackTarget[code] = nil }
+            attackTypes[code] = types.flatMap { $0.isEmpty ? nil : $0 }
         } else {
             warMode.remove(code)
             attackTarget[code] = nil
+            attackTypes[code] = nil
         }
     }
 
@@ -257,13 +316,28 @@ public final class MatchFlow {
         guards[code] = target == code ? nil : target
     }
 
-    /// Phần lính đang ở nhà (đi đánh thì còn 1/3, đi bảo vệ nước khác thì còn 2/3).
+    /// Phần lính đang ở nhà khi đi bảo vệ nước khác (gửi 1/3).
     public func homeShare(_ code: String) -> Double {
         var k = 1.0
-        if let b = battle, b.attacker == code, stance(code) == .attack { k -= 2.0 / 3 }
         if let g = guards[code], alive.contains(g) { k -= 1.0 / 3 }
         return max(0, k)
     }
+
+    /// Lính đang ở nhà theo loại: trừ quân đang đi đánh và 1/3 đi bảo vệ nước khác.
+    public func homeArmy(_ code: String) -> [SoldierType: Int] {
+        let e = economy[code] ?? Economy()
+        let share = homeShare(code)
+        var out: [SoldierType: Int] = [:]
+        for t in SoldierType.allCases {
+            var n = Double(e.count(t))
+            if let b = battle, b.attacker == code { n -= (b.force[t] ?? 0).rounded(.up) }
+            out[t] = max(0, Int((max(0, n) * share).rounded()))
+        }
+        return out
+    }
+
+    /// Vua nước này đang dẫn quân đi đánh.
+    public func kingAway(_ code: String) -> Bool { battle.map { $0.attacker == code && $0.kingLeads } ?? false }
 
     public var remaining: Double { max(0, Config.matchSeconds - time) }
     public var prepRemaining: Double { max(0, Config.prepSeconds - time) }
@@ -291,15 +365,19 @@ public final class MatchFlow {
             var e = economy[code] ?? Economy()
             var t = towns[code] ?? Town()
             // Mỗi dân làm một việc: đốn củi, trồng trọt, săn cừu, đào vàng, đục đá.
+            var gained = Stock()
             for (job, n) in e.jobs() where n > 0 {
                 let got = Double(n) * job.yield * k * dt
                 switch job {
-                case .wood: e.wood += got
-                case .farm, .hunt: e.meat += got
-                case .gold: e.gold += got
-                case .stone: e.stone += got
+                case .wood: e.wood += got; gained.wood += got
+                case .farm, .hunt: e.meat += got; gained.meat += got
+                case .gold: e.gold += got; gained.gold += got
+                case .stone: e.stone += got; gained.stone += got
                 }
             }
+            // Tiền đã tiêu thì rút ở nhà chính trước, rồi mới tới kho; tài nguyên mới bỏ vào kho trước.
+            t.reconcile(e)
+            t.deposit(gained)
             // Thêm thợ đều đặn, tới mức nhà dân chứa được.
             var wt = (workerTimer[code] ?? 0) + dt * k
             if wt >= Config.workerEvery {
@@ -361,10 +439,8 @@ public final class MatchFlow {
             events.append(.speedup(Config.loseSpeedup, .overtime))
         }
 
-        if var b = battle {
-            b.elapsed += dt
-            battle = b
-            if b.elapsed >= b.marchSeconds + b.fightSeconds { resolveBattle(&events) }
+        if battle != nil {
+            fightStep(dt, &events)
             return
         }
 
@@ -375,49 +451,202 @@ public final class MatchFlow {
     private func pick(_ list: [String]) -> String { list[Int(rand.next() * Double(list.count))] }
 
     private func startBattle(_ events: inout [FlowEvent], attacker forced: String? = nil) {
-        let attacker = forced ?? pick(alive)
+        // Máy tự chọn bên đánh trong các nước máy (người chơi tự quyết đi đánh bằng nút ⚔️).
+        let ais = alive.filter { $0 != setup.viewer }
+        let attacker = forced ?? pick(ais.isEmpty ? alive : ais)
         let others = alive.filter { $0 != attacker }
         // Nước chủ động đánh thì đánh nước gần nhất.
         let chosen = attackTarget[attacker].flatMap { others.contains($0) ? $0 : nil }
-        let defender = chosen ?? (forced != nil ? (others.min { travelTiles(attacker, $0) < travelTiles(attacker, $1) } ?? pick(others)) : pick(others))
+        // Máy tự đánh: nhắm nước yếu nhất (nhiều khi là nước đã bị đánh tơi tả).
+        let weakest = others.min { (strength[$0] ?? 0) < (strength[$1] ?? 0) }
+        let aiPick = rand.next() < 0.6 ? weakest : nil
+        let defender = chosen ?? (forced != nil ? (others.min { travelTiles(attacker, $0) < travelTiles(attacker, $1) } ?? pick(others)) : (aiPick ?? pick(others)))
         let tiles = travelTiles(attacker, defender)
         let march = Double(tiles) / (Config.marchTilesPerSec * ((speeds[attacker] ?? 100) / 100))
-        let b = Battle(attacker: attacker, defender: defender, tiles: tiles, marchSeconds: march, fightSeconds: Config.fightSeconds, elapsed: 0)
+        // Cướp: người chơi chọn thế Cướp; máy đôi khi đi cướp nước có kho đầy.
+        var kind = BattleKind.conquer
+        if stance(attacker) == .raid { kind = .raid }
+        else if forced == nil, attacker != setup.viewer, (towns[defender]?.storedTotal.total ?? 0) > 500, rand.next() < 0.35 { kind = .raid }
+        // Quân mang theo: các loại người chơi chọn (mọi lính loại đó), không chọn thì 2/3 lính mọi loại.
+        let e = economy[attacker] ?? Economy()
+        let share = homeShare(attacker)
+        var force: [SoldierType: Double] = [:]
+        for t in SoldierType.allCases {
+            let have = Double(e.count(t)) * share
+            if let only = attackTypes[attacker] { force[t] = only.contains(t) ? have.rounded(.down) : 0 }
+            // Máy tự đánh (không bật thế Tấn công) thì dốc toàn quân; thế Tấn công thì kéo 2/3.
+            else if forced == nil { force[t] = have.rounded(.down) }
+            else { force[t] = (have * 2 / 3).rounded() }
+        }
+        let start = force.values.reduce(0, +)
+        // Không có lính để đi đánh: thôi, đợi lượt sau.
+        if start < 1 {
+            gap = 30
+            return
+        }
+        let dt = towns[defender] ?? Town()
+        let kMax = Config.kingHP + Config.kingHPPerStar * Double(dt.kingStars)
+        let cMax = Config.castleHP * Double(dt.castleLevel + 1)
+        var b = Battle(attacker: attacker, defender: defender, kind: kind, tiles: tiles, marchSeconds: march, fightSeconds: Config.fightSeconds,
+                       elapsed: 0, force: force, forceStart: max(1, start), kingLeads: true,
+                       kingHP: kMax, kingMax: kMax, castleHP: cMax, castleMax: cMax)
+        b.defendStart = defendTroops(b)
+        lossAcc[attacker] = [:]
+        lossAcc[defender] = [:]
         battle = b
         events.append(.battle(b))
+    }
+
+    /// Sức đánh một lính theo loại và cấp.
+    private func unitPower(_ code: String, _ t: SoldierType) -> Double {
+        let lv = towns[code]?.unitLevel(t) ?? 1
+        let base: Double = t == .lancer ? 1.2 : t == .archer ? 0.9 : 1.0
+        return base * (1 + Kingdom.starBonus * Double(lv - 1))
+    }
+
+    private func kingPower(_ code: String) -> Double { 2 + 0.5 * Double(towns[code]?.kingStars ?? 1) }
+
+    /// Số lính bên thủ đang ở nhà.
+    private func defendTroops(_ b: Battle) -> Double {
+        Double(homeArmy(b.defender).values.reduce(0, +))
+    }
+
+    /// Sức đánh mỗi giây của hai bên (đơn vị: lính chuẩn).
+    private func powers(_ b: Battle) -> (attack: Double, defend: Double) {
+        var a = 0.0
+        for (t, n) in b.force { a += n * unitPower(b.attacker, t) }
+        if b.kingLeads { a += kingPower(b.attacker) }
+        var d = 0.0
+        for (t, n) in homeArmy(b.defender) { d += Double(n) * unitPower(b.defender, t) }
+        if stance(b.defender) == .defend { d *= 1.25 }
+        if b.kingHP > 0 { d += kingPower(b.defender) }
+        // Tháp canh, tu viện, đồn gác, thành chính bắn ra.
+        d += (towns[b.defender]?.bonusStrength ?? 0) / 25
+        for (helper, target) in guards where target == b.defender && helper != b.attacker && alive.contains(helper) {
+            let he = economy[helper] ?? Economy()
+            for t in SoldierType.allCases { d += Double(he.count(t)) / 3 * unitPower(helper, t) }
+        }
+        return (a, d)
+    }
+
+    /// Trừ `amount` lính của một nước, chia theo tỉ lệ từng loại. Trả về số thực đã trừ theo loại.
+    private func kill(_ code: String, _ amount: Double, from pool: [SoldierType: Double]) -> [SoldierType: Double] {
+        let total = pool.values.reduce(0, +)
+        guard total > 0, amount > 0 else { return [:] }
+        var out: [SoldierType: Double] = [:]
+        var acc = lossAcc[code] ?? [:]
+        var e = economy[code] ?? Economy()
+        for (t, n) in pool where n > 0 {
+            let d = min(n, amount * n / total)
+            out[t] = d
+            acc[t, default: 0] += d
+            let whole = Int(acc[t]!)
+            if whole > 0 {
+                acc[t]! -= Double(whole)
+                switch t {
+                case .warrior: e.warriors = max(0, e.warriors - whole)
+                case .archer: e.archers = max(0, e.archers - whole)
+                case .lancer: e.lancers = max(0, e.lancers - whole)
+                }
+            }
+        }
+        lossAcc[code] = acc
+        economy[code] = e
+        updateStrength(code)
+        return out
+    }
+
+    /// Một bước giao chiến.
+    private func fightStep(_ dt: Double, _ events: inout [FlowEvent]) {
+        guard var b = battle else { return }
+        b.elapsed += dt
+        if b.elapsed < b.marchSeconds {
+            battle = b
+            return
+        }
+        // Quá giờ: bên đánh mạnh dần lên (mỗi 5 phút game thêm 1 lần sức) để ván chắc chắn kết thúc.
+        let boost = 1 + max(0, time - Config.matchSeconds) / 300
+        let (pa, pd) = powers(b)
+        // Bên thủ bắn hạ quân đánh.
+        let lost = kill(b.attacker, pd * Config.killRate * dt, from: b.force)
+        for (t, n) in lost { b.force[t] = max(0, (b.force[t] ?? 0) - n) }
+        let home = homeArmy(b.defender)
+        let defenders = Double(home.values.reduce(0, +))
+        // Còn dưới nửa lính thủ thì coi như hết người giữ thành.
+        let troopsLeft = defenders >= 1
+        let hit = pa * Config.siegeDamage * dt * boost
+        if b.kind == .raid {
+            // Cướp: bỏ qua lính thủ, lao thẳng vào nhà kho đầy nhất.
+            if case let .storage(id) = b.stage, towns[b.defender]?.buildings.contains(where: { $0.id == id }) == true {
+                b.storeHP -= hit
+                if b.storeHP <= 0 { raidStore(&b, id) }
+            } else if let id = towns[b.defender]?.buildings.filter({ $0.kind == .storage })
+                        .max(by: { (towns[b.defender]?.stored($0.id).total ?? 0) < (towns[b.defender]?.stored($1.id).total ?? 0) })?.id {
+                let lv = towns[b.defender]?.buildings.first { $0.id == id }?.level ?? 1
+                b.stage = .storage(id)
+                b.storeMax = Config.storeHP * Double(lv)
+                b.storeHP = b.storeMax
+            } else {
+                // Hết kho để cướp: mang chiến lợi phẩm về.
+                b.stage = .done
+            }
+            // Lính thủ vẫn đánh trả trong lúc bị cướp.
+            if troopsLeft { _ = kill(b.defender, pa * Config.killRate * dt * boost * 0.5, from: home.mapValues { Double($0) }) }
+        } else if troopsLeft {
+            b.stage = .troops
+            _ = kill(b.defender, pa * Config.killRate * dt * boost, from: home.mapValues { Double($0) })
+        } else if b.kingHP > 0 {
+            b.stage = .king
+            b.kingHP = max(0, b.kingHP - hit)
+        } else {
+            b.stage = .castle
+            b.castleHP = max(0, b.castleHP - hit)
+        }
+        battle = b
+        if b.kind == .conquer && b.kingHP <= 0 && b.castleHP <= 0 {
+            endBattle(.conquered, &events)
+        } else if b.kind == .raid && b.stage == .done {
+            endBattle(b.loot.total > 0 ? .raided(b.loot) : .repelled, &events)
+        } else if b.forceLeft < 0.5 || b.elapsed - b.marchSeconds > b.fightSeconds {
+            endBattle(b.kind == .raid && b.loot.total > 0 ? .raided(b.loot) : .repelled, &events)
+        }
+    }
+
+    /// Nhà kho bị đánh sập: bên đánh lấy toàn bộ tài nguyên trong kho.
+    private func raidStore(_ b: inout Battle, _ id: Int) {
+        guard var t = towns[b.defender], var e = economy[b.defender] else { return }
+        t.reconcile(e)
+        guard let loot = t.destroy(id) else { return }
+        e.wood = max(0, e.wood - loot.wood)
+        e.meat = max(0, e.meat - loot.meat)
+        e.gold = max(0, e.gold - loot.gold)
+        e.stone = max(0, e.stone - loot.stone)
+        towns[b.defender] = t
+        economy[b.defender] = e
+        updateStrength(b.defender)
+        b.loot = b.loot + loot
+        b.stage = .march
     }
 
     /// Sức hai bên trong trận: bên Tấn công chỉ mang 2/3 lính; bên thủ Phòng thủ mạnh hơn 25%,
     /// cộng 1/3 sức của các nước đang gửi lính sang bảo vệ (không tính bên đánh).
     public func battleStrength(_ b: Battle) -> (attack: Double, defend: Double) {
-        let base = { (c: String) in self.strength[c] ?? 0 }
-        let growthA = growth[b.attacker] ?? 0
-        var sa = base(b.attacker)
-        if stance(b.attacker) == .attack { sa = growthA + (sa - growthA) * 2 / 3 }
-        var sd = base(b.defender) * (stance(b.defender) == .defend ? 1.25 : 1)
-        for (helper, target) in guards where target == b.defender && helper != b.attacker && alive.contains(helper) {
-            sd += base(helper) / 3
-        }
-        return (sa, sd)
+        let p = powers(b)
+        return (p.attack * Kingdom.strengthPerSoldier, p.defend * Kingdom.strengthPerSoldier)
     }
 
-    private func resolveBattle(_ events: inout [FlowEvent]) {
+    private func endBattle(_ result: BattleResult, _ events: inout [FlowEvent]) {
         guard let b = battle else { return }
         battle = nil
-        let sa = battleStrength(b).attack
-        let sd = battleStrength(b).defend
-        let attackerWins = rand.next() < sa / max(0.0001, sa + sd)
-        let winner = attackerWins ? b.attacker : b.defender
-        let loser = attackerWins ? b.defender : b.attacker
-        growth[winner] = max(Config.baseStrength * 0.5, (growth[winner] ?? 0) - (strength[loser] ?? 0) * Config.battleAttrition)
-        if var e = economy[winner] {
-            let keep = { (n: Int) in Int((Double(n) * Kingdom.survivors).rounded()) }
-            e.warriors = keep(e.warriors)
-            e.archers = keep(e.archers)
-            e.lancers = keep(e.lancers)
-            economy[winner] = e
+        gap = Config.battleGap
+        if case let .raided(loot) = result {
+            // Chiến lợi phẩm mang về: bỏ vào kho bên đánh trước.
+            grant(b.attacker, wood: loot.wood, meat: loot.meat, gold: loot.gold, stone: loot.stone)
+            towns[b.attacker]?.deposit(loot)
         }
-        updateStrength(winner)
+        events.append(.battleEnd(b, result))
+        guard result == .conquered else { return }
+        let loser = b.defender
         alive.removeAll { $0 == loser }
         economy[loser]?.warriors = 0
         economy[loser]?.archers = 0
@@ -426,8 +655,10 @@ public final class MatchFlow {
         guards[loser] = nil
         for (k, v) in guards where v == loser { guards[k] = nil }
         attackTarget = attackTarget.filter { $0.value != loser }
-        gap = Config.battleGap
-        events.append(.battleEnd(b, winner: winner, loser: loser))
+        if attackTarget[b.attacker] == nil, stance(b.attacker) != .patrol, b.attacker == setup.viewer {
+            // Chiếm xong nước được chọn: thôi tấn công, về Tuần tra.
+            setStance(b.attacker, .patrol)
+        }
 
         if alive.count == 1 {
             finish(alive[0], &events)

@@ -37,7 +37,7 @@ final class GameRulesTests: XCTestCase {
         var ends = 0
         var i = 0
         while i < 20000 && flow.phase != .over {
-            for e in flow.advance(0.5) { if case .battleEnd = e { ends += 1 } }
+            for e in flow.advance(0.5) { if case .battleEnd(_, .conquered) = e { ends += 1 } }
             i += 1
         }
         XCTAssertEqual(flow.phase, .over)
@@ -105,6 +105,7 @@ final class GameRulesTests: XCTestCase {
         let me = match.viewer
         let near = match.countries.map(\.code).first { $0 != me }!
         let flow = MatchFlow(setup: match, travelTiles: { a, b in (a == me && b == near) || (b == me && a == near) ? 5 : 60 }, rand: Mulberry32(1))
+        flow.economy[me]!.warriors = 9
         flow.setWarMode(me, true)
         var started: Battle?
         for _ in 0..<40 {
@@ -115,8 +116,10 @@ final class GameRulesTests: XCTestCase {
         XCTAssertEqual(started?.attacker, me)
         XCTAssertEqual(started?.defender, near)
         XCTAssertEqual(flow.stance(me), .attack)
-        // Đi đánh: chỉ còn 1/3 lính ở nhà.
-        XCTAssertEqual(flow.homeShare(me), 1.0 / 3, accuracy: 0.001)
+        // Đi đánh: Vua dẫn đầu, kéo 2/3 lính (6 trên 9), ở nhà còn 3.
+        XCTAssertTrue(flow.kingAway(me))
+        XCTAssertEqual(started?.force[.warrior], 6)
+        XCTAssertEqual(flow.homeArmy(me)[.warrior], 3)
     }
 
     func testStanceTargetAndGuards() {
@@ -125,24 +128,121 @@ final class GameRulesTests: XCTestCase {
         let others = match.countries.map(\.code).filter { $0 != me }
         let far = others.last!, ally = others.first!
         let flow = MatchFlow(setup: match, travelTiles: { _, _ in 20 }, rand: Mulberry32(1))
-        // Chạm nhà chính nước khác, chọn Tấn công: đánh đúng nước đó.
-        flow.setStance(me, .attack, target: far)
+        flow.economy[me]!.warriors = 4
+        flow.economy[me]!.archers = 5
+        // Chọn Cung thủ rồi chạm công trình nước khác, chọn Tấn công: chỉ mang toàn bộ Cung thủ, đánh đúng nước đó.
+        flow.setStance(me, .attack, target: far, types: [.archer])
         var started: Battle?
         for _ in 0..<40 {
             for e in flow.advance(0.25) { if case let .battle(b) = e { started = b } }
             if started != nil { break }
         }
         XCTAssertEqual(started?.defender, far)
-        // Bảo vệ: 1/3 sức mình cộng vào bên thủ.
+        XCTAssertEqual(started?.force[.archer], 5)
+        XCTAssertEqual(started?.force[.warrior], 0)
+        // Bảo vệ: 1/3 lính nước bạn cộng vào bên thủ.
         let b = started!
+        flow.economy[ally]!.warriors = 9
         let before = flow.battleStrength(b).defend
         flow.setGuard(ally, far)
-        XCTAssertEqual(flow.battleStrength(b).defend, before + (flow.strength[ally] ?? 0) / 3, accuracy: 0.001)
+        XCTAssertEqual(flow.battleStrength(b).defend, before + 3 * Kingdom.strengthPerSoldier, accuracy: 0.001)
         flow.setGuard(me, ally)
-        XCTAssertEqual(flow.homeShare(me), 0, accuracy: 0.001)
+        XCTAssertEqual(flow.homeShare(me), 2.0 / 3, accuracy: 0.001)
         flow.setStance(me, .defend)
         XCTAssertFalse(flow.warMode.contains(me))
         XCTAssertEqual(Stance.defend.title, "Phòng thủ")
+    }
+
+    /// Thắng chỉ khi giết Vua và đánh sập nhà chính; đánh không lại thì bị đánh lui, không ai bị loại.
+    func testConquerNeedsKingAndCastle() {
+        let match = createMatch(seed: 7, playable: playableCountries.map(\.code))
+        let me = match.viewer
+        let foe = match.countries.map(\.code).first { $0 != me }!
+        let flow = MatchFlow(setup: match, travelTiles: { _, _ in 4 }, rand: Mulberry32(1))
+        flow.economy[me]!.warriors = 30
+        flow.economy[foe]!.warriors = 3
+        flow.setStance(me, .attack, target: foe)
+        var result: BattleResult?
+        var last: Battle?
+        var sawKing = false, sawCastle = false
+        for _ in 0..<4000 where result == nil {
+            for e in flow.advance(0.25) { if case let .battleEnd(b, r) = e { result = r; last = b } }
+            if let b = flow.battle {
+                if b.stage == .king { sawKing = true; XCTAssertEqual(flow.homeArmy(foe).values.reduce(0, +), 0) }
+                if b.stage == .castle { sawCastle = true; XCTAssertEqual(b.kingHP, 0) }
+            }
+        }
+        XCTAssertEqual(result, .conquered)
+        XCTAssertTrue(sawKing)
+        XCTAssertTrue(sawCastle)
+        XCTAssertFalse(flow.alive.contains(foe))
+        // Bên đánh cũng bị bắn hạ bớt (Vua dẫn 2/3 lính = 20).
+        XCTAssertEqual(last?.forceStart, 20)
+        XCTAssertLessThan(last?.forceLeft ?? 99, 20)
+
+        // Đánh nước mạnh hơn nhiều: bị đánh lui, hai nước vẫn còn.
+        let match2 = createMatch(seed: 7, playable: playableCountries.map(\.code))
+        let f2 = MatchFlow(setup: match2, travelTiles: { _, _ in 4 }, rand: Mulberry32(1))
+        f2.economy[me]!.warriors = 2
+        f2.economy[foe]!.warriors = 40
+        f2.setStance(me, .attack, target: foe)
+        var r2: BattleResult?
+        for _ in 0..<4000 where r2 == nil { for e in f2.advance(0.25) { if case let .battleEnd(_, r) = e { r2 = r } } }
+        XCTAssertEqual(r2, .repelled)
+        XCTAssertTrue(f2.alive.contains(foe))
+        XCTAssertTrue(f2.alive.contains(me))
+    }
+
+    /// Nhà kho: dân bỏ tài nguyên vào kho trước, đầy mới vào nhà chính; tiêu thì rút ở nhà chính trước.
+    func testStorageFillsFirstAndRaidStealsIt() {
+        let match = createMatch(seed: 7, playable: playableCountries.map(\.code))
+        let me = match.viewer
+        let foe = match.countries.map(\.code).first { $0 != me }!
+        let flow = MatchFlow(setup: match, travelTiles: { _, _ in 4 }, rand: Mulberry32(1))
+        flow.grant(foe, wood: 1000, meat: 1000)
+        let store = flow.perform(foe, .build(.storage))!
+        XCTAssertEqual(store.kind, .storage)
+        XCTAssertEqual(flow.towns[foe]!.storeCapacity(store.id), Double(Kingdom.storePerLevel))
+        // Sau một lúc dân làm việc: tài nguyên mới nằm trong kho.
+        flow.advance(20)
+        let inStore = flow.towns[foe]!.stored(store.id).total
+        XCTAssertGreaterThan(inStore, 0)
+        XCTAssertLessThanOrEqual(inStore, Double(Kingdom.storePerLevel) + 0.001)
+        // Kho không bao giờ chứa quá sức chứa; phần dư vào nhà chính.
+        flow.advance(200)
+        XCTAssertLessThanOrEqual(flow.towns[foe]!.stored(store.id).total, Double(Kingdom.storePerLevel) + 0.01)
+        var t = Town()
+        var e = Economy()
+        e.wood = 5000
+        e.meat = 500
+        let sid = t.perform(.build(.storage), &e)!.id
+        e.wood = 2500
+        t.deposit(Stock(wood: 2500))
+        XCTAssertEqual(t.stored(sid).wood, Double(Kingdom.storePerLevel), accuracy: 0.001)
+        // Tiêu: lấy ở nhà chính trước (500 ngoài kho), thiếu mới rút kho.
+        e.wood -= 500
+        t.reconcile(e)
+        XCTAssertEqual(t.stored(sid).wood, Double(Kingdom.storePerLevel), accuracy: 0.001)
+        e.wood -= 300
+        t.reconcile(e)
+        XCTAssertEqual(t.stored(sid).wood, e.wood, accuracy: 0.001)
+        // Đi cướp: phá kho, lấy đúng số trong kho mang về.
+        flow.economy[me]!.warriors = 25
+        let loot = flow.towns[foe]!.stored(store.id).total
+        let myBefore = flow.economy[me]!
+        let foeBefore = flow.economy[foe]!
+        flow.setStance(me, .raid, target: foe)
+        var result: BattleResult?
+        for _ in 0..<4000 where result == nil { for e in flow.advance(0.25) { if case let .battleEnd(_, r) = e { result = r } } }
+        guard case let .raided(got)? = result else { return XCTFail("không cướp được: \(String(describing: result))") }
+        // Số cướp được gần đúng lượng trong kho lúc bắt đầu (dân vẫn làm thêm trong lúc đánh).
+        XCTAssertGreaterThanOrEqual(got.total, loot - 0.01)
+        XCTAssertNil(flow.towns[foe]!.buildings.first { $0.id == store.id })
+        XCTAssertTrue(flow.alive.contains(foe))
+        let myGain = (flow.economy[me]!.wood + flow.economy[me]!.meat + flow.economy[me]!.gold + flow.economy[me]!.stone)
+            - (myBefore.wood + myBefore.meat + myBefore.gold + myBefore.stone)
+        XCTAssertGreaterThanOrEqual(myGain, got.total - 0.01)
+        _ = foeBefore
     }
 
     func testDirectorFollowsViewerAndHonoursManual() {

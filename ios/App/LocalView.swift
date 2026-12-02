@@ -12,11 +12,11 @@ final class LocalView {
     static let tile: CGFloat = 64
     static let castleScale: CGFloat = 0.5
     /// Chân công trình (ô).
-    static let footprint: [String: (Int, Int)] = ["castle": (3, 2), "house": (3, 2), "Barracks": (2, 2), "Archery": (2, 2), "Tower": (1, 1), "Monastery": (2, 2), "Fort": (1, 1)]
+    static let footprint: [String: (Int, Int)] = ["castle": (3, 2), "house": (3, 2), "Barracks": (2, 2), "Archery": (2, 2), "Tower": (1, 1), "Monastery": (2, 2), "Fort": (1, 1), "Storage": (2, 2)]
     /// Phần có hình (px ảnh gốc) của từng công trình, để không công trình nào to hơn thành chính.
     static let visible: [String: (CGFloat, CGFloat)] = [
         "Castle": (312, 208), "House1": (112, 157), "House2": (128, 155), "House3": (122, 135),
-        "Barracks": (184, 187), "Archery": (183, 179), "Tower": (120, 184), "Monastery": (160, 265), "Fort": (114, 183),
+        "Barracks": (184, 187), "Archery": (183, 179), "Tower": (120, 184), "Monastery": (160, 265), "Fort": (114, 183), "Storage": (112, 157),
     ]
 
     let code: String
@@ -43,6 +43,8 @@ final class LocalView {
     private var eliminated = false
     private var clock = 0.0
     private var fight: LocalBattle?
+    /// Vua đang dẫn quân đi đánh nước khác: ẩn Vua ở nhà.
+    var kingAway = false
     /// Mọi hình của thành chính (bóng, quầng sáng, thành, đuốc) gom chung để dời thành một lần.
     private let castleNode = SKNode()
     /// Ô thành chính đang đứng; chân thành lúc vẽ lần đầu (toạ độ kiểu web).
@@ -339,6 +341,7 @@ final class LocalView {
         case .tower: return "Tower"
         case .monastery: return "Monastery"
         case .fort: return "Fort"
+        case .storage: return "Storage"
         }
     }
 
@@ -435,6 +438,24 @@ final class LocalView {
             }
         }
         syncTraining(town)
+        syncStores(town)
+    }
+
+    /// Nhà kho: đống tài nguyên trước cửa theo độ đầy; kho còn chỗ thì dân mang đồ vào kho.
+    private func syncStores(_ town: Town) {
+        var depots: [Pt] = []
+        for b in town.buildings where b.kind == .storage {
+            let cap = town.storeCapacity(b.id)
+            let fill = cap > 0 ? town.stored(b.id).total / cap : 0
+            if let n = buildingNodes[b.id]?.node {
+                for i in 0..<3 { n.childNode(withName: "pile\(i)")?.isHidden = fill < [0.02, 0.4, 0.75][i] }
+            }
+            if fill < 0.999, let sp = spotOf[b.id] {
+                let q = at(sp.col, sp.row)
+                depots.append(Pt(Double(q.x) / 64, Double(q.y) / 64 + 0.25))
+            }
+        }
+        sim.depots = depots
     }
 
     // MARK: - Dời nhà (giữ rồi kéo)
@@ -662,6 +683,7 @@ final class LocalView {
         case .tower: img = "Tower"
         case .monastery: img = "Monastery"
         case .fort: img = "Fort"
+        case .storage: img = "Storage"
         case .castle: img = "Castle"
         }
         if b.kind == .house {
@@ -677,6 +699,19 @@ final class LocalView {
         if b.kind == .fort && color == .black {
             sprite.color = SKColor(white: 0.25, alpha: 1)
             sprite.colorBlendFactor = 0.55
+        }
+        if b.kind == .storage {
+            // Nhà kho: nhà gỗ nâu, trước cửa có đống gỗ, thịt, vàng (hiện dần theo lượng trong kho).
+            sprite.color = SKColor(rgb: 0x8A5A2B)
+            sprite.colorBlendFactor = 0.45
+            let piles = ["free/Terrain/Resources/Wood/Wood_Resource/Wood_Resource.png",
+                         "free/Terrain/Resources/Meat/Meat_Resource/Meat_Resource.png",
+                         "free/Terrain/Resources/Gold/Gold_Resource/Gold_Resource.png"]
+            for (i, f) in piles.enumerated() {
+                let pile = still(path(f), x - 50 + CGFloat(i) * 50, q.y + 18, origin: CGPoint(x: 0.5, y: 0.8), scale: i == 2 ? 0.55 : 0.9, depth: q.y + 20, in: n)
+                pile.name = "pile\(i)"
+                pile.isHidden = true
+            }
         }
         // Sao cấp (pixel) sát mái: phần có hình của ảnh, không theo khung ảnh có viền trống.
         let stars = SKSpriteNode(texture: Art.stars(b.level))
@@ -724,6 +759,7 @@ final class LocalView {
     static func buildingImage(_ kind: BuildingKind, _ level: Int, _ color: TeamColor) -> String {
         switch kind {
         case .fort: return "update010/Factions/Knights/Buildings/Tower/Tower_\(color == .black ? "Blue" : color.rawValue).png"
+        case .storage: return "free/Buildings/\(color.rawValue)_Buildings/House1.png"
         case .house: return "free/Buildings/\(color.rawValue)_Buildings/House\(max(1, min(3, level))).png"
         case .castle: return "free/Buildings/\(color.rawValue)_Buildings/Castle.png"
         case .barracks: return "free/Buildings/\(color.rawValue)_Buildings/Barracks.png"
@@ -1450,7 +1486,7 @@ final class LocalView {
             if u.kind == .king { scale *= 2 }
         }
         let dead = u.state == .dead || u.inside
-        n.node.isHidden = dead
+        n.node.isHidden = dead || (u.kind == .king && kingAway)
         // Đá vác trên đầu (dân đục đá), thịt trên vai lính vừa hạ quái.
         let load: String? = u.carry == .stone ? "free/Terrain/Decorations/Rocks/Rock2.png" : (u.kind == .soldier && u.carry != nil ? "update010/Resources/Resources/M_Idle.png" : nil)
         if n.loadKey != load {
@@ -1710,16 +1746,18 @@ final class LocalView {
         return s
     }
 
-    /// Quân địch (màu bên tấn công) vào từ mép bản đồ; quân thủ ra trước cổng thành dàn trận.
-    func beginBattle(attacker: TeamColor, from dir: (Double, Double)) {
+    /// Quân địch (màu bên tấn công) vào từ mép bản đồ, Vua bên đánh dẫn đầu; quân thủ ra trước cổng thành dàn trận.
+    /// `force`: số lính bên đánh theo loại; `defense`: số lính thủ đang ở nhà.
+    func beginBattle(attacker: TeamColor, from dir: (Double, Double), force: [SoldierType: Int], kingType: SoldierType?, defense: Int) {
         clearBattle()
         let entry = entryPoint(dir.0, dir.1)
         let home = castlePos
-        let aTypes = (0..<12).map { LocalView.armyTypes[$0 % 3] }
-        let dTypes = (0..<10).map { LocalView.armyTypes[$0 % 3] }
+        let aTypes = LocalView.spriteTypes(force, max: 14)
+        let nd = min(12, defense)
+        let dTypes = (0..<nd).map { LocalView.armyTypes[$0 % 3] }
         let attackers = aTypes.map { soldierSprite(attacker, $0, "run", at: entry) }
         let defenders = dTypes.enumerated().map { i, t -> SKSpriteNode in
-            let a = Double(i) / 10 * .pi * 2
+            let a = Double(i) / Double(max(1, nd)) * .pi * 2
             return soldierSprite(color, t, "run", at: CGPoint(x: home.x + CGFloat(cos(a)) * 150, y: home.y + 110 + CGFloat(sin(a)) * 70))
         }
         let clash = SKLabelNode(text: "⚔")
@@ -1730,12 +1768,41 @@ final class LocalView {
         b.defenderTypes = dTypes
         b.attackerColor = attacker
         b.defenderStart = defenders.map { CGPoint(x: $0.position.x, y: -$0.position.y) }
+        b.pos = attackers.map { _ in entry }
+        if let kt = kingType {
+            // Vua bên đánh: to gấp đôi, đi đầu đoàn quân.
+            let k = soldierSprite(attacker, kt.rawValue, "run", at: entry)
+            k.setScale((kt == .lancer ? 0.55 : 0.9) * 1.7)
+            b.king = k
+            b.kingType = kt.rawValue
+            b.kingPos = entry
+        }
+        let bar = HPBar(width: 150, height: 12, color: SKColor(rgb: 0xE0463A))
+        bar.isHidden = true
+        bar.zPosition = 1950
+        root.addChild(bar)
+        b.bar = bar
         // Bên đánh tới từ phía nào thì đứng phía đó của trận.
         b.side = entry.x < home.x ? -1 : 1
         fight = b
     }
 
-    /// Chỗ đứng trong trận: cận chiến đứng thành cặp đối mặt nhau trước cổng thành, cung thủ đứng sau bắn tên.
+    /// Chia lính bên đánh thành tối đa `max` hình, theo tỉ lệ từng loại.
+    private static func spriteTypes(_ force: [SoldierType: Int], max cap: Int) -> [String] {
+        let total = force.values.reduce(0, +)
+        guard total > 0 else { return [] }
+        let n = min(cap, total)
+        var out: [String] = []
+        for t in [SoldierType.warrior, .lancer, .archer] {
+            let k = Int((Double(force[t] ?? 0) / Double(total) * Double(n)).rounded())
+            out += Array(repeating: t.rawValue, count: k)
+        }
+        while out.count > n { out.removeLast() }
+        if out.isEmpty { out = [SoldierType.warrior.rawValue] }
+        return out
+    }
+
+    /// Chỗ đứng khi giáp trận với lính thủ: cận chiến đứng thành cặp trước cổng, cung thủ đứng sau bắn tên.
     private func battleSlot(_ b: LocalBattle, attacker: Bool, _ i: Int) -> CGPoint {
         let home = castlePos
         let c = CGPoint(x: home.x, y: home.y + 190)
@@ -1749,69 +1816,184 @@ final class LocalView {
         let pair = k % 7
         let col = pair % 4, row = pair / 4
         let base = CGPoint(x: c.x + (CGFloat(col) - 1.5) * 105 * 0.9, y: c.y + CGFloat(row) * 80 - 30 + CGFloat(col % 2) * 20)
-        // Lính thừa (không có cặp) đứng ngay sau đồng đội.
         let extra: CGFloat = k >= 7 ? 46 : 0
         return CGPoint(x: base.x + s * (34 + extra), y: base.y + (k >= 7 ? 14 : 0))
     }
 
-    /// Đặt vị trí quân theo tiến độ lượt đánh: tiến vào, dàn cặp, rồi chém nhau thật (động tác đánh, tên bay, tia chém).
-    func updateBattle(marching: Bool, progress: Double, now t: Double) {
+    /// Vây quanh một mục tiêu (Vua, nhà chính, nhà kho): cận chiến sát chân, cung thủ đứng xa hơn.
+    private func siegeSlot(_ b: LocalBattle, _ i: Int, around c: CGPoint, radius r: CGFloat) -> CGPoint {
+        let archer = b.attackerTypes[i] == "Archer"
+        let n = max(1, b.attackers.count)
+        // Vây nửa vòng phía trước nhà (phía cổng), không đứng sau lưng nhà.
+        let a = CGFloat.pi * (0.1 + 0.8 * CGFloat(i) / CGFloat(max(1, n - 1)))
+        let rr = archer ? r + 90 : r
+        return CGPoint(x: c.x + cos(a) * rr, y: c.y + sin(a) * rr * 0.55 + 20)
+    }
+
+    /// Vị trí (toạ độ kiểu web) của một công trình theo id.
+    private func buildingPoint(_ id: Int) -> CGPoint? {
+        guard let sp = spotOf[id] else { return nil }
+        return at(sp.col, sp.row)
+    }
+
+    /// Vẽ trận theo đúng diễn biến trong MatchFlow: tiến vào (Vua dẫn đầu), đánh lính thủ, rồi vây đánh Vua,
+    /// đánh sập nhà chính (hoặc phá nhà kho khi đi cướp). Lính chết ngã xuống theo số lính thật còn lại.
+    func updateBattle(_ battle: Battle, defenseLeft: Int, now t: Double) {
         guard let b = fight else { return }
-        let approach = min(1, progress / 0.35)
-        for (i, s) in b.attackers.enumerated() {
+        let dt = CGFloat(min(0.1, max(0, t - b.lastT)))
+        b.lastT = t
+        let marching = !battle.fighting
+        let home = castlePos
+        // Số hình còn sống theo tỉ lệ lính thật.
+        let aliveA = Int((Double(b.attackers.count) * battle.forceLeft / battle.forceStart).rounded(.up))
+        let aliveD = battle.defendStart > 0 ? Int((Double(b.defenders.count) * Double(defenseLeft) / battle.defendStart).rounded(.up)) : 0
+        fell(b.attackers, keep: aliveA, &b.fallenA)
+        fell(b.defenders, keep: aliveD, &b.fallenD)
+        // Mục tiêu theo giai đoạn.
+        var target: CGPoint?
+        var radius: CGFloat = 110
+        var hp: Double?
+        switch battle.stage {
+        case .king:
+            target = CGPoint(x: home.x, y: home.y + 60)
+            radius = 70
+            hp = battle.kingHP / max(1, battle.kingMax)
+        case .castle:
+            target = CGPoint(x: home.x, y: home.y + 20)
+            radius = 150
+            hp = battle.castleHP / max(1, battle.castleMax)
+        case let .storage(id):
+            if let p = buildingPoint(id) {
+                target = CGPoint(x: p.x, y: p.y + 10)
+                radius = 90
+                hp = battle.storeHP / max(1, battle.storeMax)
+            }
+        default: break
+        }
+        let speed: CGFloat = 170
+        let leave = battle.kind == .raid && battle.stage == .done
+        for (i, s) in b.attackers.enumerated() where !b.fallenA.contains(i) {
             s.isHidden = marching
             if marching { continue }
-            let goal = battleSlot(b, attacker: true, i)
-            let sx = b.entry.x + CGFloat(i % 4 - 2) * 40 + 20
-            let sy = b.entry.y + CGFloat(i / 4 - 1) * 40
-            let f = CGFloat(min(1, approach * 1.05))
-            place(s, sx + (goal.x - sx) * f, sy + (goal.y - sy) * f)
+            let goal: CGPoint
+            if leave { goal = b.entry }
+            else if let target { goal = siegeSlot(b, i, around: target, radius: radius) }
+            else { goal = battleSlot(b, attacker: true, i) }
+            let arrived = step(s, &b.pos[i], to: goal, speed * dt)
+            setFighting(b, s, i, arrived && !leave, attacker: true)
         }
-        for (i, s) in b.defenders.enumerated() {
+        if let k = b.king {
+            k.isHidden = marching
+            if !marching {
+                // Vua đi đầu: luôn đứng trước đoàn quân, sát mục tiêu nhất.
+                let c = target ?? CGPoint(x: home.x, y: home.y + 190)
+                let goal = leave ? b.entry : CGPoint(x: c.x - b.side * (target == nil ? 60 : radius * 0.6), y: c.y + (target == nil ? 0 : 40))
+                let arrived = step(k, &b.kingPos, to: goal, speed * 1.05 * dt)
+                let key = arrived && !leave ? "attack" : "run"
+                if b.kingAnim != key {
+                    b.kingAnim = key
+                    let a = Art.unit(b.attackerColor, b.kingType, key)
+                    k.removeAction(forKey: "anim")
+                    k.run(.repeatForever(.animate(with: a.frames, timePerFrame: 1 / a.fps)), withKey: "anim")
+                }
+            }
+        }
+        for (i, s) in b.defenders.enumerated() where !b.fallenD.contains(i) {
             s.isHidden = marching
             if marching { continue }
             let goal = battleSlot(b, attacker: false, i)
-            let st = b.defenderStart[i]
-            let f = CGFloat(min(1, approach * 1.6))
-            place(s, st.x + (goal.x - st.x) * f, st.y + (goal.y - st.y) * f)
+            var p = CGPoint(x: s.position.x, y: -s.position.y)
+            let arrived = step(s, &p, to: goal, speed * 1.2 * dt)
+            setFighting(b, s, i, arrived, attacker: false)
+        }
+        // Thanh máu mục tiêu (Vua, nhà chính, nhà kho).
+        if let bar = b.bar {
+            bar.isHidden = hp == nil || marching
+            if let hp, let target {
+                bar.set(hp)
+                bar.position = pt(target.x - 75, target.y - (battle.stage == .castle ? 300 : 190))
+                bar.fg.color = battle.stage == .king ? SKColor(rgb: 0xFFD23F) : SKColor(rgb: 0xE0463A)
+            }
         }
         b.clash.isHidden = true
-        guard !marching, approach >= 1 else { return }
-        if !b.engaged {
-            // Vào trận: đổi sang động tác đánh, quay mặt về phía địch.
-            b.engaged = true
-            for (i, s) in b.attackers.enumerated() { engage(s, b.attackerTypes[i], b.attackerColor, faceRight: b.side < 0, i) }
-            for (i, s) in b.defenders.enumerated() { engage(s, b.defenderTypes[i], color, faceRight: b.side > 0, i) }
-        }
-        // Cung thủ hai bên bắn tên vào hàng cận chiến của địch.
-        for (side, archers, types, team, targets) in [(0, b.attackers, b.attackerTypes, b.attackerColor, b.defenders),
-                                                      (1, b.defenders, b.defenderTypes, color, b.attackers)] {
-            for (i, s) in archers.enumerated() where types[i] == "Archer" {
+        guard !marching else { return }
+        // Cung thủ bắn tên: vào lính thủ, hoặc vào mục tiêu đang vây.
+        for (side, archers, types, team) in [(0, b.attackers, b.attackerTypes, b.attackerColor), (1, b.defenders, b.defenderTypes, color)] {
+            for (i, s) in archers.enumerated() where types[i] == "Archer" && !s.isHidden && s.alpha > 0.9 {
                 let tick = Int((t + Double(i) * 0.37 + Double(side) * 0.5) / 1.1)
                 let key = side * 100 + i
                 if b.shots[key] == tick { continue }
                 b.shots[key] = tick
-                guard let tgt = targets.randomElement() else { continue }
                 let from = CGPoint(x: s.position.x, y: -s.position.y - 30)
-                let to = CGPoint(x: tgt.position.x + CGFloat.random(in: -10...10), y: -tgt.position.y - 28)
-                shootArrow(from: from, to: to, color: team, delay: 0.42)
+                var to: CGPoint?
+                if side == 0, let target { to = CGPoint(x: target.x + CGFloat.random(in: -40...40), y: target.y - 60) }
+                else {
+                    let foes = (side == 0 ? b.defenders : b.attackers).filter { !$0.isHidden && $0.alpha > 0.9 }
+                    if let tgt = foes.randomElement() { to = CGPoint(x: tgt.position.x + CGFloat.random(in: -10...10), y: -tgt.position.y - 28) }
+                }
+                if let to { shootArrow(from: from, to: to, color: team, delay: 0.42) }
             }
         }
-        // Tia chém ở các cặp đang giáp lá cà.
+        // Tia chém ở chỗ đang giáp lá cà, hoặc trên mục tiêu đang bị vây.
         let beat = Int(t / 0.28)
         if b.lastSpark != beat {
             b.lastSpark = beat
-            let melee = b.attackers.enumerated().filter { b.attackerTypes[$0.offset] != "Archer" }.map(\.element)
-            if let s = melee.randomElement() {
+            if let target, !leave {
+                slash(at: CGPoint(x: target.x + CGFloat.random(in: -60...60), y: target.y - CGFloat.random(in: 20...90)), delay: 0, big: Bool.random())
+            } else if let s = b.attackers.enumerated().filter({ b.attackerTypes[$0.offset] != "Archer" && !b.fallenA.contains($0.offset) }).map(\.element).randomElement() {
                 slash(at: CGPoint(x: s.position.x - b.side * 34, y: -s.position.y - 30), delay: 0, big: Bool.random())
             }
+        }
+    }
+
+    /// Đi về `goal` với tốc độ cho trước. Trả về true khi đã tới.
+    private func step(_ s: SKSpriteNode, _ p: inout CGPoint, to goal: CGPoint, _ d: CGFloat) -> Bool {
+        let dx = goal.x - p.x, dy = goal.y - p.y
+        let len = hypot(dx, dy)
+        if len <= max(d, 2) {
+            p = goal
+        } else {
+            p = CGPoint(x: p.x + dx / len * d, y: p.y + dy / len * d)
+        }
+        place(s, p.x, p.y)
+        return len <= 6
+    }
+
+    /// Đổi động tác: tới chỗ thì đánh, đang đi thì chạy (chỉ đổi khi khác trước).
+    private func setFighting(_ b: LocalBattle, _ s: SKSpriteNode, _ i: Int, _ on: Bool, attacker: Bool) {
+        let key = (attacker ? 0 : 1000) + i
+        if b.engagedSet.contains(key) == on { return }
+        if on {
+            b.engagedSet.insert(key)
+            let types = attacker ? b.attackerTypes : b.defenderTypes
+            engage(s, types[i], attacker ? b.attackerColor : color, faceRight: attacker ? b.side < 0 : b.side > 0, i)
+        } else {
+            b.engagedSet.remove(key)
+            let types = attacker ? b.attackerTypes : b.defenderTypes
+            let a = Art.unit(attacker ? b.attackerColor : color, types[i], "run")
+            s.removeAction(forKey: "anim")
+            s.run(.repeatForever(.animate(with: a.frames, timePerFrame: 1 / a.fps)), withKey: "anim")
+        }
+    }
+
+    /// Lính chết: ngã rồi mờ dần (giữ đúng số hình theo số lính thật còn lại).
+    private func fell(_ list: [SKSpriteNode], keep: Int, _ fallen: inout Set<Int>) {
+        let want = max(0, list.count - max(0, keep))
+        var i = list.count - 1
+        while fallen.count < want && i >= 0 {
+            if !fallen.contains(i) {
+                fallen.insert(i)
+                let s = list[i]
+                s.removeAction(forKey: "anim")
+                s.run(.sequence([.group([.fadeOut(withDuration: 0.9), .rotate(byAngle: -.pi / 2, duration: 0.9)]), .hide()]))
+            }
+            i -= 1
         }
     }
 
     /// Một lính vào trận: lặp động tác đánh (Kiếm sĩ xen kẽ hai đòn), quay mặt về địch.
     private func engage(_ s: SKSpriteNode, _ type: String, _ team: TeamColor, faceRight: Bool, _ i: Int) {
         let a = Art.unit(team, type, type == "Warrior" && i % 2 == 1 ? "attack2" : "attack")
-        // Nghỉ một nhịp giữa các đòn để động tác rõ ràng, lệch pha giữa các lính.
         let swing = SKAction.animate(with: a.frames, timePerFrame: 1 / a.fps)
         let idle = Art.unit(team, type, "idle")
         let rest = SKAction.animate(with: Array(idle.frames.prefix(3)), timePerFrame: 0.12)
@@ -1827,21 +2009,37 @@ final class LocalView {
         s.zPosition = y / 10
     }
 
-    /// Bên thua ngã rồi mờ dần; bên thắng ở lại chốc lát.
-    func endBattle(attackerLost: Bool) {
+    /// Hết trận: chiếm được thì bên thủ ngã; bị đánh lui thì bên đánh ngã; cướp xong thì bên đánh chạy về.
+    func endBattle(_ result: BattleResult) {
         guard let b = fight else { return }
         fight = nil
         b.clash.removeFromParent()
-        let losers = attackerLost ? b.attackers : b.defenders
-        let winners = attackerLost ? b.defenders : b.attackers
-        for s in losers { s.run(.sequence([.group([.fadeOut(withDuration: 0.9), .rotate(byAngle: -.pi / 2, duration: 0.9)]), .removeFromParent()])) }
-        for s in winners { s.run(.sequence([.wait(forDuration: 1.8), .fadeOut(withDuration: 0.7), .removeFromParent()])) }
+        b.bar?.removeFromParent()
+        let attackers = b.attackers + [b.king].compactMap { $0 }
+        switch result {
+        case .conquered:
+            for s in b.defenders { s.run(.sequence([.group([.fadeOut(withDuration: 0.9), .rotate(byAngle: -.pi / 2, duration: 0.9)]), .removeFromParent()])) }
+            for s in attackers { s.run(.sequence([.wait(forDuration: 2.5), .fadeOut(withDuration: 0.7), .removeFromParent()])) }
+        case .repelled:
+            for s in attackers { s.run(.sequence([.group([.fadeOut(withDuration: 0.9), .rotate(byAngle: -.pi / 2, duration: 0.9)]), .removeFromParent()])) }
+            for s in b.defenders { s.run(.sequence([.wait(forDuration: 1.8), .fadeOut(withDuration: 0.7), .removeFromParent()])) }
+            celebrate(at: CGPoint(x: castlePos.x, y: castlePos.y - 80), text: "Đánh lui quân địch!", big: false)
+        case let .raided(loot):
+            let e = b.entry
+            for s in attackers {
+                s.run(.sequence([.move(to: pt(e.x, e.y), duration: 2.2), .fadeOut(withDuration: 0.5), .removeFromParent()]))
+            }
+            for s in b.defenders { s.run(.sequence([.wait(forDuration: 1.8), .fadeOut(withDuration: 0.7), .removeFromParent()])) }
+            celebrate(at: CGPoint(x: castlePos.x, y: castlePos.y - 80), text: "Bị cướp \(Int(loot.total)) tài nguyên", big: false)
+        }
     }
 
     func clearBattle() {
         guard let b = fight else { return }
         fight = nil
         for s in b.attackers + b.defenders { s.removeFromParent() }
+        b.king?.removeFromParent()
+        b.bar?.removeFromParent()
         b.clash.removeFromParent()
     }
 
@@ -1865,9 +2063,19 @@ private final class LocalBattle {
     var defenderTypes: [String] = []
     var attackerColor = TeamColor.red
     var defenderStart: [CGPoint] = []
+    /// Vị trí hiện tại (toạ độ kiểu web) của từng lính bên đánh.
+    var pos: [CGPoint] = []
+    var king: SKSpriteNode?
+    var kingType = "Warrior"
+    var kingPos = CGPoint.zero
+    var kingAnim = ""
+    var bar: HPBar?
+    var lastT = 0.0
+    var fallenA = Set<Int>()
+    var fallenD = Set<Int>()
+    var engagedSet = Set<Int>()
     /// -1: bên đánh ở bên trái trận, 1: bên phải.
     var side: CGFloat = 1
-    var engaged = false
     var shots: [Int: Int] = [:]
     var lastSpark = -1
 

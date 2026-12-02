@@ -335,14 +335,14 @@ final class GameScene: SKScene {
                               width: size.width * cam.xScale, height: size.height * cam.yScale)
         for (code, lv) in locals {
             // Lính đi đánh (2/3) hay đi bảo vệ nước khác (1/3) thì không ở nhà.
+            // Lính đang đi đánh (bên tấn công) hay 1/3 đi bảo vệ nước khác thì không ở nhà.
             var home = flow.economy[code] ?? Economy()
-            let share = flow.homeShare(code)
-            if share < 1 {
-                home.warriors = Int((Double(home.warriors) * share).rounded())
-                home.archers = Int((Double(home.archers) * share).rounded())
-                home.lancers = Int((Double(home.lancers) * share).rounded())
-            }
+            let army = flow.homeArmy(code)
+            home.warriors = army[.warrior] ?? 0
+            home.archers = army[.archer] ?? 0
+            home.lancers = army[.lancer] ?? 0
             lv.setSoldiers(home, town: flow.towns[code])
+            lv.kingAway = flow.kingAway(code)
             lv.sim.defend = flow.stance(code) == .defend
             // Quân nước bạn sang bảo vệ: đứng canh cạnh thành nước được bảo vệ.
             var allies: [(TeamColor, Int)] = []
@@ -393,14 +393,21 @@ final class GameScene: SKScene {
         case let .battle(b):
             spawnArmy(b)
             director.onBattle()
-        case let .battleEnd(b, winner, loser):
+        case let .battleEnd(b, result):
             overview.endMarch()
-            locals[b.defender]?.endBattle(attackerLost: loser == b.attacker)
+            locals[b.defender]?.endBattle(result)
             armyPath = []
-            overview.eliminate(loser)
-            eliminatedCodes.insert(loser)
-            locals[loser]?.eliminate()
-            onFlash?("\(countryName(winner)) thắng · \(countryName(loser)) bị loại")
+            switch result {
+            case .conquered:
+                overview.eliminate(b.defender)
+                eliminatedCodes.insert(b.defender)
+                locals[b.defender]?.eliminate()
+                onFlash?("\(countryName(b.attacker)) giết Vua, phá sập nhà chính · \(countryName(b.defender)) bị loại")
+            case .repelled:
+                onFlash?("\(countryName(b.defender)) đánh lui quân \(countryName(b.attacker))")
+            case let .raided(loot):
+                onFlash?("\(countryName(b.attacker)) cướp của \(countryName(b.defender)) \(Int(loot.total)) tài nguyên")
+            }
         case let .speedup(f, reason):
             onFlash?(reason == .overtime ? "Hết giờ · tua nhanh x\(Int(f)) tới khi còn 1 nước" : "Nước của bạn đã thua · tua nhanh x\(Int(f))")
         case let .over(winner, viewerWon):
@@ -417,7 +424,10 @@ final class GameScene: SKScene {
         armyPath = pathBetween(b.attacker, b.defender)
         overview.beginMarch(att.color, armyPath)
         if let a = europe.info(b.attacker)?.capital, let d = europe.info(b.defender)?.capital {
-            locals[b.defender]?.beginBattle(attacker: att.color, from: (Double(a.col - d.col), Double(a.row - d.row)))
+            let force = b.force.mapValues { Int($0.rounded()) }
+            let defense = flow?.homeArmy(b.defender).values.reduce(0, +) ?? 0
+            locals[b.defender]?.beginBattle(attacker: att.color, from: (Double(a.col - d.col), Double(a.row - d.row)), force: force,
+                                            kingType: b.kingLeads ? (locals[b.attacker]?.sim.king?.type ?? .warrior) : nil, defense: defense)
         }
     }
 
@@ -427,8 +437,7 @@ final class GameScene: SKScene {
         let marching = b.elapsed < b.marchSeconds
         let lead = min(1, b.elapsed / max(b.marchSeconds, 0.001)) * Double(armyPath.count - 1)
         overview.updateMarch(lead: lead, marching: marching)
-        let fight = max(0, b.elapsed - b.marchSeconds) / max(b.fightSeconds, 0.001)
-        locals[b.defender]?.updateBattle(marching: marching, progress: fight, now: now)
+        locals[b.defender]?.updateBattle(b, defenseLeft: flow?.homeArmy(b.defender).values.reduce(0, +) ?? 0, now: now)
     }
 
     // MARK: - Camera
@@ -630,6 +639,24 @@ final class GameScene: SKScene {
         pushHUD()
     }
 
+    /// Ảnh kiểm tra: nước bạn có quân, bật thế Tấn công (hoặc Cướp, Phòng thủ).
+    func demoArmy(_ st: Stance) {
+        guard let m = match, let flow else { return }
+        _ = gift()
+        flow.addSoldiers(m.viewer, .warrior, 14)
+        flow.addSoldiers(m.viewer, .archer, 8)
+        flow.addSoldiers(m.viewer, .lancer, 4)
+        flow.perform(m.viewer, .build(.storage))
+        _ = setStance(st)
+    }
+
+    /// Đang có trận thì đưa camera tới nước bị đánh (để chụp ảnh trận).
+    func demoWatchBattle() -> Bool {
+        guard let b = flow?.battle, b.fighting else { return false }
+        director.takeManual(.country(b.defender))
+        return true
+    }
+
     /// Ảnh kiểm tra: nhấc một nhà dân lên để thấy lưới chỗ đặt.
     func demoMove() {
         guard let m = match, let lv = locals[m.viewer], let t = flow?.towns[m.viewer],
@@ -679,14 +706,27 @@ final class GameScene: SKScene {
     }
 
     /// Đổi thế trận nước bạn (nút ⚔️). `target`: nước bị chọn để tấn công.
-    func setStance(_ st: Stance, target: String? = nil) -> String? {
+    /// `useSelected`: chỉ mang các loại lính đang chọn (không chọn thì kéo 2/3 lính).
+    func setStance(_ st: Stance, target: String? = nil, useSelected: Bool = false) -> String? {
         guard let m = match, let flow, flow.alive.contains(m.viewer), flow.phase != .over else { return nil }
-        flow.setStance(m.viewer, st, target: target)
+        let types = useSelected ? pickedTypes : nil
+        flow.setStance(m.viewer, st, target: target, types: types)
         pushHUD()
+        let who = types.map { t in t.count == 3 ? "toàn bộ lính" : t.map(\.title).sorted().joined(separator: ", ") } ?? "2/3 lính"
         switch st {
-        case .attack: return "⚔️ Tấn công \(target.map(countryName) ?? "nước gần nhất") · kéo 2/3 lính đi đánh"
-        case .patrol: return "🚩 Tuần tra · lính đi canh lãnh thổ"
-        case .defend: return "🛡 Phòng thủ · lính giữ quanh thành, thủ mạnh hơn"
+        case .attack: return "⚔️ Vua dẫn \(who) đánh \(target.map(countryName) ?? "nước gần nhất") · giết Vua, phá nhà chính"
+        case .raid: return "💰 Vua dẫn \(who) đi cướp \(target.map(countryName) ?? "nước gần nhất") · phá nhà kho, mang tài nguyên về"
+        case .patrol: return "🚩 Tuần tra · lính đi khắp đất nước"
+        case .defend: return "🛡 Phòng thủ · lính đứng nhiều vòng quanh nhà chính, thủ mạnh hơn"
+        }
+    }
+
+    /// Các loại lính đang chọn (nil = chưa chọn lính nào, hoặc chỉ chọn Vua / dân).
+    var pickedTypes: Set<SoldierType>? {
+        switch pick {
+        case .all?: return Set(SoldierType.allCases)
+        case let .type(t)?: return [t]
+        default: return nil
         }
     }
 
@@ -964,10 +1004,10 @@ final class GameScene: SKScene {
                   flow?.alive.contains(m.viewer) == true, let lv = locals[m.viewer], let type = lv.soldierType(at: lv.root.convert(sp, from: self)) {
             // Chạm vào lính của mình: mở bảng nâng cấp loại lính đó.
             onUnitTap?(type)
-        } else if pick == nil, let m = match, space != m.viewer,
+        } else if pick == nil || pickedTypes != nil, let m = match, space != m.viewer,
                   flow?.alive.contains(space) == true, flow?.alive.contains(m.viewer) == true, let lv = locals[space],
-                  lv.buildingId(at: lv.root.convert(sp, from: self)) == lv.castleId {
-            // Chạm nhà chính nước khác: Tấn công hoặc Bảo vệ nước đó.
+                  lv.buildingId(at: lv.root.convert(sp, from: self)) != nil {
+            // Chạm công trình nước khác (có hoặc không chọn lính): Tấn công, Cướp hoặc Bảo vệ nước đó.
             onForeignCastle?(space, countryName(space))
         }
     }
