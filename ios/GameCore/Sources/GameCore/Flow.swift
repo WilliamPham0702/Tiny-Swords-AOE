@@ -23,10 +23,43 @@ public struct Economy: Sendable, Equatable, Codable {
     public var warriors = 0
     public var archers = 0
     public var lancers = 0
+    /// Tu sĩ, Pháp sư (luyện ở Tu viện).
+    public var monks = 0
+    public var mages = 0
 
     public init() {}
 
-    public var soldiers: Int { warriors + archers + lancers }
+    enum CodingKeys: String, CodingKey { case wood, meat, gold, stone, jobPlan, workers, houses, warriors, archers, lancers, monks, mages }
+
+    /// Đọc được cả file lưu cũ (chưa có Tu sĩ, Pháp sư).
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        wood = try c.decode(Double.self, forKey: .wood)
+        meat = try c.decode(Double.self, forKey: .meat)
+        gold = try c.decode(Double.self, forKey: .gold)
+        stone = try c.decode(Double.self, forKey: .stone)
+        jobPlan = try c.decodeIfPresent([Job: Int].self, forKey: .jobPlan)
+        workers = try c.decode(Int.self, forKey: .workers)
+        houses = try c.decode(Int.self, forKey: .houses)
+        warriors = try c.decode(Int.self, forKey: .warriors)
+        archers = try c.decode(Int.self, forKey: .archers)
+        lancers = try c.decode(Int.self, forKey: .lancers)
+        monks = try c.decodeIfPresent(Int.self, forKey: .monks) ?? 0
+        mages = try c.decodeIfPresent(Int.self, forKey: .mages) ?? 0
+    }
+
+    public var soldiers: Int { warriors + archers + lancers + monks + mages }
+
+    /// Thêm (hoặc bớt, `n` âm) lính loại `t`, không xuống dưới 0.
+    public mutating func add(_ t: SoldierType, _ n: Int) {
+        switch t {
+        case .warrior: warriors = max(0, warriors + n)
+        case .archer: archers = max(0, archers + n)
+        case .lancer: lancers = max(0, lancers + n)
+        case .monk: monks = max(0, monks + n)
+        case .mage: mages = max(0, mages + n)
+        }
+    }
 
     /// Số dân làm từng việc lúc này.
     public func jobs() -> [Job: Int] {
@@ -68,6 +101,8 @@ public struct Economy: Sendable, Equatable, Codable {
         case .warrior: return warriors
         case .archer: return archers
         case .lancer: return lancers
+        case .monk: return monks
+        case .mage: return mages
         }
     }
 }
@@ -234,7 +269,7 @@ public final class MatchFlow {
         let t = towns[code] ?? Town()
         // Lính mạnh hơn theo cấp loại lính (cấp 1 là gốc).
         let star = { (n: Int, type: SoldierType) in Double(n) * (1 + Kingdom.starBonus * Double(t.unitLevel(type) - 1)) }
-        let army = star(e.warriors, .warrior) + star(e.archers, .archer) + star(e.lancers, .lancer)
+        let army = SoldierType.allCases.reduce(0.0) { $0 + star(e.count($1), $1) }
         strength[code] = (growth[code] ?? Config.baseStrength) + army * Kingdom.strengthPerSoldier + t.bonusStrength
     }
 
@@ -306,11 +341,7 @@ public final class MatchFlow {
     /// Thêm lính ngay (quà thử nghiệm, ảnh kiểm tra trên CI).
     public func addSoldiers(_ code: String, _ t: SoldierType, _ n: Int) {
         guard var e = economy[code] else { return }
-        switch t {
-        case .warrior: e.warriors += n
-        case .archer: e.archers += n
-        case .lancer: e.lancers += n
-        }
+        e.add(t, n)
         economy[code] = e
         updateStrength(code)
     }
@@ -536,10 +567,21 @@ public final class MatchFlow {
         events.append(.battle(b))
     }
 
+    /// Hệ số chết chậm nhờ Tu sĩ hồi máu (1 = không có Tu sĩ). Mỗi Tu sĩ +8%, tối đa gấp đôi.
+    func healFactor(_ monks: Double) -> Double { 1 + min(1, max(0, monks) * Config.monkHealPerUnit) }
+
     /// Sức đánh một lính theo loại và cấp.
     private func unitPower(_ code: String, _ t: SoldierType) -> Double {
         let lv = towns[code]?.unitLevel(t) ?? 1
-        let base: Double = t == .lancer ? 1.2 : t == .archer ? 0.9 : 1.0
+        // Pháp sư đánh diện rộng nên mạnh nhất; Tu sĩ không đánh (chỉ hồi máu, xem `healFactor`).
+        let base: Double
+        switch t {
+        case .lancer: base = 1.2
+        case .archer: base = 0.9
+        case .mage: base = 1.6
+        case .monk: base = 0.2
+        case .warrior: base = 1.0
+        }
         return base * (1 + Kingdom.starBonus * Double(lv - 1))
     }
 
@@ -582,11 +624,7 @@ public final class MatchFlow {
             let whole = Int(acc[t]!)
             if whole > 0 {
                 acc[t]! -= Double(whole)
-                switch t {
-                case .warrior: e.warriors = max(0, e.warriors - whole)
-                case .archer: e.archers = max(0, e.archers - whole)
-                case .lancer: e.lancers = max(0, e.lancers - whole)
-                }
+                e.add(t, -whole)
             }
         }
         lossAcc[code] = acc
@@ -608,10 +646,12 @@ public final class MatchFlow {
         let (pa, pd) = powers(b)
         // Bên thủ bắn hạ quân đánh.
         // Quá giờ thì bên thủ cũng hạ quân đánh chậm dần (chia cho `boost`): tháp, đồn không thể giữ ván mãi không hết.
-        let lost = kill(b.attacker, pd * Config.killRate * dt / boost, from: b.force)
+        // Tu sĩ hồi máu: mỗi Tu sĩ làm quân bên mình chết chậm đi.
+        let lost = kill(b.attacker, pd * Config.killRate * dt / boost / healFactor(b.force[.monk] ?? 0), from: b.force)
         for (t, n) in lost { b.force[t] = max(0, (b.force[t] ?? 0) - n) }
         let home = homeArmy(b.defender)
         let defenders = Double(home.values.reduce(0, +))
+        let defHeal = healFactor(Double(home[.monk] ?? 0))
         // Còn dưới nửa lính thủ thì coi như hết người giữ thành.
         let troopsLeft = defenders >= 1
         let hit = pa * Config.siegeDamage * dt * boost
@@ -631,10 +671,10 @@ public final class MatchFlow {
                 b.stage = .done
             }
             // Lính thủ vẫn đánh trả trong lúc bị cướp.
-            if troopsLeft { _ = kill(b.defender, pa * Config.killRate * dt * boost * 0.5, from: home.mapValues { Double($0) }) }
+            if troopsLeft { _ = kill(b.defender, pa * Config.killRate * dt * boost * 0.5 / defHeal, from: home.mapValues { Double($0) }) }
         } else if troopsLeft {
             b.stage = .troops
-            _ = kill(b.defender, pa * Config.killRate * dt * boost, from: home.mapValues { Double($0) })
+            _ = kill(b.defender, pa * Config.killRate * dt * boost / defHeal, from: home.mapValues { Double($0) })
         } else if b.kingHP > 0 {
             b.stage = .king
             b.kingHP = max(0, b.kingHP - hit)
@@ -749,6 +789,8 @@ public final class MatchFlow {
         economy[loser]?.warriors = 0
         economy[loser]?.archers = 0
         economy[loser]?.lancers = 0
+        economy[loser]?.monks = 0
+        economy[loser]?.mages = 0
         eliminated.append(loser)
         guards[loser] = nil
         for (k, v) in guards where v == loser { guards[k] = nil }
@@ -853,11 +895,7 @@ public final class MatchFlow {
             let n = min(want, home[t] ?? 0)
             taken[t] = n
             want -= n
-            switch t {
-            case .warrior: e.warriors -= n
-            case .archer: e.archers -= n
-            case .lancer: e.lancers -= n
-            }
+            e.add(t, -n)
         }
         economy[g] = e
         updateStrength(g)

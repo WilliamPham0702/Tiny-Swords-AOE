@@ -109,7 +109,8 @@ struct HUDSnapshot: Equatable {
     var attackName = ""
     var soldierCap = 0
     /// Kiếm sĩ, cung thủ, kỵ thương của nước bạn.
-    var army = [0, 0, 0]
+    /// Số lính theo `SoldierType.allCases`: Kiếm sĩ, Cung thủ, Kỵ thương, Tu sĩ, Pháp sư.
+    var army = [0, 0, 0, 0, 0]
     var ordered = 0
     var villagers = 0
     var kingAlive = true
@@ -386,9 +387,7 @@ final class GameScene: SKScene {
             // Lính đang đi đánh (bên tấn công) hay 1/3 đi bảo vệ nước khác thì không ở nhà.
             var home = flow.economy[code] ?? Economy()
             let army = flow.homeArmy(code)
-            home.warriors = army[.warrior] ?? 0
-            home.archers = army[.archer] ?? 0
-            home.lancers = army[.lancer] ?? 0
+            for t in SoldierType.allCases { home.add(t, (army[t] ?? 0) - home.count(t)) }
             lv.setSoldiers(home, town: flow.towns[code])
             lv.kingAway = flow.kingAway(code)
             lv.sim.defend = flow.stance(code) == .defend
@@ -718,8 +717,26 @@ final class GameScene: SKScene {
         flow.addSoldiers(m.viewer, .warrior, 14)
         flow.addSoldiers(m.viewer, .archer, 8)
         flow.addSoldiers(m.viewer, .lancer, 4)
+        flow.addSoldiers(m.viewer, .mage, 3)
+        flow.addSoldiers(m.viewer, .monk, 2)
         flow.perform(m.viewer, .build(.storage))
         _ = setStance(st)
+    }
+
+    /// Ảnh kiểm tra: Tu sĩ, Pháp sư nước bạn đánh toán quái Goblin sang cướp phá (lửa trời, vòng hồi máu).
+    func demoSpells() {
+        guard let m = match, let flow else { return }
+        flow.addSoldiers(m.viewer, .warrior, 4)
+        flow.addSoldiers(m.viewer, .monk, 3)
+        flow.addSoldiers(m.viewer, .mage, 4)
+        locals[m.viewer]?.sim.modes[.mage] = .fight
+        locals[m.viewer]?.sim.modes[.warrior] = .fight
+        if let g = m.goblin {
+            flow.addSoldiers(g, .warrior, 16)
+            for e in flow.sendGoblinBand(to: m.viewer) { handle(e) }
+        }
+        director.takeManual(.country(m.viewer))
+        pushHUD()
     }
 
     /// Ảnh kiểm tra: nước Goblin đã xây nhà, có quái; `raid` thì gửi một toán quái sang nước bạn.

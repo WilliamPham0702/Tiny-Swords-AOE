@@ -291,6 +291,7 @@ struct GameView: View {
         case "defend": model.scene.demoArmy(.defend)
         case "goblin": model.scene.demoGoblin(raid: false)
         case "goblinraid": model.scene.demoGoblin(raid: true)
+        case "spells": model.scene.demoSpells()
         case "siege", "raid":
             // Vua dẫn quân sang đánh (hoặc cướp) nước gần nhất; vào trận thì đưa camera tới nước bị đánh.
             model.scene.demoArmy(args[i + 1] == "raid" ? .raid : .attack)
@@ -763,6 +764,9 @@ struct ArmyBar: View {
                         Text("Tất cả").font(.system(size: 9, weight: .black, design: .rounded)).foregroundStyle(Ink.dark)
                     }
                 }
+                // Tu sĩ, Pháp sư chỉ hiện khi đã có (giữ thanh chọn quân gọn).
+                if h.army[4] > 0 { chip(.type(.mage), count: h.army[4], enabled: true) { portrait("Mage") } }
+                if h.army[3] > 0 { chip(.type(.monk), count: h.army[3], enabled: true) { portrait("Monk") } }
                 chip(.type(.lancer), count: h.army[2], enabled: h.army[2] > 0) { portrait("Lancer") }
                 chip(.type(.archer), count: h.army[1], enabled: h.army[1] > 0) { portrait("Archer") }
                 chip(.type(.warrior), count: h.army[0], enabled: h.army[0] > 0) { portrait("Warrior") }

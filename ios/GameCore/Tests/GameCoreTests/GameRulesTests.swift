@@ -563,6 +563,65 @@ final class UnitsTests: XCTestCase {
         XCTAssertNil(s.king)
     }
 
+    /// Tu sĩ không đánh, hồi máu cho lính bị thương đứng gần; Pháp sư gọi lửa trúng nhiều quái một lúc.
+    func testMonkHealsAndMageHitsArea() throws {
+        let (s, _) = try sim()
+        let w = s.addSoldier(.warrior)
+        let monk = s.addSoldier(.monk)
+        monk.x = w.x + 0.8
+        monk.y = w.y
+        w.hp = 30
+        w.calm = 0
+        var healed = false
+        for _ in 0..<20 {
+            s.step(0.1, war: false)
+            w.calm = 0
+            if s.takeSpells().contains(where: { $0.heal }) { healed = true }
+        }
+        XCTAssertTrue(healed)
+        XCTAssertGreaterThan(w.hp, 30 + SIM.soldierHp * SIM.monkHeal * 0.9)
+        XCTAssertNil(monk.target)
+
+        let (s2, _) = try sim()
+        let mage = s2.addSoldier(.mage)
+        let c = (Int(mage.x) + 2, Int(mage.y))
+        let gobs = (0..<3).map { _ in s2.addGoblin(c.0, c.1) }
+        var fire = false
+        for _ in 0..<40 {
+            s2.step(0.1, war: false)
+            if s2.takeSpells().contains(where: { !$0.heal }) { fire = true; break }
+        }
+        XCTAssertTrue(fire)
+        XCTAssertGreaterThanOrEqual(gobs.filter { $0.hp < $0.maxHp }.count, 2)
+    }
+
+    /// Tu viện luyện Tu sĩ; Pháp sư cần Tu viện cấp 2.
+    func testMonasteryTrainsMonkThenMage() {
+        var t = Town()
+        var e = Economy()
+        e.wood = 99999
+        e.meat = 99999
+        e.gold = 99999
+        e.stone = 99999
+        for _ in 0..<3 { t.perform(.upgrade(t.buildings.first { $0.kind == .castle }!.id), &e) }
+        XCTAssertNotNil(t.perform(.build(.monastery), &e))
+        XCTAssertEqual(SoldierType.monk.trainedAt, .monastery)
+        XCTAssertEqual(t.train(.monk, 2, &e), 2)
+        XCTAssertEqual(t.train(.mage, 1, &e), 0)
+        let id = t.buildings.first { $0.kind == .monastery }!.id
+        t.perform(.upgrade(id), &e)
+        XCTAssertEqual(t.train(.mage, 1, &e), 1)
+        for _ in 0..<100 { t.step(0.5, 1, &e) }
+        XCTAssertEqual(e.monks, 2)
+        XCTAssertEqual(e.mages, 1)
+        XCTAssertEqual(e.soldiers, 3)
+        // File lưu cũ (chưa có Tu sĩ, Pháp sư) vẫn đọc được.
+        let old = #"{"wood":1,"meat":2,"gold":3,"stone":4,"workers":2,"houses":2,"warriors":5,"archers":0,"lancers":1}"#
+        let d = try? JSONDecoder().decode(Economy.self, from: Data(old.utf8))
+        XCTAssertEqual(d?.warriors, 5)
+        XCTAssertEqual(d?.monks, 0)
+    }
+
     func testWarGathersSoldiersInFrontOfCastle() throws {
         let (s, m) = try sim()
         for _ in 0..<6 { s.addSoldier(.warrior) }

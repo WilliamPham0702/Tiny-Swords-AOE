@@ -11,7 +11,23 @@
 import Foundation
 
 public enum UnitKind: Sendable { case soldier, goblin, sheep, king, villager }
-public enum SoldierType: String, CaseIterable, Sendable, Codable { case warrior = "Warrior", archer = "Archer", lancer = "Lancer" }
+/// Tu sĩ (Monk): không đánh, hồi máu cho quân mình đứng gần. Pháp sư (Mage): gọi lửa từ trời rơi xuống, gây sát thương diện rộng.
+public enum SoldierType: String, CaseIterable, Sendable, Codable {
+    case warrior = "Warrior", archer = "Archer", lancer = "Lancer", monk = "Monk", mage = "Mage"
+
+    /// Ba loại lính gốc (Vua chỉ là một trong ba loại này).
+    public static let basic: [SoldierType] = [.warrior, .archer, .lancer]
+    /// Đánh từ xa (đứng hàng sau khi giao chiến).
+    public var ranged: Bool { self == .archer || self == .mage || self == .monk }
+}
+
+/// Phép vừa thi triển trên bản đồ riêng (để vẽ): hồi máu ở chỗ `pos`, hoặc lửa từ trời rơi xuống `pos`.
+public struct Spell: Sendable {
+    public let pos: Pt
+    public let heal: Bool
+    /// Bán kính vùng ảnh hưởng (ô).
+    public let radius: Double
+}
 public enum UnitState: Sendable { case patrol, rest, fight, gather, escort, dead }
 
 public struct Pt: Sendable, Equatable {
@@ -191,6 +207,16 @@ public enum SIM {
     public static let escortMax = 6
     public static let escortFor = 25.0
     public static let escortCooldown = 20.0
+    /// Tu sĩ: mỗi `monkEvery` giây hồi `monkHeal` phần máu tối đa cho mọi quân mình trong bán kính `monkRange` ô.
+    public static let monkHeal = 0.22
+    public static let monkEvery = 1.8
+    public static let monkRange = 2.6
+    public static let monkSight = 4.5
+    /// Pháp sư: đứng xa `mageReach` ô, mỗi `mageEvery` giây gọi lửa rơi xuống, trúng mọi quái trong bán kính `mageSplash` ô.
+    public static let mageReach = 3.2
+    public static let mageEvery = 2.4
+    public static let mageSplash = 1.6
+    public static let mageHit = 1.1
 }
 
 public final class LocalSim {
@@ -235,6 +261,13 @@ public final class LocalSim {
     private var meatIn = 0
     /// Cửa vừa mở (dân, lính ra vào nhà) để vẽ hiệu ứng.
     private var doorQueue: [Pt] = []
+    /// Phép Tu sĩ, Pháp sư vừa thi triển (để vẽ).
+    private var spellQueue: [Spell] = []
+
+    public func takeSpells() -> [Spell] {
+        defer { spellQueue = [] }
+        return spellQueue
+    }
 
     /// Lấy số thịt đã mang về từ lần gọi trước.
     public func takeMeat() -> Int {
@@ -661,7 +694,7 @@ public final class LocalSim {
         if u.cooldown > 0 { return }
         u.cooldown = SIM.hitEvery
         // Đủ thời gian cho trọn động tác: Cung thủ giương cung bắn (8 khung), Kiếm sĩ chém (4 khung), Kỵ thương đâm (3 khung).
-        u.swing = u.type == .archer ? 0.8 : u.type == .lancer ? 0.4 : 0.45
+        u.swing = u.type == .archer ? 0.8 : u.type == .lancer ? 0.4 : u.type == .mage ? 1.0 : 0.45
         u.hits += 1
         u.faceLeft = t.x < u.x
         u.calm = 0
@@ -751,6 +784,7 @@ public final class LocalSim {
         // Vua Cung thủ: vòng hồi máu, hồi cả lúc đang đánh.
         if king?.type == .archer, inAura(u) { u.hp = min(u.maxHp, u.hp + u.maxHp * SIM.auraHeal * dt) }
         let tp = Temper.of(u.type)
+        if u.type == .monk && monkStep(u, dt) { return }
 
         if u.order != nil {
             stepOrdered(u, dt)
@@ -771,6 +805,8 @@ public final class LocalSim {
         let keep = guarding ? leash * 1.8 : leash
         if let tt = t, dist(tt.pos, center) > keep { t = nil }
         if t == nil, let seen = nearest(u, .goblin, sight), dist(seen.pos, center) <= leash { t = seen }
+        // Tu sĩ không đánh.
+        if u.type == .monk { t = nil }
         if let t {
             fight(u, t, tp, dt)
             return
@@ -876,7 +912,7 @@ public final class LocalSim {
         if u.wait > 0 { return }
         // Máu chiến: rảnh tay và còn khoẻ thì tự đi săn quái trong vùng.
         // Chiến đấu: luôn đi săn khi còn khoẻ; Tuần tra: không đi săn, chỉ đánh quái lọt vào tầm mắt.
-        let huntChance = defend ? 0 : mode == .fight ? 1.0 : mode == .patrol ? 0 : tp.hunt
+        let huntChance = defend || u.type == .monk ? 0 : mode == .fight ? 1.0 : mode == .patrol ? 0 : tp.hunt
         if u.hp > u.maxHp * (mode == .fight ? 0.5 : 0.7), rand.next() < huntChance,
            let prey = nearest(u, .goblin, leash), dist(prey.pos, castlePt) <= leash {
             u.target = prey.id
@@ -904,14 +940,14 @@ public final class LocalSim {
         u.target = t.id
         u.state = .fight
         u.path = []
-        let reach = u.type == .archer ? SIM.archerReach : SIM.reach
+        let reach = u.type == .archer ? SIM.archerReach : u.type == .mage ? SIM.mageReach : SIM.reach
         let d = dist(u.pos, t.pos)
-        if u.type == .archer && d < 1.0 {
+        if (u.type == .archer || u.type == .mage) && d < 1.0 {
             // Lùi ra xa rồi bắn tiếp.
             let away = Pt(u.x + (u.x - t.x) / max(0.01, d) * 1.5, u.y + (u.y - t.y) / max(0.01, d) * 1.5)
             moveTo(u, away, SIM.soldierSpeed * 1.2, dt)
             u.faceLeft = t.x < u.x
-            if u.cooldown <= 0 { attack(u, t, hit(u)) }
+            if u.cooldown <= 0 { if u.type == .mage { fireRain(u, t) } else { attack(u, t, hit(u)) } }
             return
         }
         if d > reach {
@@ -921,11 +957,54 @@ public final class LocalSim {
             return
         }
         if u.cooldown > 0 { return }
+        if u.type == .mage {
+            fireRain(u, t)
+            return
+        }
         var h = hit(u)
         if u.type == .lancer && u.charge >= 1.5 { h *= 2 }
         if u.type == .warrior && rand.next() < SIM.critChance { h *= 1.8 }
         u.charge = 0
         attack(u, t, h)
+    }
+
+    /// Pháp sư: lửa từ trời rơi xuống chỗ mục tiêu, trúng mọi quái trong vùng.
+    private func fireRain(_ u: SimUnit, _ t: SimUnit) {
+        let center = t.pos
+        let h = hit(u) * SIM.mageHit
+        let victims = units.filter { $0.kind == .goblin && $0.state != .dead && !$0.inside && $0.leaving == nil && dist($0.pos, center) <= SIM.mageSplash }
+        for v in victims {
+            u.cooldown = 0
+            attack(u, v, h)
+        }
+        u.cooldown = SIM.mageEvery
+        u.swing = 1.0
+        u.faceLeft = center.x < u.x
+        spellQueue.append(Spell(pos: center, heal: false, radius: SIM.mageSplash))
+    }
+
+    /// Tu sĩ: có quân mình bị thương gần đó thì tới gần và hồi máu cho cả vùng. Trả về true khi đang lo việc hồi máu.
+    private func monkStep(_ u: SimUnit, _ dt: Double) -> Bool {
+        let hurt = units.filter { ($0.kind == .soldier || $0.kind == .king || $0.kind == .villager) && $0 !== u && !$0.raider
+            && $0.state != .dead && !$0.inside && $0.leaving == nil && $0.hp < $0.maxHp * 0.9 && dist($0.pos, u.pos) <= SIM.monkSight }
+        guard let near = hurt.min(by: { dist($0.pos, u.pos) < dist($1.pos, u.pos) }) else { return false }
+        u.state = .fight
+        u.path = []
+        if dist(near.pos, u.pos) > SIM.monkRange * 0.7 {
+            moveTo(u, near.pos, SIM.soldierSpeed, dt, free: true)
+            return true
+        }
+        u.faceLeft = near.x < u.x
+        guard u.cooldown <= 0 else { return true }
+        u.cooldown = SIM.monkEvery
+        u.swing = 1.2
+        u.hits += 1
+        let k = 1 + Kingdom.starBonus * Double(max(0, u.stars - 1))
+        for v in hurt where dist(v.pos, u.pos) <= SIM.monkRange {
+            v.hp = min(v.maxHp, v.hp + v.maxHp * SIM.monkHeal * k)
+        }
+        spellQueue.append(Spell(pos: u.pos, heal: true, radius: SIM.monkRange))
+        return true
     }
 
     private func hit(_ u: SimUnit) -> Double {
@@ -998,6 +1077,7 @@ public final class LocalSim {
         let tp = Temper.of(u.type)
         if let tt = t, dist(tt.pos, spot) > leash { t = nil }
         if t == nil, let seen = nearest(u, .goblin, tp.sight), dist(seen.pos, spot) <= leash { t = seen }
+        if u.type == .monk { t = nil }
         if let t {
             fight(u, t, tp, dt)
             return

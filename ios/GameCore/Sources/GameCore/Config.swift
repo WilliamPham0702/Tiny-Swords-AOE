@@ -94,6 +94,8 @@ public enum Config {
     public static let goblinBandSeconds = 60.0
     /// Quái mạnh hơn lính thường một chút khi đi cướp.
     public static let goblinPower = 1.1
+    /// Mỗi Tu sĩ trong trận làm quân bên mình chết chậm đi bấy nhiêu phần (tối đa gấp đôi).
+    public static let monkHealPerUnit = 0.08
 }
 
 /// Màu Tiny Swords của 5 nước trong trận, theo thứ tự.

@@ -1,6 +1,6 @@
 # Trạng thái dự án (bàn giao)
 
-Cập nhật: 02/12/2026, 18:30 giờ Việt Nam. Bản mới nhất: **iOS v0.11.0** (PR #26).
+Cập nhật: 02/12/2026, 20:10 giờ Việt Nam. Bản mới nhất: **iOS v0.12.0** (PR #27).
 
 File này là nguồn chính để làm tiếp. Đọc file này trước, rồi mới tới `docs/PLAN.md`. Phần lớn `docs/PLAN.md` ghi thời bản web/TikTok LIVE (30/11/2026) và đã cũ. `docs/SWIFT-PLAN.md` và `docs/PLAN-huong-moi.md` chỉ là lịch sử.
 
@@ -37,7 +37,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
   2. XcodeGen.
   3. `swift test` cho `GameCore`.
   4. Build cho Simulator.
-  5. Chụp ảnh iPhone với từng chế độ `-demo`: `army build upgrade train unit jobs region zoomback move defend siege raid goblin goblinraid`.
+  5. Chụp ảnh iPhone với từng chế độ `-demo`: `army build upgrade train unit jobs region zoomback move defend siege raid goblin goblinraid spells`.
   6. Build IPA chưa ký.
   7. Bài thử `-demo monkey` trên iPad giả lập (chạm khắp nơi để bắt lỗi văng).
   8. Đẩy ảnh, log, IPA, `update.json` lên nhánh **`ci-screens`**.
@@ -86,6 +86,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 | 0.9.1 | #24 | Nhà chính Goblin là nhà quái lớn; nước Goblin không có trại quái hoang |
 | 0.10.0 | #26 | Thắng 1 nước = giết Vua + đánh sập mọi nhà trong menu xây dựng (có hiệu ứng sập, cháy); lính đi đánh đi bộ ra/vào mép bản đồ; lưu ván khi thoát app; chỉ Vua to x3; sửa lính giật quanh Vua |
 | 0.11.0 | #26 | Sửa ván không kết thúc: nhà bắn ra sập trước, sát thương dư chuyển nhà kế, Vua chết thì bên thủ không xây/luyện được, quá giờ bên thủ bắn yếu dần |
+| 0.12.0 | #27 | Tu sĩ (hồi máu) và Pháp sư (lửa trời diện rộng) luyện ở Tu viện |
 
 ## 6. Luật game đã chốt
 
@@ -110,7 +111,13 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 - Giữ rồi kéo để dời nhà. Phá nhà được hoàn tiền đủ.
 
 **Lính**
-- Kiếm sĩ, Cung thủ, Kỵ thương. Không giới hạn số lính.
+- Kiếm sĩ, Cung thủ, Kỵ thương, **Tu sĩ, Pháp sư** (v0.12.0). Không giới hạn số lính.
+- **Tu viện** luyện Tu sĩ; từ Tu viện cấp 2 luyện thêm Pháp sư. Tu viện vẫn cộng sức mạnh như cũ.
+  - **Tu sĩ:** không đánh. Thấy quân mình (lính, Vua, dân) bị thương gần đó thì tới gần, mỗi 1,8 giây hồi 22% máu cho mọi quân mình trong bán kính 2,6 ô (có vòng sáng xanh và hiệu ứng hồi máu). Trong trận đánh nước: mỗi Tu sĩ làm quân bên mình chết chậm đi 8% (tối đa gấp đôi).
+  - **Pháp sư:** hình Tu sĩ nhuộm tím sẫm (gói hình không có Pháp sư riêng). Đứng xa 3,2 ô, mỗi 2,4 giây gọi lửa từ trời rơi xuống, nổ và cháy, trúng mọi quái trong bán kính 1,6 ô. Trong trận đánh nước: sức đánh 1,6 lính chuẩn.
+  - Giá: Tu sĩ 60 gỗ, 80 thịt; Pháp sư 90 gỗ, 70 thịt. Nâng cấp bằng vàng, đá như các loại khác.
+  - Thanh chọn quân chỉ hiện ô Tu sĩ, Pháp sư khi đã có.
+- **Kỵ binh cưỡi quái Goblin:** đã ghép thử hình, người dùng chọn **bỏ** (02/12/2026).
 - Nâng cấp theo loại (như nghiên cứu), dùng vàng và đá.
 - Chế độ mỗi loại: Chiến đấu / Bảo vệ Vua / Tuần tra.
 - Sao lính tối đa 3. Vua tối đa 10 sao.
