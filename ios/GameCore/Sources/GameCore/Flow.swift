@@ -26,10 +26,12 @@ public struct Economy: Sendable, Equatable, Codable {
     /// Tu sĩ, Pháp sư (luyện ở Tu viện).
     public var monks = 0
     public var mages = 0
+    /// Phù thuỷ (luyện ở Tu viện cấp 2).
+    public var witches = 0
 
     public init() {}
 
-    enum CodingKeys: String, CodingKey { case wood, meat, gold, stone, jobPlan, workers, houses, warriors, archers, lancers, monks, mages }
+    enum CodingKeys: String, CodingKey { case wood, meat, gold, stone, jobPlan, workers, houses, warriors, archers, lancers, monks, mages, witches }
 
     /// Đọc được cả file lưu cũ (chưa có Tu sĩ, Pháp sư).
     public init(from d: Decoder) throws {
@@ -46,9 +48,10 @@ public struct Economy: Sendable, Equatable, Codable {
         lancers = try c.decode(Int.self, forKey: .lancers)
         monks = try c.decodeIfPresent(Int.self, forKey: .monks) ?? 0
         mages = try c.decodeIfPresent(Int.self, forKey: .mages) ?? 0
+        witches = try c.decodeIfPresent(Int.self, forKey: .witches) ?? 0
     }
 
-    public var soldiers: Int { warriors + archers + lancers + monks + mages }
+    public var soldiers: Int { warriors + archers + lancers + monks + mages + witches }
 
     /// Thêm (hoặc bớt, `n` âm) lính loại `t`, không xuống dưới 0.
     public mutating func add(_ t: SoldierType, _ n: Int) {
@@ -58,6 +61,7 @@ public struct Economy: Sendable, Equatable, Codable {
         case .lancer: lancers = max(0, lancers + n)
         case .monk: monks = max(0, monks + n)
         case .mage: mages = max(0, mages + n)
+        case .witch: witches = max(0, witches + n)
         }
     }
 
@@ -103,6 +107,7 @@ public struct Economy: Sendable, Equatable, Codable {
         case .lancer: return lancers
         case .monk: return monks
         case .mage: return mages
+        case .witch: return witches
         }
     }
 }
@@ -621,6 +626,7 @@ public final class MatchFlow {
         case .lancer: base = 1.2
         case .archer: base = 0.9
         case .mage: base = 1.6
+        case .witch: base = 1.2
         case .monk: base = 0.2
         case .warrior: base = 1.0
         }
@@ -870,6 +876,7 @@ public final class MatchFlow {
         economy[loser]?.lancers = 0
         economy[loser]?.monks = 0
         economy[loser]?.mages = 0
+        economy[loser]?.witches = 0
         eliminated.append(loser)
         guards[loser] = nil
         for (k, v) in guards where v == loser { guards[k] = nil }

@@ -52,7 +52,7 @@ public enum BuildingKind: String, CaseIterable, Sendable, Codable {
         case .barracks: return "Luyện Kiếm sĩ, từ cấp 2 luyện thêm Kỵ thương"
         case .archery: return "Luyện Cung thủ"
         case .tower: return "+\(Int(Kingdom.towerBonus)) sức mạnh mỗi cấp"
-        case .monastery: return "Luyện Tu sĩ (hồi máu), từ cấp 2 luyện thêm Pháp sư (lửa trời) · +\(Int(Kingdom.monasteryBonus)) sức mạnh mỗi cấp"
+        case .monastery: return "Luyện Tu sĩ (hồi máu), từ cấp 2 luyện thêm Pháp sư (lửa trời) và Phù thuỷ (băng) · +\(Int(Kingdom.monasteryBonus)) sức mạnh mỗi cấp"
         case .fort: return "+\(Int(Kingdom.fortBonus)) sức mạnh mỗi cấp"
         }
     }
@@ -109,6 +109,7 @@ extension SoldierType {
         case .lancer: return "Kỵ thương"
         case .monk: return "Tu sĩ"
         case .mage: return "Pháp sư"
+        case .witch: return "Phù thuỷ"
         }
     }
 
@@ -120,6 +121,7 @@ extension SoldierType {
         case .lancer: return Cost(55, 55)
         case .monk: return Cost(60, 80)
         case .mage: return Cost(90, 70)
+        case .witch: return Cost(80, 90)
         }
     }
 
@@ -127,13 +129,13 @@ extension SoldierType {
     public var trainedAt: BuildingKind {
         switch self {
         case .archer: return .archery
-        case .monk, .mage: return .monastery
+        case .monk, .mage, .witch: return .monastery
         default: return .barracks
         }
     }
 
     /// Cấp công trình cần có để luyện (Kỵ thương cần doanh trại cấp 2, Pháp sư cần tu viện cấp 2).
-    public var needsBuildingLevel: Int { self == .lancer || self == .mage ? 2 : 1 }
+    public var needsBuildingLevel: Int { self == .lancer || self == .mage || self == .witch ? 2 : 1 }
 
     /// Giá nâng cả loại lính lên `level` (2 hoặc 3). Nâng một lần là mọi lính loại đó, cả lính luyện sau, đều lên cấp.
     /// Vàng và đá là phần chính: dân phải đi đào mỏ mới nâng được.
@@ -145,6 +147,7 @@ extension SoldierType {
         case .lancer: table = [Cost(100, 80, gold: 160, stone: 130), Cost(200, 160, gold: 380, stone: 300)]
         case .monk: table = [Cost(100, 100, gold: 150, stone: 100), Cost(200, 200, gold: 350, stone: 250)]
         case .mage: table = [Cost(120, 100, gold: 200, stone: 150), Cost(240, 200, gold: 450, stone: 350)]
+        case .witch: table = [Cost(110, 110, gold: 180, stone: 130), Cost(220, 220, gold: 380, stone: 280)]
         }
         return level >= 2 && level <= 3 ? table[level - 2] : nil
     }

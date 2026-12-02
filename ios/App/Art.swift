@@ -28,13 +28,6 @@ enum Art {
 
     static func image(_ path: String) -> UIImage {
         if let i = images[path] { return i }
-        // "...png@mage": ảnh Tu sĩ nhuộm tím sẫm thành Pháp sư (gói hình không có Pháp sư riêng).
-        if path.hasSuffix("@mage") {
-            let base = image(String(path.dropLast(5)))
-            let out = tinted(base, UIColor(red: 0.28, green: 0.06, blue: 0.42, alpha: 0.55))
-            images[path] = out
-            return out
-        }
         let url = Bundle.main.resourceURL!.appendingPathComponent("Assets").appendingPathComponent(path)
         let i = UIImage(contentsOfFile: url.path) ?? UIImage()
         images[path] = i
@@ -57,10 +50,10 @@ enum Art {
         }
     }
 
-    /// Thư mục và tên file hình Tu sĩ / Pháp sư (Pháp sư = Tu sĩ nhuộm tím, đuôi "@mage").
+    /// Thư mục và tên file hình Tu sĩ. Pháp sư (lửa trên đầu) và Phù thuỷ (băng) dùng đúng hình Tu sĩ gốc.
     static func monkFile(_ color: TeamColor, _ unit: String, _ anim: String) -> String {
         let file = anim.hasPrefix("attack") ? "Heal" : anim == "run" ? "Run" : "Idle"
-        return "free/Units/\(color.rawValue)_Units/Monk/\(file).png" + (unit == "Mage" ? "@mage" : "")
+        return "free/Units/\(color.rawValue)_Units/Monk/\(file).png"
     }
 
     /// Chân dung lính cho nút chọn lính: khung đầu của ảnh đứng yên, cắt phần giữa.
@@ -80,7 +73,7 @@ enum Art {
             return out
         }
         let size: CGFloat = unit == "Lancer" ? 320 : 192
-        let isMonk = unit == "Monk" || unit == "Mage"
+        let isMonk = unit == "Monk" || unit == "Mage" || unit == "Witch"
         let full = image(isMonk ? monkFile(color, unit, "idle") : "free/Units/\(color.rawValue)_Units/\(unit)/\(unit)_Idle.png")
         let s = full.scale
         let box = size * (unit == "Lancer" ? 0.36 : 0.5)
@@ -147,7 +140,7 @@ enum Art {
             anims[key] = a
             return a
         }
-        if unit == "Monk" || unit == "Mage" {
+        if unit == "Monk" || unit == "Mage" || unit == "Witch" {
             let a = Anim(frames: strip(monkFile(color, unit, anim), size: 192), fps: anim == "run" ? 10 : anim.hasPrefix("attack") ? 12 : 8)
             anims[key] = a
             return a

@@ -12,13 +12,16 @@ import Foundation
 
 public enum UnitKind: Sendable { case soldier, goblin, sheep, king, villager }
 /// Tu sĩ (Monk): không đánh, hồi máu cho quân mình đứng gần. Pháp sư (Mage): gọi lửa từ trời rơi xuống, gây sát thương diện rộng.
+/// Phù thuỷ (Witch): gọi tuyết đóng băng quái trong vùng (không cho đi, không đánh); hết băng thì quái mất máu.
 public enum SoldierType: String, CaseIterable, Sendable, Codable {
-    case warrior = "Warrior", archer = "Archer", lancer = "Lancer", monk = "Monk", mage = "Mage"
+    case warrior = "Warrior", archer = "Archer", lancer = "Lancer", monk = "Monk", mage = "Mage", witch = "Witch"
 
     /// Ba loại lính gốc (Vua chỉ là một trong ba loại này).
     public static let basic: [SoldierType] = [.warrior, .archer, .lancer]
     /// Đánh từ xa (đứng hàng sau khi giao chiến).
-    public var ranged: Bool { self == .archer || self == .mage || self == .monk }
+    public var ranged: Bool { self == .archer || self == .mage || self == .monk || self == .witch }
+    /// Loại gọi phép từ xa (Pháp sư lửa, Phù thuỷ băng).
+    public var caster: Bool { self == .mage || self == .witch }
 }
 
 /// Phép vừa thi triển trên bản đồ riêng (để vẽ): hồi máu ở chỗ `pos`, hoặc lửa từ trời rơi xuống `pos`.
@@ -27,6 +30,8 @@ public struct Spell: Sendable {
     public let heal: Bool
     /// Bán kính vùng ảnh hưởng (ô).
     public let radius: Double
+    /// Tuyết (băng) thay vì lửa.
+    public var frost = false
 }
 public enum UnitState: Sendable { case patrol, rest, fight, gather, escort, dead }
 
@@ -56,6 +61,9 @@ public final class SimUnit {
     public var cooldown = 0.0
     /// Giây còn lại của động tác đánh (để vẽ).
     public var swing = 0.0
+    /// Còn bao nhiêu giây bị đóng băng (đứng yên, không làm gì).
+    public var frozen = 0.0
+    public var caster: Bool { type == .mage || type == .witch }
     public var faceLeft = false
     public var moving = false
     public var home: Pt
@@ -217,6 +225,13 @@ public enum SIM {
     public static let mageEvery = 2.4
     public static let mageSplash = 1.6
     public static let mageHit = 1.1
+    /// Phù thuỷ: đứng xa `witchReach` ô, mỗi `witchEvery` giây gọi tuyết trong bán kính `witchRadius` ô,
+    /// quái trong vùng bị đóng băng `witchFreeze` giây (không đi, không đánh). Hết băng thì mất `witchChill` phần máu tối đa.
+    public static let witchReach = 3.2
+    public static let witchEvery = 3.0
+    public static let witchRadius = 1.8
+    public static let witchFreeze = 4.0
+    public static let witchChill = 0.3
 }
 
 public final class LocalSim {
@@ -559,6 +574,16 @@ public final class LocalSim {
             u.cheer = max(0, u.cheer - dt)
             u.calm += dt
             u.moving = false
+            if u.frozen > 0 {
+                // Bị băng: đứng yên; hết băng thì mất máu. Bị giết khi đang băng thì băng tan luôn.
+                if u.state == .dead {
+                    u.frozen = 0
+                } else {
+                    u.frozen -= dt
+                    if u.frozen <= 0 { thaw(u) }
+                    continue
+                }
+            }
             if let exit = u.leaving {
                 // Lính đi đánh: đi bộ ra mép bản đồ rồi biến mất.
                 if moveTo(u, exit, SIM.soldierSpeed * 1.5, dt, free: true) { u.gone = true }
@@ -698,7 +723,7 @@ public final class LocalSim {
         if u.cooldown > 0 { return }
         u.cooldown = SIM.hitEvery
         // Đủ thời gian cho trọn động tác: Cung thủ giương cung bắn (8 khung), Kiếm sĩ chém (4 khung), Kỵ thương đâm (3 khung).
-        u.swing = u.type == .archer ? 0.8 : u.type == .lancer ? 0.4 : u.type == .mage ? 1.0 : 0.45
+        u.swing = u.type == .archer ? 0.8 : u.type == .lancer ? 0.4 : u.caster ? 1.0 : 0.45
         u.hits += 1
         u.faceLeft = t.x < u.x
         u.calm = 0
@@ -719,6 +744,23 @@ public final class LocalSim {
                 }
             }
             u.target = nil
+            u.cheer = 0.8
+        }
+    }
+
+    /// Hết băng: quái mất một phần máu tối đa; có thể chết (tính là hạ quái).
+    private func thaw(_ u: SimUnit) {
+        u.frozen = 0
+        guard u.state != .dead else { return }
+        u.hp -= u.maxHp * SIM.witchChill
+        if u.hp <= 0 {
+            u.hp = 0
+            u.state = .dead
+            u.target = nil
+            u.path = []
+            u.wait = u.kind == .goblin ? SIM.goblinRespawn : SIM.soldierRespawn
+            u.onWall = false
+            if u.kind == .goblin { kills += 1 }
             u.cheer = 0.8
         }
     }
@@ -948,14 +990,14 @@ public final class LocalSim {
         u.target = t.id
         u.state = .fight
         u.path = []
-        let reach = u.type == .archer ? SIM.archerReach : u.type == .mage ? SIM.mageReach : SIM.reach
+        let reach = u.type == .archer ? SIM.archerReach : u.type == .mage ? SIM.mageReach : u.type == .witch ? SIM.witchReach : SIM.reach
         let d = dist(u.pos, t.pos)
-        if (u.type == .archer || u.type == .mage) && d < 1.0 {
+        if (u.type == .archer || u.caster) && d < 1.0 {
             // Lùi ra xa rồi bắn tiếp.
             let away = Pt(u.x + (u.x - t.x) / max(0.01, d) * 1.5, u.y + (u.y - t.y) / max(0.01, d) * 1.5)
             moveTo(u, away, SIM.soldierSpeed * 1.2, dt)
             u.faceLeft = t.x < u.x
-            if u.cooldown <= 0 { if u.type == .mage { fireRain(u, t) } else { attack(u, t, hit(u)) } }
+            if u.cooldown <= 0 { if u.caster { fireRain(u, t) } else { attack(u, t, hit(u)) } }
             return
         }
         if d > reach {
@@ -965,7 +1007,7 @@ public final class LocalSim {
             return
         }
         if u.cooldown > 0 { return }
-        if u.type == .mage {
+        if u.caster {
             fireRain(u, t)
             return
         }
@@ -998,14 +1040,26 @@ public final class LocalSim {
         u.state = .fight
         u.faceLeft = r.x < u.x
         if u.type == .monk || u.cooldown > 0 { return }
-        u.cooldown = u.type == .mage ? SIM.mageEvery : SIM.hitEvery * (0.9 + rand.next() * 0.4)
-        u.swing = u.type == .archer ? 0.8 : u.type == .lancer ? 0.4 : u.type == .mage ? 1.0 : 0.45
+        u.cooldown = u.type == .witch ? SIM.witchEvery : u.type == .mage ? SIM.mageEvery : SIM.hitEvery * (0.9 + rand.next() * 0.4)
+        u.swing = u.type == .archer ? 0.8 : u.type == .lancer ? 0.4 : u.caster ? 1.0 : 0.45
         u.hits += 1
+    }
+
+    /// Phù thuỷ: tuyết rơi xuống chỗ mục tiêu, mọi quái trong vùng bị đóng băng (đứng yên) một lúc.
+    private func snowFall(_ u: SimUnit, _ center: Pt) {
+        for v in units where v.kind == .goblin && v.state != .dead && !v.inside && v.leaving == nil && dist(v.pos, center) <= SIM.witchRadius {
+            v.frozen = SIM.witchFreeze
+        }
+        u.cooldown = SIM.witchEvery
+        u.swing = 1.0
+        u.faceLeft = center.x < u.x
+        spellQueue.append(Spell(pos: center, heal: false, radius: SIM.witchRadius, frost: true))
     }
 
     /// Pháp sư: lửa từ trời rơi xuống chỗ mục tiêu, trúng mọi quái trong vùng.
     private func fireRain(_ u: SimUnit, _ t: SimUnit) {
         let center = t.pos
+        if u.type == .witch { snowFall(u, center); return }
         let h = hit(u) * SIM.mageHit
         let victims = units.filter { $0.kind == .goblin && $0.state != .dead && !$0.inside && $0.leaving == nil && dist($0.pos, center) <= SIM.mageSplash }
         for v in victims {

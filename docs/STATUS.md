@@ -88,6 +88,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 | 0.11.0 | #26 | Sửa ván không kết thúc: nhà bắn ra sập trước, sát thương dư chuyển nhà kế, Vua chết thì bên thủ không xây/luyện được, quá giờ bên thủ bắn yếu dần |
 | 0.12.0 | #27 | Tu sĩ (hồi máu) và Pháp sư (lửa trời diện rộng) luyện ở Tu viện |
 | 0.13.0 | #27 | Đánh đúng 1 nhà rồi về; thế Tự động (yếu thủ, mạnh đánh); phá từ ngoài vào trong; cả nước dồn về chỗ bị đánh; âm thanh |
+| 0.14.0 | AOE | Pháp sư đổi về hình Tu sĩ gốc, có lửa trên đầu; thêm Phù thuỷ (gọi tuyết đóng băng quái, hết băng quái mất máu) |
 
 ## 6. Luật game đã chốt
 
@@ -112,12 +113,13 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 - Giữ rồi kéo để dời nhà. Phá nhà được hoàn tiền đủ.
 
 **Lính**
-- Kiếm sĩ, Cung thủ, Kỵ thương, **Tu sĩ, Pháp sư** (v0.12.0). Không giới hạn số lính.
-- **Tu viện** luyện Tu sĩ; từ Tu viện cấp 2 luyện thêm Pháp sư. Tu viện vẫn cộng sức mạnh như cũ.
+- Kiếm sĩ, Cung thủ, Kỵ thương, **Tu sĩ, Pháp sư, Phù thuỷ** (v0.12.0, Phù thuỷ v0.14.0). Không giới hạn số lính.
+- **Tu viện** luyện Tu sĩ; từ Tu viện cấp 2 luyện thêm Pháp sư và Phù thuỷ. Tu viện vẫn cộng sức mạnh như cũ.
   - **Tu sĩ:** không đánh. Thấy quân mình (lính, Vua, dân) bị thương gần đó thì tới gần, mỗi 1,8 giây hồi 22% máu cho mọi quân mình trong bán kính 2,6 ô (có vòng sáng xanh và hiệu ứng hồi máu). Trong trận đánh nước: mỗi Tu sĩ làm quân bên mình chết chậm đi 8% (tối đa gấp đôi).
-  - **Pháp sư:** hình Tu sĩ nhuộm tím sẫm (gói hình không có Pháp sư riêng). Đứng xa 3,2 ô, mỗi 2,4 giây gọi lửa từ trời rơi xuống, nổ và cháy, trúng mọi quái trong bán kính 1,6 ô. Trong trận đánh nước: sức đánh 1,6 lính chuẩn.
-  - Giá: Tu sĩ 60 gỗ, 80 thịt; Pháp sư 90 gỗ, 70 thịt. Nâng cấp bằng vàng, đá như các loại khác.
-  - Thanh chọn quân chỉ hiện ô Tu sĩ, Pháp sư khi đã có.
+  - **Pháp sư:** dùng đúng hình Tu sĩ gốc (không nhuộm màu) và có ngọn lửa cháy trên đầu để khác Tu sĩ. Đứng xa 3,2 ô, mỗi 2,4 giây gọi lửa từ trời rơi xuống, nổ và cháy, trúng mọi quái trong bán kính 1,6 ô. Trong trận đánh nước: sức đánh 1,6 lính chuẩn.
+  - **Phù thuỷ:** dùng đúng hình Tu sĩ gốc. Đứng xa 3,2 ô, mỗi 3 giây gọi tuyết rơi xuống chỗ quái, mọi quái trong bán kính 1,8 ô bị **đóng băng 4 giây**: đứng yên, không đánh. Hết băng, quái mất 30% máu tối đa (có thể chết và tính là hạ quái). Phù thuỷ không gây sát thương trực tiếp. Trong trận đánh nước: sức đánh 1,2 lính chuẩn; băng chỉ áp dụng cho quái trên bản đồ của mình, chưa đóng băng lính nước địch.
+  - Giá: Tu sĩ 60 gỗ, 80 thịt; Pháp sư 90 gỗ, 70 thịt; Phù thuỷ 80 gỗ, 90 thịt. Nâng cấp bằng vàng, đá như các loại khác.
+  - Thanh chọn quân chỉ hiện ô Tu sĩ, Pháp sư, Phù thuỷ khi đã có.
 - **Kỵ binh cưỡi quái Goblin:** đã ghép thử hình, người dùng chọn **bỏ** (02/12/2026).
 - Nâng cấp theo loại (như nghiên cứu), dùng vàng và đá.
 - Chế độ mỗi loại: Chiến đấu / Bảo vệ Vua / Tuần tra.

@@ -776,6 +776,7 @@ struct ArmyBar: View {
                 // Tu sĩ, Pháp sư chỉ hiện khi đã có (giữ thanh chọn quân gọn).
                 if h.army[4] > 0 { chip(.type(.mage), count: h.army[4], enabled: true) { portrait("Mage") } }
                 if h.army[3] > 0 { chip(.type(.monk), count: h.army[3], enabled: true) { portrait("Monk") } }
+                if h.army[5] > 0 { chip(.type(.witch), count: h.army[5], enabled: true) { portrait("Witch") } }
                 chip(.type(.lancer), count: h.army[2], enabled: h.army[2] > 0) { portrait("Lancer") }
                 chip(.type(.archer), count: h.army[1], enabled: h.army[1] > 0) { portrait("Archer") }
                 chip(.type(.warrior), count: h.army[0], enabled: h.army[0] > 0) { portrait("Warrior") }
