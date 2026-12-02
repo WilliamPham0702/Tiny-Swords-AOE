@@ -5,10 +5,10 @@
 // 3. Hết trận khi chỉ còn 1 nước. Nước người chơi bị loại thì tua nhanh x20 để kết thúc sớm.
 // 4. Hết 30 phút mà còn nhiều nước: tua nhanh x20, đánh tiếp tới khi còn 1 nước.
 
-public enum Phase: Sendable { case prep, war, over }
+public enum Phase: Sendable, Codable { case prep, war, over }
 
 /// Tài nguyên và dân số của một nước (hiện trên HUD khi xem nước đó).
-public struct Economy: Sendable, Equatable {
+public struct Economy: Sendable, Equatable, Codable {
     /// Vốn đầu ván đủ xây ngay một doanh trại.
     public var wood = Config.startWood
     public var meat = Config.startMeat
@@ -73,12 +73,13 @@ public struct Economy: Sendable, Equatable {
 }
 
 /// Kiểu đánh: Chiếm (giết Vua, đánh sập nhà chính) hay Cướp (phá nhà kho, mang tài nguyên về).
-public enum BattleKind: Sendable, Equatable { case conquer, raid }
+public enum BattleKind: Sendable, Equatable, Codable { case conquer, raid }
 
-/// Diễn biến trong trận: đánh lính thủ, rồi đánh Vua, rồi đánh nhà chính (Cướp: đánh nhà kho).
-public enum SiegeStage: Sendable, Equatable { case march, troops, king, castle, storage(Int), done }
+/// Diễn biến trong trận: đánh lính thủ, rồi đánh Vua, rồi đánh sập từng nhà (trừ thành chính), cuối cùng là thành chính.
+/// Cướp: đánh nhà kho.
+public enum SiegeStage: Sendable, Equatable, Codable { case march, troops, king, building(Int), castle, storage(Int), done }
 
-public struct Battle: Sendable, Equatable {
+public struct Battle: Sendable, Equatable, Codable {
     public let attacker: String
     public let defender: String
     public let kind: BattleKind
@@ -123,7 +124,7 @@ public enum BattleResult: Sendable, Equatable {
 }
 
 /// Thế trận của một nước (nút ⚔️): Tấn công kéo 2/3 lính đi đánh, Tuần tra như thường, Phòng thủ giữ lính quanh thành.
-public enum Stance: String, CaseIterable, Sendable {
+public enum Stance: String, CaseIterable, Sendable, Codable {
     case attack, raid, patrol, defend
 
     public var title: String {
@@ -139,7 +140,7 @@ public enum Stance: String, CaseIterable, Sendable {
 public enum SpeedupReason: Sendable { case viewerLost, overtime }
 
 /// Một toán quái của nước Goblin đang cướp phá một nước.
-public struct GoblinBand: Sendable, Equatable {
+public struct GoblinBand: Sendable, Equatable, Codable {
     public let id: Int
     public let target: String
     /// Quái còn lại (số thực, giảm dần khi chết).
@@ -238,7 +239,7 @@ public final class MatchFlow {
     }
 
     /// Được xây / nâng cấp không (còn sống, chưa hết trận).
-    public func canBuild(_ code: String) -> Bool { phase != .over && alive.contains(code) }
+    public func canBuild(_ code: String) -> Bool { phase != .over && alive.contains(code) && !underSiege(code) }
 
     /// Bảng xây dựng của một nước.
     public func offers(_ code: String) -> [BuildOffer] {
@@ -606,7 +607,8 @@ public final class MatchFlow {
         let boost = 1 + max(0, time - Config.matchSeconds) / 300
         let (pa, pd) = powers(b)
         // Bên thủ bắn hạ quân đánh.
-        let lost = kill(b.attacker, pd * Config.killRate * dt, from: b.force)
+        // Quá giờ thì bên thủ cũng hạ quân đánh chậm dần (chia cho `boost`): tháp, đồn không thể giữ ván mãi không hết.
+        let lost = kill(b.attacker, pd * Config.killRate * dt / boost, from: b.force)
         for (t, n) in lost { b.force[t] = max(0, (b.force[t] ?? 0) - n) }
         let home = homeArmy(b.defender)
         let defenders = Double(home.values.reduce(0, +))
@@ -637,15 +639,37 @@ public final class MatchFlow {
             b.stage = .king
             b.kingHP = max(0, b.kingHP - hit)
         } else {
-            b.stage = .castle
-            b.castleHP = max(0, b.castleHP - hit)
+            // Sập từng nhà một (mọi nhà trong menu xây dựng), thành chính đánh cuối cùng.
+            // Sát thương dư khi một nhà sập chuyển sang nhà kế tiếp ngay trong bước này (không bỏ phí bước nào).
+            var dmg = hit
+            var guardSteps = 0
+            while dmg > 0 && guardSteps < 500 {
+                guardSteps += 1
+                if case let .building(id) = b.stage, towns[b.defender]?.buildings.contains(where: { $0.id == id }) == true {
+                    let d = min(dmg, max(0, b.storeHP))
+                    b.storeHP -= d
+                    dmg -= d
+                    if b.storeHP <= 0 { ruin(&b, id) }
+                } else if let id = nextRuin(b.defender) {
+                    let lv = towns[b.defender]?.buildings.first { $0.id == id }?.level ?? 1
+                    b.stage = .building(id)
+                    b.storeMax = Config.buildingHP * Double(lv)
+                    b.storeHP = b.storeMax
+                } else {
+                    b.stage = .castle
+                    b.castleHP = max(0, b.castleHP - dmg)
+                    dmg = 0
+                }
+            }
         }
         battle = b
         if b.kind == .conquer && b.kingHP <= 0 && b.castleHP <= 0 {
             endBattle(.conquered, &events)
         } else if b.kind == .raid && b.stage == .done {
             endBattle(b.loot.total > 0 ? .raided(b.loot) : .repelled, &events)
-        } else if b.forceLeft < 0.5 || b.elapsed - b.marchSeconds > b.fightSeconds {
+        } else if b.forceLeft < 0.5 || (b.kind == .raid && b.elapsed - b.marchSeconds > b.fightSeconds) {
+            // Đánh nước (không phải cướp) không hết giờ: quân đánh tiếp tới khi sập hết nhà và thành.
+            // Hết hết quân thì mới lui; sức bên đánh tăng dần sau giờ nên ván vẫn kết thúc.
             endBattle(b.kind == .raid && b.loot.total > 0 ? .raided(b.loot) : .repelled, &events)
         }
     }
@@ -663,6 +687,38 @@ public final class MatchFlow {
         economy[b.defender] = e
         updateStrength(b.defender)
         b.loot = b.loot + loot
+        b.stage = .march
+    }
+
+    /// Nhà đầu tiên (không phải thành chính, không thuộc các loại giữ lại khi thắng) còn đứng của nước `code`. nil = hết.
+    /// Nhà bắn ra (tháp canh, đồn gác, tu viện) bị đánh sập trước, rồi tới các nhà khác theo thứ tự xây.
+    private func nextRuin(_ code: String) -> Int? {
+        let list = towns[code]?.buildings.filter { $0.kind != .castle && !Kingdom.keptOnWin.contains($0.kind) } ?? []
+        let shooters: [BuildingKind] = [.tower, .fort, .monastery]
+        return (list.first { shooters.contains($0.kind) } ?? list.first)?.id
+    }
+
+    /// Nước đang bị công thành mà Vua đã chết: không xây, nâng cấp, luyện lính được nữa (tới khi trận kết thúc).
+    public func underSiege(_ code: String) -> Bool {
+        guard let b = battle, b.defender == code, b.kind == .conquer, b.fighting else { return false }
+        return b.kingHP <= 0
+    }
+
+    /// Đánh sập một nhà: nhà kho mất hết tài nguyên trong kho (bên đánh không được gì); dân và quân luyện
+    /// được cập nhật lại theo số nhà còn lại.
+    private func ruin(_ b: inout Battle, _ id: Int) {
+        guard var t = towns[b.defender], var e = economy[b.defender] else { return }
+        t.reconcile(e)
+        let lost = t.destroy(id) ?? Stock()
+        e.wood = max(0, e.wood - lost.wood)
+        e.meat = max(0, e.meat - lost.meat)
+        e.gold = max(0, e.gold - lost.gold)
+        e.stone = max(0, e.stone - lost.stone)
+        e.houses = t.count(.house)
+        e.workers = min(e.workers, t.workerCap)
+        towns[b.defender] = t
+        economy[b.defender] = e
+        updateStrength(b.defender)
         b.stage = .march
     }
 
@@ -816,5 +872,81 @@ public final class MatchFlow {
         self.winner = winner
         battle = nil
         events.append(.over(winner: winner, viewerWon: winner == setup.viewer))
+    }
+}
+
+// MARK: - Lưu ván
+
+/// Toàn bộ trạng thái một trận đang chạy, để lưu khi thoát app và chơi tiếp đúng chỗ đang dừng.
+public struct MatchSnapshot: Codable, Sendable {
+    public var setup: MatchSetup
+    public var phase: Phase
+    public var time: Double
+    public var timeScale: Double
+    public var alive: [String]
+    public var strength: [String: Double]
+    public var economy: [String: Economy]
+    public var towns: [String: Town]
+    public var battle: Battle?
+    public var eliminated: [String]
+    public var gap: Double
+    public var growth: [String: Double]
+    public var workerTimer: [String: Double]
+    public var aiTimer: Double
+    public var warMode: Set<String>
+    public var stances: [String: Stance]
+    public var attackTarget: [String: String]
+    public var guards: [String: String]
+    public var attackTypes: [String: Set<SoldierType>]
+    public var lossAcc: [String: [SoldierType: Double]]
+    public var warWait: Double
+    public var bands: [GoblinBand]
+    public var bandTimer: Double
+    public var bandId: Int
+    public var goblinFalls: Int
+    public var speeds: [String: Double]
+    /// Trạng thái bộ số ngẫu nhiên, để sau khi mở lại các lượt đánh vẫn ra kết quả như đang chạy.
+    public var rng: UInt32
+}
+
+extension MatchFlow {
+    /// Ảnh chụp trạng thái hiện tại (chỉ dùng khi trận đang chạy).
+    public func snapshot() -> MatchSnapshot {
+        MatchSnapshot(setup: setup, phase: phase, time: time, timeScale: timeScale, alive: alive, strength: strength,
+                      economy: economy, towns: towns, battle: battle, eliminated: eliminated, gap: gap, growth: growth,
+                      workerTimer: workerTimer, aiTimer: aiTimer, warMode: warMode, stances: stances,
+                      attackTarget: attackTarget, guards: guards, attackTypes: attackTypes, lossAcc: lossAcc,
+                      warWait: warWait, bands: bands, bandTimer: bandTimer, bandId: bandId, goblinFalls: goblinFalls,
+                      speeds: speeds, rng: rand.state)
+    }
+
+    /// Dựng lại trận từ ảnh chụp đã lưu, chạy tiếp đúng chỗ đang dừng.
+    public convenience init(restoring s: MatchSnapshot, travelTiles: @escaping (String, String) -> Int) {
+        self.init(setup: s.setup, travelTiles: travelTiles, rand: Mulberry32(seed: s.rng))
+        phase = s.phase
+        time = s.time
+        timeScale = s.timeScale
+        alive = s.alive
+        strength = s.strength
+        economy = s.economy
+        towns = s.towns
+        battle = s.battle
+        eliminated = s.eliminated
+        gap = s.gap
+        growth = s.growth
+        workerTimer = s.workerTimer
+        aiTimer = s.aiTimer
+        warMode = s.warMode
+        stances = s.stances
+        attackTarget = s.attackTarget
+        guards = s.guards
+        attackTypes = s.attackTypes
+        lossAcc = s.lossAcc
+        warWait = s.warWait
+        bands = s.bands
+        bandTimer = s.bandTimer
+        bandId = s.bandId
+        goblinFalls = s.goblinFalls
+        speeds = s.speeds
     }
 }

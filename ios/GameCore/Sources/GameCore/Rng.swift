@@ -6,6 +6,9 @@ public final class Mulberry32 {
 
     public init(seed: UInt32) { a = seed }
 
+    /// Trạng thái hiện tại (để lưu ván; dựng lại bằng `init(seed:)` thì chạy tiếp đúng dãy số).
+    public var state: UInt32 { a }
+
     /// Hạt giống từ số nguyên bất kỳ (lấy 32 bit thấp như `>>> 0` của JavaScript).
     public convenience init(_ seed: Int) { self.init(seed: UInt32(truncatingIfNeeded: seed)) }
 

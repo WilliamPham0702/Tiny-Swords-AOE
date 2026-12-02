@@ -1,6 +1,6 @@
 // Tạo trận (port từ src/game/match.ts).
 
-public struct MatchCountry: Sendable, Equatable {
+public struct MatchCountry: Sendable, Equatable, Codable {
     public let code: String
     public let color: TeamColor
     /// Tốc độ (%), chỉ số ẩn.
@@ -17,7 +17,7 @@ public struct MatchCountry: Sendable, Equatable {
     }
 }
 
-public struct MatchSetup: Sendable, Equatable {
+public struct MatchSetup: Sendable, Equatable, Codable {
     public let seed: UInt32
     public let countries: [MatchCountry]
     /// Nước của người chơi.

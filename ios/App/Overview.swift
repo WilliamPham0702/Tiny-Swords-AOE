@@ -234,14 +234,22 @@ final class OverviewView {
 
     // MARK: - Hành quân
 
-    func beginMarch(_ color: TeamColor, _ path: [(col: Int, row: Int)]) {
+    /// Đoàn quân đi đánh: mỗi lính thật (tối đa 30 hình) là một hình đi bộ trên đường, cùng loại và tỉ lệ.
+    func beginMarch(_ color: TeamColor, _ path: [(col: Int, row: Int)], force: [SoldierType: Int]) {
         endMarch()
         self.path = path
-        let types = ["Warrior", "Lancer", "Archer"]
-        for i in 0..<12 {
-            let a = Art.unit(color, types[i % 3], "run")
+        let total = force.values.reduce(0, +)
+        let n = min(30, max(1, total))
+        var types: [SoldierType] = []
+        for t in [SoldierType.warrior, .lancer, .archer] {
+            let k = total > 0 ? Int((Double(force[t] ?? 0) / Double(total) * Double(n)).rounded()) : 0
+            types += Array(repeating: t, count: k)
+        }
+        if types.isEmpty { types = [.warrior] }
+        for (i, t) in types.prefix(n).enumerated() {
+            let a = Art.unit(color, t.rawValue, "run")
             let s = SKSpriteNode(texture: a.frames[0])
-            s.setScale(types[i % 3] == "Lancer" ? 0.13 : 0.2)
+            s.setScale(t == .lancer ? 0.13 : 0.2)
             s.zPosition = 30
             Art.animate(s, a.frames, fps: a.fps, start: i)
             root.addChild(s)
