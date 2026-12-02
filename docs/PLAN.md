@@ -30,6 +30,10 @@ Game chiến thuật kiểu Age of Empires trên bản đồ lục địa, chơi
   - **Hết 10 phút** mà còn nhiều nước: game cũng **tua nhanh 20 lần**, các nước đánh tiếp tới khi chỉ còn 1 nước (chốt 30/11/2026).
 - **Camera khi live** (chốt 30/11/2026): tập trung vào nước của người xem để người xem tương tác; lâu lâu lướt sang 4 nước còn lại rồi quay về nước chính. Khi nước người xem đánh hoặc bị đánh, camera theo trận đánh.
 - Không giới hạn số người xem trong mỗi phe.
+- **Nước Goblin (nước thứ 6, iOS v0.9.0, chốt 02/12/2026):** mỗi trận thêm 1 nước toàn quái Goblin (nhà, lính, Vua đều là hình quái) chiếm một nước sát 5 nước kia. Nước này xây dựng, ra lính như máy thường nhưng:
+  - Bị đánh bại (giết Vua, phá nhà chính) thì bên thắng nhận 4000 gỗ, 3000 thịt, 1500 vàng, 1500 đá; nước Goblin xây lại từ đầu tới hết trận.
+  - Không tính vào thắng thua: còn 1 nước thường là hết trận. Người chơi không bao giờ được giao nước Goblin. Máy hay nhắm vào nước Goblin để lấy tài nguyên.
+  - Không đi chiếm nước khác; từ phút 2, cứ 45 giây gửi một toán (một nửa quái ở nhà, tối đa 8) sang cướp phá một nước, đánh lính ở nhà nước đó trong 60 giây. Mỗi lính quái giết được thì nước Goblin thêm 1 quái.
 
 ## 4. Tương tác của người xem
 

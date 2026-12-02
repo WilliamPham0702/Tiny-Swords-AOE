@@ -25,9 +25,13 @@ final class GameRulesTests: XCTestCase {
     func testMatchAndFlowMatchWeb() throws {
         let m = try XCTUnwrap(EuropeMap.shared)
         let match = createMatch(seed: 12345, playable: playableCountries.map(\.code), geo: EuropeGeo(m))
-        XCTAssertEqual(match.countries.map(\.code), ["DEU", "FRA", "GBR", "ESP", "ITA"])
-        XCTAssertEqual(match.countries.map(\.speed), [100, 100, 100, 100, 100])
-        XCTAssertEqual(match.viewer, "ESP")
+        // 5 nước thường như cũ, thêm nước Goblin thứ 6 sát bên.
+        XCTAssertEqual(match.countries.prefix(5).map(\.code), ["DEU", "FRA", "GBR", "ESP", "ITA"])
+        XCTAssertEqual(match.countries.count, 6)
+        XCTAssertEqual(match.countries.map(\.goblin), [false, false, false, false, false, true])
+        XCTAssertEqual(match.countries.last?.color, .goblin)
+        XCTAssertNotEqual(match.viewer, match.goblin)
+        XCTAssertTrue(match.countries.prefix(5).map(\.code).contains(match.viewer))
 
         let path = { (a: String, b: String) -> Int in
             m.findPath(from: m.info(a)!.capital, to: m.info(b)!.capital)?.count ?? 1
@@ -37,13 +41,16 @@ final class GameRulesTests: XCTestCase {
         var ends = 0
         var i = 0
         while i < 20000 && flow.phase != .over {
-            for e in flow.advance(0.5) { if case .battleEnd(_, .conquered) = e { ends += 1 } }
+            for e in flow.advance(0.5) { if case let .battleEnd(b, .conquered) = e, b.defender != match.goblin { ends += 1 } }
             i += 1
         }
         XCTAssertEqual(flow.phase, .over)
         XCTAssertEqual(ends, 4)
-        XCTAssertEqual(flow.alive.count, 1)
-        XCTAssertEqual(flow.alive.first, flow.winner)
+        XCTAssertEqual(flow.rivals.count, 1)
+        XCTAssertEqual(flow.rivals.first, flow.winner)
+        // Nước Goblin không bao giờ bị loại.
+        XCTAssertTrue(flow.alive.contains(match.goblin!))
+        XCTAssertFalse(flow.eliminated.contains(match.goblin!))
     }
 
     func testPrepThenWarAndEconomyGrows() {
@@ -191,6 +198,64 @@ final class GameRulesTests: XCTestCase {
         XCTAssertEqual(r2, .repelled)
         XCTAssertTrue(f2.alive.contains(foe))
         XCTAssertTrue(f2.alive.contains(me))
+    }
+
+    /// Nước Goblin: đánh bại thì bên thắng nhận rất nhiều tài nguyên, Goblin xây lại từ đầu, không bị loại.
+    func testGoblinFallsGivesRewardAndRebuilds() {
+        let match = createMatch(seed: 7, playable: playableCountries.map(\.code))
+        let me = match.viewer
+        let g = match.goblin!
+        let flow = MatchFlow(setup: match, travelTiles: { _, _ in 4 }, rand: Mulberry32(1))
+        flow.grant(g, wood: 2000, meat: 2000)
+        flow.perform(g, .build(.barracks))
+        flow.economy[g]!.warriors = 2
+        flow.economy[me]!.warriors = 40
+        let before = flow.economy[me]!.wood
+        flow.setStance(me, .attack, target: g)
+        var result: BattleResult?
+        var fell: Stock?
+        for _ in 0..<4000 where fell == nil {
+            for e in flow.advance(0.25) {
+                if case let .battleEnd(b, r) = e, b.defender == g { result = r }
+                if case let .goblinFell(by, reward) = e { XCTAssertEqual(by, me); fell = reward }
+            }
+        }
+        XCTAssertEqual(result, .conquered)
+        XCTAssertEqual(fell?.wood, Config.goblinRewardWood)
+        XCTAssertTrue(flow.alive.contains(g))
+        XCTAssertFalse(flow.eliminated.contains(g))
+        XCTAssertEqual(flow.goblinFalls, 1)
+        XCTAssertGreaterThanOrEqual(flow.economy[me]!.wood - before, Config.goblinRewardWood - 1)
+        // Xây lại từ đầu: như lúc mới vào trận.
+        XCTAssertEqual(flow.towns[g]!.buildings.count, Town().buildings.count)
+        XCTAssertEqual(flow.economy[g]!.soldiers, 0)
+        XCTAssertNotEqual(flow.phase, .over)
+        // Đánh xong Goblin thì thôi tấn công.
+        XCTAssertEqual(flow.stance(me), .patrol)
+    }
+
+    /// Toán quái Goblin đi cướp phá: giết được lính nào thì nước Goblin thêm 1 quái.
+    func testGoblinBandsKillAndGrow() {
+        let match = createMatch(seed: 7, playable: playableCountries.map(\.code))
+        let g = match.goblin!
+        let flow = MatchFlow(setup: match, travelTiles: { _, _ in 400 }, rand: Mulberry32(1))
+        flow.economy[g]!.warriors = 12
+        for c in flow.rivals { flow.economy[c]!.warriors = 2 }
+        var started: GoblinBand?
+        var ended: GoblinBand?
+        for _ in 0..<4000 where ended == nil {
+            for e in flow.advance(0.25) {
+                if case let .goblinBand(b) = e, started == nil { started = b }
+                if case let .goblinBandEnd(b) = e, b.id == started?.id { ended = b }
+            }
+        }
+        let s = try! XCTUnwrap(started)
+        XCTAssertEqual(s.start, 6)
+        XCTAssertNotEqual(s.target, g)
+        let end = try! XCTUnwrap(ended)
+        XCTAssertGreaterThan(end.kills, 0)
+        // 6 ở nhà + quái mới từ lính giết được (+ quái còn sống rút về).
+        XCTAssertGreaterThanOrEqual(flow.economy[g]!.soldiers, 6 + end.kills)
     }
 
     /// Nhà kho: dân bỏ tài nguyên vào kho trước, đầy mới vào nhà chính; tiêu thì rút ở nhà chính trước.

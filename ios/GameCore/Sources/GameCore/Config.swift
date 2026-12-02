@@ -77,11 +77,31 @@ public enum Config {
     public static let battleAttrition = 0.35
     /// Nghỉ giữa hai lượt đánh (giây game).
     public static let battleGap = 180.0
+
+    // Nước Goblin (user 2026-12-02 11:19).
+    /// Đánh bại nước Goblin: bên thắng nhận chừng này tài nguyên.
+    public static let goblinRewardWood = 4000.0
+    public static let goblinRewardMeat = 3000.0
+    public static let goblinRewardGold = 1500.0
+    public static let goblinRewardStone = 1500.0
+    /// Toán quái đầu tiên đi cướp sau bấy nhiêu giây, rồi cứ mỗi `goblinBandEvery` giây một toán.
+    public static let goblinBandFirst = 120.0
+    public static let goblinBandEvery = 45.0
+    /// Một toán quái mang tối đa bấy nhiêu con, ở lại nước bị cướp tối đa bấy nhiêu giây.
+    public static let goblinBandMax = 8
+    public static let goblinBandSeconds = 60.0
+    /// Quái mạnh hơn lính thường một chút khi đi cướp.
+    public static let goblinPower = 1.1
 }
 
 /// Màu Tiny Swords của 5 nước trong trận, theo thứ tự.
 public enum TeamColor: String, CaseIterable, Sendable {
     case blue = "Blue", red = "Red", yellow = "Yellow", purple = "Purple", black = "Black"
+    /// Nước Goblin (nước thứ 6).
+    case goblin = "Goblin"
+
+    /// Thư mục hình Tiny Swords của màu (Goblin không có bộ hình người: dùng tạm Đỏ ở chỗ chưa có hình quái).
+    public var asset: String { self == .goblin ? "Red" : rawValue }
 
     /// Màu hiển thị (HUD, viền), dạng 0xRRGGBB.
     public var rgb: UInt32 {
@@ -91,6 +111,7 @@ public enum TeamColor: String, CaseIterable, Sendable {
         case .yellow: return 0xF2C14E
         case .purple: return 0x9B6BD6
         case .black: return 0x3B3B46
+        case .goblin: return 0x7FA83A
         }
     }
 }

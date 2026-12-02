@@ -138,12 +138,32 @@ public enum Stance: String, CaseIterable, Sendable {
 
 public enum SpeedupReason: Sendable { case viewerLost, overtime }
 
+/// Một toán quái của nước Goblin đang cướp phá một nước.
+public struct GoblinBand: Sendable, Equatable {
+    public let id: Int
+    public let target: String
+    /// Quái còn lại (số thực, giảm dần khi chết).
+    public var count: Double
+    /// Số quái lúc xuất phát, theo loại (để trả quái còn sống về nước Goblin).
+    public let taken: [SoldierType: Int]
+    public var time = 0.0
+    /// Số lính nước bị cướp đã bị quái giết (mỗi lính giết được thêm 1 quái cho nước Goblin).
+    public var kills = 0
+
+    public var start: Int { taken.values.reduce(0, +) }
+}
+
 public enum FlowEvent: Sendable {
     case war
     case battle(Battle)
     case battleEnd(Battle, BattleResult)
     case speedup(Double, SpeedupReason)
     case over(winner: String, viewerWon: Bool)
+    /// Nước Goblin bị đánh bại: bên thắng nhận tài nguyên, nước Goblin xây lại từ đầu.
+    case goblinFell(by: String, reward: Stock)
+    /// Một toán quái kéo tới cướp phá / rút về.
+    case goblinBand(GoblinBand)
+    case goblinBandEnd(GoblinBand)
 }
 
 public final class MatchFlow {
@@ -178,6 +198,12 @@ public final class MatchFlow {
     /// Phần lẻ lính chết chưa trừ (để trừ đúng số nguyên).
     private var lossAcc: [String: [SoldierType: Double]] = [:]
     private var warWait = 0.0
+    /// Các toán quái Goblin đang cướp phá.
+    public private(set) var bands: [GoblinBand] = []
+    private var bandTimer = Config.goblinBandFirst
+    private var bandId = 0
+    /// Số lần nước Goblin bị đánh bại trong trận.
+    public private(set) var goblinFalls = 0
     private var speeds: [String: Double] = [:]
     private let travelTiles: (String, String) -> Int
     private let rand: Mulberry32
@@ -195,6 +221,12 @@ public final class MatchFlow {
             updateStrength(c.code)
         }
     }
+
+    /// Mã nước Goblin (nil nếu trận không có).
+    public var goblin: String? { setup.goblin }
+    public func isGoblin(_ code: String) -> Bool { code == setup.goblin }
+    /// Các nước tranh thắng thua (trừ nước Goblin).
+    public var rivals: [String] { alive.filter { $0 != setup.goblin } }
 
     private func updateStrength(_ code: String) {
         let e = economy[code] ?? Economy()
@@ -405,10 +437,12 @@ public final class MatchFlow {
                 if let t = towns[code] {
                     let plan = t.aiArmy(economy[code] ?? Economy()) { rand.next() }
                     if let r = plan.research { research(code, r) }
-                    if let tr = plan.train { train(code, tr, count: 1 + Int(rand.next() * 3)) }
+                    if let tr = plan.train { train(code, tr, count: (isGoblin(code) ? 2 : 1) + Int(rand.next() * 3)) }
                 }
             }
         }
+
+        stepBands(dt, &events)
 
         // Chế độ chiến tranh: nước bật sẽ đánh nước gần nhất, không chờ hết giờ chuẩn bị.
         if phase != .over, battle == nil, let w = warMode.first(where: { alive.contains($0) }) {
@@ -452,14 +486,18 @@ public final class MatchFlow {
 
     private func startBattle(_ events: inout [FlowEvent], attacker forced: String? = nil) {
         // Máy tự chọn bên đánh trong các nước máy (người chơi tự quyết đi đánh bằng nút ⚔️).
-        let ais = alive.filter { $0 != setup.viewer }
-        let attacker = forced ?? pick(ais.isEmpty ? alive : ais)
+        // Nước Goblin không đi chiếm nước khác (chỉ đi cướp phá bằng các toán quái).
+        let ais = rivals.filter { $0 != setup.viewer }
+        guard !ais.isEmpty || forced != nil else { gap = 30; return }
+        let attacker = forced ?? pick(ais)
         let others = alive.filter { $0 != attacker }
         // Nước chủ động đánh thì đánh nước gần nhất.
         let chosen = attackTarget[attacker].flatMap { others.contains($0) ? $0 : nil }
         // Máy tự đánh: nhắm nước yếu nhất (nhiều khi là nước đã bị đánh tơi tả).
         let weakest = others.min { (strength[$0] ?? 0) < (strength[$1] ?? 0) }
-        let aiPick = rand.next() < 0.6 ? weakest : nil
+        var aiPick = rand.next() < 0.6 ? weakest : nil
+        // Nước Goblin là kho báu: máy hay nhắm vào để lấy tài nguyên.
+        if let g = setup.goblin, others.contains(g), rand.next() < 0.3 { aiPick = g }
         let defender = chosen ?? (forced != nil ? (others.min { travelTiles(attacker, $0) < travelTiles(attacker, $1) } ?? pick(others)) : (aiPick ?? pick(others)))
         let tiles = travelTiles(attacker, defender)
         let march = Double(tiles) / (Config.marchTilesPerSec * ((speeds[attacker] ?? 100) / 100))
@@ -647,6 +685,10 @@ public final class MatchFlow {
         events.append(.battleEnd(b, result))
         guard result == .conquered else { return }
         let loser = b.defender
+        if isGoblin(loser) {
+            goblinFell(by: b.attacker, &events)
+            return
+        }
         alive.removeAll { $0 == loser }
         economy[loser]?.warriors = 0
         economy[loser]?.archers = 0
@@ -660,14 +702,113 @@ public final class MatchFlow {
             setStance(b.attacker, .patrol)
         }
 
-        if alive.count == 1 {
-            finish(alive[0], &events)
+        // Nước Goblin không tính: còn 1 nước thường là hết trận.
+        if rivals.count == 1 {
+            finish(rivals[0], &events)
             return
         }
         if loser == setup.viewer && timeScale == 1 {
             timeScale = Config.loseSpeedup
             events.append(.speedup(Config.loseSpeedup, .viewerLost))
         }
+    }
+
+    /// Nước Goblin bị đánh bại: bên thắng nhận rất nhiều tài nguyên; nước Goblin xây lại từ đầu, vẫn còn trong trận.
+    private func goblinFell(by winner: String, _ events: inout [FlowEvent]) {
+        guard let g = setup.goblin else { return }
+        let reward = Stock(wood: Config.goblinRewardWood, meat: Config.goblinRewardMeat,
+                           gold: Config.goblinRewardGold, stone: Config.goblinRewardStone)
+        grant(winner, wood: reward.wood, meat: reward.meat, gold: reward.gold, stone: reward.stone)
+        towns[winner]?.deposit(reward)
+        goblinFalls += 1
+        economy[g] = Economy()
+        towns[g] = Town()
+        growth[g] = Config.baseStrength
+        workerTimer[g] = 0
+        lossAcc[g] = [:]
+        // Các toán quái đang đi cướp cũng tan.
+        for band in bands { events.append(.goblinBandEnd(band)) }
+        bands.removeAll()
+        bandTimer = Config.goblinBandFirst
+        attackTarget = attackTarget.filter { $0.value != g }
+        if attackTarget[winner] == nil, stance(winner) != .patrol, winner == setup.viewer { setStance(winner, .patrol) }
+        updateStrength(g)
+        events.append(.goblinFell(by: winner, reward: reward))
+    }
+
+    /// Toán quái Goblin: định kỳ kéo đi cướp phá một nước, đánh lính ở nhà nước đó.
+    /// Mỗi lính quái giết được thì nước Goblin có thêm 1 quái.
+    private func stepBands(_ dt: Double, _ events: inout [FlowEvent]) {
+        guard let g = setup.goblin, alive.contains(g), phase != .over else { return }
+        bandTimer -= dt
+        if bandTimer <= 0 {
+            bandTimer = Config.goblinBandEvery
+            launchBand(g, &events)
+        }
+        var keep: [GoblinBand] = []
+        for var band in bands {
+            band.time += dt
+            if alive.contains(band.target) {
+                let home = homeArmy(band.target)
+                let before = economy[band.target]?.soldiers ?? 0
+                let lv = Double(towns[g]?.unitLevel(.warrior) ?? 1)
+                let pa = band.count * Config.goblinPower * (1 + Kingdom.starBonus * (lv - 1))
+                var pd = 0.0
+                for (t, n) in home { pd += Double(n) * unitPower(band.target, t) }
+                if stance(band.target) == .defend { pd *= 1.25 }
+                pd += kingPower(band.target) + (towns[band.target]?.bonusStrength ?? 0) / 25
+                _ = kill(band.target, pa * Config.killRate * dt, from: home.mapValues { Double($0) })
+                let dead = max(0, before - (economy[band.target]?.soldiers ?? 0))
+                if dead > 0 {
+                    band.kills += dead
+                    addSoldiers(g, .warrior, dead)
+                }
+                band.count = max(0, band.count - pd * Config.killRate * dt)
+            }
+            if band.count < 0.5 || band.time >= Config.goblinBandSeconds || !alive.contains(band.target) {
+                // Quái còn sống rút về nước Goblin.
+                let k = band.count / Double(max(1, band.start))
+                for (t, n) in band.taken { addSoldiers(g, t, Int((Double(n) * k).rounded())) }
+                events.append(.goblinBandEnd(band))
+            } else {
+                keep.append(band)
+            }
+        }
+        bands = keep
+    }
+
+    /// Gửi ngay một toán quái sang `target` (ảnh kiểm tra trên CI). Trả về sự kiện để vẽ.
+    public func sendGoblinBand(to target: String) -> [FlowEvent] {
+        guard let g = setup.goblin else { return [] }
+        var events: [FlowEvent] = []
+        launchBand(g, &events, to: target)
+        return events
+    }
+
+    private func launchBand(_ g: String, _ events: inout [FlowEvent], to forced: String? = nil) {
+        let targets = forced.map { [$0] } ?? rivals.filter { c in !bands.contains { $0.target == c } }
+        guard !targets.isEmpty, var e = economy[g] else { return }
+        // Mang một nửa quái đang ở nhà (trừ quân đang đánh trận), tối đa `goblinBandMax`.
+        let home = homeArmy(g)
+        var want = min(Config.goblinBandMax, home.values.reduce(0, +) / 2)
+        guard want >= 2 else { return }
+        var taken: [SoldierType: Int] = [:]
+        for t in [SoldierType.warrior, .lancer, .archer] where want > 0 {
+            let n = min(want, home[t] ?? 0)
+            taken[t] = n
+            want -= n
+            switch t {
+            case .warrior: e.warriors -= n
+            case .archer: e.archers -= n
+            case .lancer: e.lancers -= n
+            }
+        }
+        economy[g] = e
+        updateStrength(g)
+        bandId += 1
+        let band = GoblinBand(id: bandId, target: pick(targets), count: Double(taken.values.reduce(0, +)), taken: taken)
+        bands.append(band)
+        events.append(.goblinBand(band))
     }
 
     private func finish(_ winner: String, _ events: inout [FlowEvent]) {
