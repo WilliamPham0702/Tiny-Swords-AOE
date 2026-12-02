@@ -239,7 +239,7 @@ public final class MatchFlow {
     }
 
     /// Được xây / nâng cấp không (còn sống, chưa hết trận).
-    public func canBuild(_ code: String) -> Bool { phase != .over && alive.contains(code) }
+    public func canBuild(_ code: String) -> Bool { phase != .over && alive.contains(code) && !underSiege(code) }
 
     /// Bảng xây dựng của một nước.
     public func offers(_ code: String) -> [BuildOffer] {
@@ -607,7 +607,8 @@ public final class MatchFlow {
         let boost = 1 + max(0, time - Config.matchSeconds) / 300
         let (pa, pd) = powers(b)
         // Bên thủ bắn hạ quân đánh.
-        let lost = kill(b.attacker, pd * Config.killRate * dt, from: b.force)
+        // Quá giờ thì bên thủ cũng hạ quân đánh chậm dần (chia cho `boost`): tháp, đồn không thể giữ ván mãi không hết.
+        let lost = kill(b.attacker, pd * Config.killRate * dt / boost, from: b.force)
         for (t, n) in lost { b.force[t] = max(0, (b.force[t] ?? 0) - n) }
         let home = homeArmy(b.defender)
         let defenders = Double(home.values.reduce(0, +))
@@ -637,19 +638,29 @@ public final class MatchFlow {
         } else if b.kingHP > 0 {
             b.stage = .king
             b.kingHP = max(0, b.kingHP - hit)
-        } else if case let .building(id) = b.stage, towns[b.defender]?.buildings.contains(where: { $0.id == id }) == true {
-            // Đang đánh sập nhà này.
-            b.storeHP -= hit
-            if b.storeHP <= 0 { ruin(&b, id) }
-        } else if let id = nextRuin(b.defender) {
-            // Sập từng nhà một (mọi nhà trong menu xây dựng), thành chính đánh cuối cùng.
-            let lv = towns[b.defender]?.buildings.first { $0.id == id }?.level ?? 1
-            b.stage = .building(id)
-            b.storeMax = Config.buildingHP * Double(lv)
-            b.storeHP = b.storeMax
         } else {
-            b.stage = .castle
-            b.castleHP = max(0, b.castleHP - hit)
+            // Sập từng nhà một (mọi nhà trong menu xây dựng), thành chính đánh cuối cùng.
+            // Sát thương dư khi một nhà sập chuyển sang nhà kế tiếp ngay trong bước này (không bỏ phí bước nào).
+            var dmg = hit
+            var guardSteps = 0
+            while dmg > 0 && guardSteps < 500 {
+                guardSteps += 1
+                if case let .building(id) = b.stage, towns[b.defender]?.buildings.contains(where: { $0.id == id }) == true {
+                    let d = min(dmg, max(0, b.storeHP))
+                    b.storeHP -= d
+                    dmg -= d
+                    if b.storeHP <= 0 { ruin(&b, id) }
+                } else if let id = nextRuin(b.defender) {
+                    let lv = towns[b.defender]?.buildings.first { $0.id == id }?.level ?? 1
+                    b.stage = .building(id)
+                    b.storeMax = Config.buildingHP * Double(lv)
+                    b.storeHP = b.storeMax
+                } else {
+                    b.stage = .castle
+                    b.castleHP = max(0, b.castleHP - dmg)
+                    dmg = 0
+                }
+            }
         }
         battle = b
         if b.kind == .conquer && b.kingHP <= 0 && b.castleHP <= 0 {
@@ -680,8 +691,17 @@ public final class MatchFlow {
     }
 
     /// Nhà đầu tiên (không phải thành chính, không thuộc các loại giữ lại khi thắng) còn đứng của nước `code`. nil = hết.
+    /// Nhà bắn ra (tháp canh, đồn gác, tu viện) bị đánh sập trước, rồi tới các nhà khác theo thứ tự xây.
     private func nextRuin(_ code: String) -> Int? {
-        towns[code]?.buildings.first { $0.kind != .castle && !Kingdom.keptOnWin.contains($0.kind) }?.id
+        let list = towns[code]?.buildings.filter { $0.kind != .castle && !Kingdom.keptOnWin.contains($0.kind) } ?? []
+        let shooters: [BuildingKind] = [.tower, .fort, .monastery]
+        return (list.first { shooters.contains($0.kind) } ?? list.first)?.id
+    }
+
+    /// Nước đang bị công thành mà Vua đã chết: không xây, nâng cấp, luyện lính được nữa (tới khi trận kết thúc).
+    public func underSiege(_ code: String) -> Bool {
+        guard let b = battle, b.defender == code, b.kind == .conquer, b.fighting else { return false }
+        return b.kingHP <= 0
     }
 
     /// Đánh sập một nhà: nhà kho mất hết tài nguyên trong kho (bên đánh không được gì); dân và quân luyện

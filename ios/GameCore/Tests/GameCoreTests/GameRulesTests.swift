@@ -40,10 +40,25 @@ final class GameRulesTests: XCTestCase {
         let flow = MatchFlow(setup: match, travelTiles: path, rand: Mulberry32(seed: match.seed ^ 0x5EED))
         var ends = 0
         var i = 0
+        var logged = 0
+        var repelled = 0
         while i < 20000 && flow.phase != .over {
-            for e in flow.advance(0.5) { if case let .battleEnd(b, .conquered) = e, b.defender != match.goblin { ends += 1 } }
+            for e in flow.advance(0.5) {
+                guard case let .battleEnd(b, r) = e else { continue }
+                if case .conquered = r, b.defender != match.goblin { ends += 1 }
+                if case .repelled = r { repelled += 1 }
+                // Nhật ký trận (xem bằng `gh run view --log`): bên đánh, bên thủ, kết quả, bước cuối, quân còn, nhà còn.
+                if logged < 150 {
+                    logged += 1
+                    let left = flow.towns[b.defender]?.buildings.count ?? -1
+                    print("BATTLE t=\(Int(flow.time)) \(b.attacker)->\(b.defender) \(b.kind) \(r) stage=\(b.stage) " +
+                          "force=\(String(format: "%.1f", b.forceLeft))/\(Int(b.forceStart)) def=\(Int(b.defendStart)) " +
+                          "king=\(Int(b.kingHP)) castle=\(Int(b.castleHP)) bLeft=\(left) fight=\(Int(b.elapsed - b.marchSeconds))s")
+                }
+            }
             i += 1
         }
+        print("MATCH END i=\(i) t=\(Int(flow.time)) phase=\(flow.phase) conquered=\(ends) repelled=\(repelled) rivals=\(flow.rivals) goblinFalls=\(flow.goblinFalls)")
         XCTAssertEqual(flow.phase, .over)
         XCTAssertEqual(ends, 4)
         XCTAssertEqual(flow.rivals.count, 1)
@@ -683,9 +698,18 @@ final class WorldMapTests: XCTestCase {
         flow.perform(foe, .build(.barracks))
         flow.setStance(me, .attack, target: foe)
         var result: BattleResult?
+        var blocked = false
         for _ in 0..<8000 where result == nil {
             for e in flow.advance(0.25) { if case let .battleEnd(_, r) = e { result = r } }
+            // Vua bên thủ đã chết: không xây, không luyện lính được nữa.
+            if let b = flow.battle, b.kingHP <= 0, b.fighting {
+                flow.grant(foe, wood: 5000, meat: 5000)
+                XCTAssertNil(flow.perform(foe, .build(.house)))
+                XCTAssertEqual(flow.train(foe, .warrior, count: 3), 0)
+                blocked = true
+            }
         }
+        XCTAssertTrue(blocked)
         XCTAssertEqual(result, .conquered)
         XCTAssertEqual(flow.towns[foe]?.buildings.map(\.kind), [.castle])
     }

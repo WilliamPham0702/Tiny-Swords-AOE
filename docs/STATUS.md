@@ -1,6 +1,6 @@
 # Trạng thái dự án (bàn giao)
 
-Cập nhật: 02/12/2026, 15:40 giờ Việt Nam. Bản mới nhất: **iOS v0.9.1 build 86** (PR #24, đã gộp vào `main`).
+Cập nhật: 02/12/2026, 18:30 giờ Việt Nam. Bản mới nhất: **iOS v0.11.0** (PR #26).
 
 File này là nguồn chính để làm tiếp. Đọc file này trước, rồi mới tới `docs/PLAN.md`. Phần lớn `docs/PLAN.md` ghi thời bản web/TikTok LIVE (30/11/2026) và đã cũ. `docs/SWIFT-PLAN.md` và `docs/PLAN-huong-moi.md` chỉ là lịch sử.
 
@@ -84,7 +84,8 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 | 0.8.0 | #22 | Thắng khi giết Vua và phá nhà chính; Vua dẫn quân; Cướp; Nhà kho; Phòng thủ nhiều vòng; Tuần tra khắp nước |
 | 0.9.0 | #23 | Nước Goblin thứ 6 |
 | 0.9.1 | #24 | Nhà chính Goblin là nhà quái lớn; nước Goblin không có trại quái hoang |
-| 0.10.0 | AOE | Thắng 1 nước = giết Vua + đánh sập mọi nhà trong menu xây dựng (có hiệu ứng sập, cháy); lính đi đánh đi bộ ra/vào mép bản đồ; lưu ván khi thoát app; chỉ Vua to x3; sửa lính giật quanh Vua |
+| 0.10.0 | #26 | Thắng 1 nước = giết Vua + đánh sập mọi nhà trong menu xây dựng (có hiệu ứng sập, cháy); lính đi đánh đi bộ ra/vào mép bản đồ; lưu ván khi thoát app; chỉ Vua to x3; sửa lính giật quanh Vua |
+| 0.11.0 | #26 | Sửa ván không kết thúc: nhà bắn ra sập trước, sát thương dư chuyển nhà kế, Vua chết thì bên thủ không xây/luyện được, quá giờ bên thủ bắn yếu dần |
 
 ## 6. Luật game đã chốt
 
@@ -118,6 +119,9 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 
 **Chiến tranh (v0.8.0)**
 - **Một nước chỉ bị loại khi bị giết Vua VÀ đánh sập hết công trình trong menu xây dựng** (mọi nhà, kể cả nhà lính, nhà dân, nhà kho, tháp; không trừ loại nào). Thứ tự trận: lính thủ, rồi Vua, rồi lần lượt từng nhà, cuối cùng là thành chính. Mỗi nhà bị sập có hiệu ứng đổ, nổ và cháy. Thành Trì là công trình sẽ làm sau; khi có sẽ thêm vào danh sách (`Kingdom.keptOnWin` hiện rỗng). Đánh không lại thì bị đánh lui, không ai bị loại. Trận đánh nước không hết giờ (chỉ cướp mới có giới hạn 150 giây); lui khi hết quân.
+  - **Thứ tự đánh sập (v0.11.0):** tháp canh, đồn gác, tu viện (nhà bắn ra) sập trước, rồi các nhà khác theo thứ tự xây, thành chính cuối cùng. Sát thương dư khi một nhà sập chuyển ngay sang nhà kế tiếp.
+  - **Vua bên thủ đã chết thì nước đó không xây, nâng cấp, luyện lính được nữa** cho tới hết trận đó (thắng hay bị đánh lui).
+  - Quá 30 phút: bên đánh mạnh dần lên (mỗi 5 phút game thêm 1 lần sức), và bên thủ bắn hạ quân đánh chậm dần theo cùng hệ số, để ván chắc chắn kết thúc.
 - **Nước Goblin không áp luật này:** vẫn bị đánh bại theo luật Goblin ở dưới.
 - **Hành quân:** lính đi đánh rời nước đi bộ ra mép bản đồ phía nước địch. Lính sống sót sau trận đi bộ về nhà. Bản đồ thế giới vẽ đúng số lính thật (tối đa 30 hình).
 - **Tấn công:** Vua dẫn quân.
@@ -151,7 +155,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 
 ## 7. Việc còn mở / đang chờ
 
-0. **Chờ người dùng xác nhận trên máy thật (v0.10.0):**
+0. **Chờ người dùng xác nhận trên máy thật (v0.10.0 + v0.11.0):**
    - Nhà sập có hiệu ứng đổ, nổ, cháy đủ rõ chưa.
    - Lính có đi bộ ra/vào mép bản đồ thay vì biến mất không.
    - Lính quanh Vua còn giật không.
