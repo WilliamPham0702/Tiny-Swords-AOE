@@ -99,7 +99,8 @@ final class LocalView {
         drawTown(Mulberry32(seed + 1))
         drawNature(Mulberry32(seed + 2))
         addWorkers(Mulberry32(seed + 3))
-        addGoblinCamps(Mulberry32(seed + 4))
+        // Nước Goblin là quái cả: không có trại quái hoang (không thì lính quái đánh nhau với quái hoang).
+        if color != .goblin { addGoblinCamps(Mulberry32(seed + 4)) }
         let kingRand = Mulberry32(seed + 5)
         sim.addKing(SoldierType.allCases[Int(kingRand.next() * 3)], strength: 100)
         crown.zPosition = 2000
@@ -290,7 +291,7 @@ final class LocalView {
         castleEffects(p)
         // Nước Goblin: thành chính là tháp gỗ quái, phóng to cho bằng thành thường.
         castle = still(path(LocalView.buildingImage(.castle, 1, color)), p.x, p.y, origin: CGPoint(x: 0.5, y: 0.9),
-                       scale: LocalView.castleScale * (color == .goblin ? 1.6 : 1), in: castleNode)
+                       scale: LocalView.castleScale * goblinCastleK, in: castleNode)
         castleTorches(p)
         castleStars.zPosition = 1885
         root.addChild(castleStars)
@@ -357,7 +358,7 @@ final class LocalView {
     /// Sao cấp thành (1 đến 5) ngay trên mái thành, tên nước phía trên sao.
     private func placeCastleStars() {
         let s = LocalView.castleScaleAt(castleLevel)
-        let roof = castlePos.y - LocalView.visible["Castle"]!.1 * s
+        let roof = castlePos.y - (color == .goblin ? LocalView.visible["GHouse"]!.1 * goblinCastleK : LocalView.visible["Castle"]!.1) * s
         castleStars.texture = Art.stars(castleLevel)
         // Đặt cỡ khi tỉ lệ = 1 (SpriteKit tính size theo tỉ lệ đang có).
         castleStars.setScale(1)
@@ -393,7 +394,7 @@ final class LocalView {
             castleLevel = town.castleLevel
             updateLabel()
             // Thành to dần theo cấp (luôn to hơn mọi nhà khác).
-            let s = LocalView.castleScaleAt(castleLevel) * (color == .goblin ? 1.6 : 1)
+            let s = LocalView.castleScaleAt(castleLevel) * goblinCastleK
             castle?.run(.sequence([.scale(to: s * 1.08, duration: 0.15), .scale(to: s, duration: 0.25)]))
             placeCastleStars()
             applyCastleLevel()
@@ -764,8 +765,8 @@ final class LocalView {
             // Nước Goblin: toàn nhà quái. Tháp gỗ là dải 4 khung (256 x 192): lấy khung 0.
             let g = "update010/Factions/Goblins/Buildings"
             switch kind {
-            case .house, .storage, .monastery: return "\(g)/Wood_House/Goblin_House.png"
-            case .castle, .fort: return "\(g)/Wood_Tower/Wood_Tower_Red.png#4#0"
+            case .castle, .house, .storage, .monastery: return "\(g)/Wood_House/Goblin_House.png"
+            case .fort: return "\(g)/Wood_Tower/Wood_Tower_Red.png#4#0"
             case .barracks: return "\(g)/Wood_Tower/Wood_Tower_Purple.png#4#0"
             case .archery: return "\(g)/Wood_Tower/Wood_Tower_Yellow.png#4#0"
             case .tower: return "\(g)/Wood_Tower/Wood_Tower_Blue.png#4#0"
@@ -782,6 +783,9 @@ final class LocalView {
         case .monastery: return "free/Buildings/\(color.rawValue)_Buildings/Monastery.png"
         }
     }
+
+    /// Nhà chính nước Goblin (nhà quái, 128 x 192) to hơn nhà quái ở trại hoang.
+    private var goblinCastleK: CGFloat { color == .goblin ? 1.2 / LocalView.castleScale : 1 }
 
     static func goblinKey(_ kind: BuildingKind) -> String {
         switch kind {
