@@ -700,16 +700,17 @@ final class LocalView {
         return n
     }
 
-    private var trainText: [Int: String] = [:]
-
     /// Đếm ngược trên nhà luyện: số lính còn chờ ra và giây tới lính kế tiếp, ví dụ "⏳ 7 · 5s".
     private func syncTraining(_ town: Town) {
         for b in town.buildings where b.kind.trains {
             guard let tag = buildingNodes[b.id]?.node.childNode(withName: "train") as? SKLabelNode else { continue }
             let text = town.trainingStatus(b.id).map { "⏳ \($0.left) · \(Int(ceil($0.next)))s" } ?? ""
-            if trainText[b.id] == text && tag.attributedText != nil { continue }
-            trainText[b.id] = text
+            let shown = tag.isHidden ? "" : (tag.attributedText?.string ?? "")
+            if shown == text { continue }
             tag.isHidden = text.isEmpty
+            // Không bao giờ gán chuỗi có định dạng RỖNG cho SKLabelNode: SpriteKit đọc thuộc tính ở ký tự 0
+            // và văng app (NSMutableRLEArray out of bounds), gặp trên iPad thật. Hết lính chờ thì chỉ ẩn nhãn.
+            if text.isEmpty { continue }
             tag.attributedText = NSAttributedString(string: text, attributes: [
                 .font: UIFont.systemFont(ofSize: 26, weight: .heavy),
                 .foregroundColor: SKColor(rgb: 0xFFE066),
@@ -1721,7 +1722,7 @@ final class LocalView {
             let a = Double(i) / 10 * .pi * 2
             return soldierSprite(color, t, "run", at: CGPoint(x: home.x + CGFloat(cos(a)) * 150, y: home.y + 110 + CGFloat(sin(a)) * 70))
         }
-        let clash = SKLabelNode(text: "")
+        let clash = SKLabelNode(text: "⚔")
         clash.isHidden = true
         root.addChild(clash)
         let b = LocalBattle(attackers: attackers, defenders: defenders, entry: entry, clash: clash)
