@@ -576,6 +576,8 @@ final class GameScene: SKScene {
     func showOverview() { director.takeManual(.overview) }
 
     func focus(_ code: String) { director.takeManual(.country(code)) }
+    /// Các nước còn sống (bài thử `-demo monkey`).
+    var aliveCodes: [String] { flow?.alive.sorted() ?? [] }
 
     // MARK: - Xây dựng, ra lệnh cho lính
 
@@ -928,10 +930,21 @@ final class GameScene: SKScene {
             dragging = false
             return
         }
+        if !dragging, !switching, touches.count == 1, (event?.allTouches?.count ?? 1) == 1, let t = touches.first, let v = view {
+            tap(at: t.location(in: v))
+        }
+        touchStart = nil
+        lastTouch = nil
+        dragging = false
+    }
+
+    /// Một lần chạm (không kéo) tại điểm `vp` trên màn hình. Tách riêng để bài thử `-demo monkey` gọi được.
+    func tap(at vp: CGPoint) {
+        let sp = convertPoint(fromView: vp)
         // Chạm (không kéo) khi đang chọn lính, trên bản đồ nước bạn: lính đi tới chỗ chạm.
-        if !dragging, !switching, touches.count == 1, (event?.allTouches?.count ?? 1) == 1, let p = pick, let t = touches.first, let m = match, space == m.viewer,
+        if let p = pick, let m = match, space == m.viewer,
            flow?.alive.contains(m.viewer) == true, let lv = locals[m.viewer] {
-            let at = t.location(in: lv.root)
+            let at = lv.root.convert(sp, from: self)
             let ok: Bool
             switch p {
             case .king: ok = lv.commandKing(at: at)
@@ -943,23 +956,20 @@ final class GameScene: SKScene {
             } else {
                 onFlash?(p == .villagers ? "Dân không tới được chỗ đó" : "Không tới được chỗ đó")
             }
-        } else if !dragging, !switching, touches.count == 1, pick == nil, let t = touches.first, let m = match, space == m.viewer,
-                  flow?.alive.contains(m.viewer) == true, let lv = locals[m.viewer], let id = lv.buildingId(at: t.location(in: lv.root)) {
+        } else if pick == nil, let m = match, space == m.viewer,
+                  flow?.alive.contains(m.viewer) == true, let lv = locals[m.viewer], let id = lv.buildingId(at: lv.root.convert(sp, from: self)) {
             // Chạm vào công trình của mình: mở bảng thăng cấp.
             onBuildingTap?(id)
-        } else if !dragging, !switching, touches.count == 1, pick == nil, let t = touches.first, let m = match, space == m.viewer,
-                  flow?.alive.contains(m.viewer) == true, let lv = locals[m.viewer], let type = lv.soldierType(at: t.location(in: lv.root)) {
+        } else if pick == nil, let m = match, space == m.viewer,
+                  flow?.alive.contains(m.viewer) == true, let lv = locals[m.viewer], let type = lv.soldierType(at: lv.root.convert(sp, from: self)) {
             // Chạm vào lính của mình: mở bảng nâng cấp loại lính đó.
             onUnitTap?(type)
-        } else if !dragging, !switching, touches.count == 1, pick == nil, let t = touches.first, let m = match, space != m.viewer,
+        } else if pick == nil, let m = match, space != m.viewer,
                   flow?.alive.contains(space) == true, flow?.alive.contains(m.viewer) == true, let lv = locals[space],
-                  lv.buildingId(at: t.location(in: lv.root)) == lv.castleId {
+                  lv.buildingId(at: lv.root.convert(sp, from: self)) == lv.castleId {
             // Chạm nhà chính nước khác: Tấn công hoặc Bảo vệ nước đó.
             onForeignCastle?(space, countryName(space))
         }
-        touchStart = nil
-        lastTouch = nil
-        dragging = false
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {

@@ -286,8 +286,67 @@ struct GameView: View {
             try? await Task.sleep(nanoseconds: 3_000_000_000)
             model.scene.zoomTo(0)
         case "move": model.scene.demoMove()
+        case "monkey": await monkey()
         default: break
         }
+    }
+
+    /// Bộ nhớ app đang dùng (MB), giống số iOS dùng để quyết định tắt app khi thiếu RAM.
+    static func footprintMB() -> Int {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let kr = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) }
+        }
+        return kr == KERN_SUCCESS ? Int(info.phys_footprint / 1_048_576) : -1
+    }
+
+    /// Bài thử chống văng (CI, iPad/iPhone giả lập): mở từng bảng, chọn từng nhóm lính,
+    /// chạm khắp màn hình ở mọi mức zoom và ở từng nước. Ghi "MONKEY ..." ra log để biết bước cuối trước khi văng.
+    private func monkey() async {
+        func log(_ s: String) { NSLog("MONKEY %@ mem=%dMB", s, Self.footprintMB()) }
+        func pause(_ ms: UInt64 = 120) async { try? await Task.sleep(nanoseconds: ms * 1_000_000) }
+        func tapGrid(_ tag: String) async {
+            guard let b = model.scene.view?.bounds, b.width > 0 else { log("no view"); return }
+            for fy in stride(from: 0.06, through: 0.95, by: 0.11) {
+                for fx in stride(from: 0.06, through: 0.95, by: 0.14) {
+                    log("\(tag) tap \(String(format: "%.2f,%.2f", fx, fy))")
+                    model.scene.tap(at: CGPoint(x: b.width * fx, y: b.height * fy))
+                    await pause(60)
+                }
+            }
+        }
+        func closeAll() { showBuild = false; showArmy = false; mapOpen = false; model.upgrade = nil; model.unitPanel = nil
+            model.jobsOpen = false; model.foreign = nil; model.stanceOpen = false; model.scene.select(nil) }
+        model.gift()
+        log("start \(model.scene.view?.bounds.debugDescription ?? "-")")
+        await tapGrid("home")
+        let panels: [(String, () -> Void)] = [
+            ("build", { showBuild = true }), ("army", { showArmy = true }), ("jobs", { model.jobsOpen = true }),
+            ("stance", { model.stanceOpen = true }), ("map", { mapOpen = true }), ("unit", { model.unitPanel = .warrior }),
+            ("upgrade", { model.upgrade = model.scene.viewerCastleId.map(UpgradeTarget.init) }),
+        ]
+        for (name, open) in panels {
+            closeAll(); log("panel \(name)"); open(); await pause(600)
+            await tapGrid(name)
+        }
+        closeAll()
+        for p in [ArmyPick.all, .king, .villagers, .type(.warrior), .type(.archer), .type(.lancer)] {
+            log("pick \(p)"); model.scene.select(p); await pause(300)
+            await tapGrid("pick")
+        }
+        closeAll()
+        for st in [Stance.attack, .patrol, .defend] { log("stance \(st)"); model.setStance(st); await pause(300) }
+        for z in [1, 2, 3, 4, 2, 0] {
+            log("zoom \(z)"); model.scene.zoomTo(z); await pause(1500)
+            await tapGrid("zoom\(z)")
+        }
+        for code in model.scene.aliveCodes {
+            log("country \(code)"); model.focus(code); await pause(1800)
+            await tapGrid("c-\(code)")
+            if let f = model.foreign { log("foreign \(f.code)"); model.protect(f.code); await pause(300); model.foreign = nil }
+        }
+        log("done")
     }
 
     private var bottomBar: some View {

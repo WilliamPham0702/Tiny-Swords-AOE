@@ -20,7 +20,7 @@ concurrency:
 jobs:
   build:
     runs-on: macos-15
-    timeout-minutes: 40
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -77,6 +77,48 @@ jobs:
           MSG=$(git log -1 --pretty=%s | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read().strip()))')
           VER=$(grep -m1 MARKETING_VERSION project.yml | sed -E 's/.*"(.*)".*/\1/')
           printf '{"version":"%s","build":%s,"ipa":"TinySwordsAOE-unsigned.ipa","notes":%s}\n' "$VER" "${{ github.run_number }}" "$MSG" > ../shots/update.json
+      - name: Chạy trên iPad giả lập, chạm khắp nơi để bắt lỗi văng
+        continue-on-error: true
+        timeout-minutes: 11
+        run: |
+          IPAD=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devs = [d for r, ds in json.load(sys.stdin)["devices"].items() if "iOS" in r for d in ds]
+          pick = [d for d in devs if d["name"].startswith("iPad (")] or [d for d in devs if d["name"].startswith("iPad")]
+          print(pick[0]["udid"], pick[0]["name"], file=sys.stderr); print(pick[0]["udid"])')
+          xcrun simctl shutdown all || true
+          xcrun simctl boot "$IPAD" || true
+          xcrun simctl bootstatus "$IPAD" -b
+          xcrun simctl install "$IPAD" ios/build/Build/Products/Debug-iphonesimulator/TinySwordsAOE.app
+          xcrun simctl launch "$IPAD" com.williampham.tinyswordsaoe -demo build
+          sleep 12
+          xcrun simctl io "$IPAD" screenshot shots/ipad-build.png
+          xcrun simctl terminate "$IPAD" com.williampham.tinyswordsaoe || true
+          START=$(date -u +%s)
+          xcrun simctl launch "$IPAD" com.williampham.tinyswordsaoe -demo monkey
+          for i in $(seq 1 30); do
+            sleep 10
+            xcrun simctl spawn "$IPAD" launchctl list | grep -q tinyswordsaoe || { echo "APP DA THOAT sau $((i*10))s"; break; }
+          done
+          true
+      - name: Thu nhật ký bài thử iPad
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          IPAD=$(xcrun simctl list devices booted -j | python3 -c '
+          import json, sys
+          devs = [d for r, ds in json.load(sys.stdin)["devices"].items() for d in ds if d["name"].startswith("iPad")]
+          print(devs[0]["udid"] if devs else "")')
+          [ -n "$IPAD" ] || exit 0
+          xcrun simctl io "$IPAD" screenshot shots/ipad-monkey.png || true
+          xcrun simctl spawn "$IPAD" launchctl list | grep tinyswordsaoe || echo "APP KHONG CON CHAY"
+          xcrun simctl spawn "$IPAD" log show --last 15m --predicate 'eventMessage CONTAINS "MONKEY"' --style compact > /tmp/full.txt || true
+          grep -E "MONKEY (start|panel|pick|stance|zoom|country|foreign|done|no view)" /tmp/full.txt | sed -E 's/.*MONKEY/MONKEY/' > shots/ipad-monkey.txt
+          echo "--- dòng cuối:" >> shots/ipad-monkey.txt; grep MONKEY /tmp/full.txt | tail -5 >> shots/ipad-monkey.txt
+          cat shots/ipad-monkey.txt | tail -60
+          for f in ~/Library/Logs/DiagnosticReports/*TinySwords*; do [ -f "$f" ] && head -c 30000 "$f" > "shots/crash-$(basename "$f").txt" && echo "CRASH $f"; done
+          true
       # Ảnh chụp đẩy lên nhánh riêng `ci-screens` (chỉ có ảnh, ghi đè mỗi lần) để xem nhanh không cần tải gói.
       - name: Đăng ảnh chụp lên nhánh ci-screens
         if: always() && github.event_name != 'pull_request'
