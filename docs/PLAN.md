@@ -1,6 +1,8 @@
 # Kế hoạch dự án Tiny-Swords-AOE
 
-Tài liệu này là nguồn chính thức cho thiết kế và lộ trình. Khi bắt đầu phiên làm việc mới, đọc file này trước.
+> **Cập nhật 02/12/2026:** trạng thái mới nhất, luật game đã chốt và quy tắc làm việc nằm ở **`docs/STATUS.md`** (đọc file đó trước). Phần lớn file này ghi thời bản web và TikTok LIVE (30/11/2026). Hướng đó đã bỏ: game hiện là game iOS chơi thật (Swift + SpriteKit, thư mục `ios/`, nhánh `AOE`). Mục 7 "Việc còn mở" bên dưới đã cũ, xem mục 7 của `docs/STATUS.md`.
+
+Tài liệu này ghi thiết kế và lộ trình ban đầu (bản web).
 
 ## 1. Mục tiêu
 
@@ -130,6 +132,4 @@ Hai file zip nằm trong thư mục `Resources/`. Khi dựng M0 cần giải né
 
 ## 8. Prompt để tiếp tục ở phiên khác
 
-Dán nội dung dưới đây vào phiên chat mới:
-
-> Tôi đang làm game Tiny-Swords-AOE, repo GitHub `WilliamPham0702/Tiny-Swords-AOE`, nhánh `update-game-plan`. Đọc file `docs/PLAN.md` trên nhánh này để nắm toàn bộ thiết kế, quyết định và việc còn mở. Trả lời bằng tiếng Việt. Khi cần làm rõ, dùng bảng câu hỏi bấm chọn và hỏi lại cho đến khi chốt. Khi được giao task, tự làm hết các bước rồi báo kết quả. Bắt đầu từ mục 7 "Việc còn mở" và M0 trong mục 6.
+Prompt mới nhất ở mục 8 của `docs/STATUS.md`. Prompt cũ (nhánh `update-game-plan`, bản web) không còn dùng.
