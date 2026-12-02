@@ -163,9 +163,10 @@ final class GameRulesTests: XCTestCase {
         flow.economy[foe]!.warriors = 3
         flow.setStance(me, .attack, target: foe)
         var result: BattleResult?
+        var last: Battle?
         var sawKing = false, sawCastle = false
         for _ in 0..<4000 where result == nil {
-            for e in flow.advance(0.25) { if case let .battleEnd(_, r) = e { result = r } }
+            for e in flow.advance(0.25) { if case let .battleEnd(b, r) = e { result = r; last = b } }
             if let b = flow.battle {
                 if b.stage == .king { sawKing = true; XCTAssertEqual(flow.homeArmy(foe).values.reduce(0, +), 0) }
                 if b.stage == .castle { sawCastle = true; XCTAssertEqual(b.kingHP, 0) }
@@ -175,8 +176,9 @@ final class GameRulesTests: XCTestCase {
         XCTAssertTrue(sawKing)
         XCTAssertTrue(sawCastle)
         XCTAssertFalse(flow.alive.contains(foe))
-        // Bên đánh cũng mất lính.
-        XCTAssertLessThan(flow.economy[me]!.warriors, 30)
+        // Bên đánh cũng bị bắn hạ bớt (Vua dẫn 2/3 lính = 20).
+        XCTAssertEqual(last?.forceStart, 20)
+        XCTAssertLessThan(last?.forceLeft ?? 99, 20)
 
         // Đánh nước mạnh hơn nhiều: bị đánh lui, hai nước vẫn còn.
         let match2 = createMatch(seed: 7, playable: playableCountries.map(\.code))
