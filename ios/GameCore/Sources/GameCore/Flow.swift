@@ -656,7 +656,9 @@ public final class MatchFlow {
             endBattle(.conquered, &events)
         } else if b.kind == .raid && b.stage == .done {
             endBattle(b.loot.total > 0 ? .raided(b.loot) : .repelled, &events)
-        } else if b.forceLeft < 0.5 || b.elapsed - b.marchSeconds > b.fightSeconds {
+        } else if b.forceLeft < 0.5 || (b.kind == .raid && b.elapsed - b.marchSeconds > b.fightSeconds) {
+            // Đánh nước (không phải cướp) không hết giờ: quân đánh tiếp tới khi sập hết nhà và thành.
+            // Hết hết quân thì mới lui; sức bên đánh tăng dần sau giờ nên ván vẫn kết thúc.
             endBattle(b.kind == .raid && b.loot.total > 0 ? .raided(b.loot) : .repelled, &events)
         }
     }

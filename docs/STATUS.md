@@ -117,7 +117,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 - Lính quanh Vua không giật qua lại: có vùng trễ khi đuổi theo và đổi vị trí.
 
 **Chiến tranh (v0.8.0)**
-- **Một nước chỉ bị loại khi bị giết Vua VÀ đánh sập hết công trình trong menu xây dựng** (mọi nhà, kể cả nhà lính, nhà dân, nhà kho, tháp; không trừ loại nào). Thứ tự trận: lính thủ, rồi Vua, rồi lần lượt từng nhà, cuối cùng là thành chính. Mỗi nhà bị sập có hiệu ứng đổ, nổ và cháy. Thành Trì là công trình sẽ làm sau; khi có sẽ thêm vào danh sách (`Kingdom.keptOnWin` hiện rỗng). Đánh không lại thì bị đánh lui, không ai bị loại.
+- **Một nước chỉ bị loại khi bị giết Vua VÀ đánh sập hết công trình trong menu xây dựng** (mọi nhà, kể cả nhà lính, nhà dân, nhà kho, tháp; không trừ loại nào). Thứ tự trận: lính thủ, rồi Vua, rồi lần lượt từng nhà, cuối cùng là thành chính. Mỗi nhà bị sập có hiệu ứng đổ, nổ và cháy. Thành Trì là công trình sẽ làm sau; khi có sẽ thêm vào danh sách (`Kingdom.keptOnWin` hiện rỗng). Đánh không lại thì bị đánh lui, không ai bị loại. Trận đánh nước không hết giờ (chỉ cướp mới có giới hạn 150 giây); lui khi hết quân.
 - **Nước Goblin không áp luật này:** vẫn bị đánh bại theo luật Goblin ở dưới.
 - **Hành quân:** lính đi đánh rời nước đi bộ ra mép bản đồ phía nước địch. Lính sống sót sau trận đi bộ về nhà. Bản đồ thế giới vẽ đúng số lính thật (tối đa 30 hình).
 - **Tấn công:** Vua dẫn quân.
