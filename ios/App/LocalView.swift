@@ -1529,7 +1529,9 @@ final class LocalView {
         for d in sim.takeDoors() { door(CGPoint(x: CGFloat(d.x) * 64, y: CGFloat(d.y) * 64 - 30)) }
         for sp in spells {
             let p = CGPoint(x: CGFloat(sp.pos.x) * 64, y: CGFloat(sp.pos.y) * 64)
-            if sp.heal { healGlow(at: p, radius: CGFloat(sp.radius) * 64, team: color) } else { fireRain(at: p, radius: CGFloat(sp.radius) * 64) }
+            if sp.heal { healGlow(at: p, radius: CGFloat(sp.radius) * 64, team: color) }
+            else if sp.frost { frostFall(at: p, radius: CGFloat(sp.radius) * 64) }
+            else { fireRain(at: p, radius: CGFloat(sp.radius) * 64) }
         }
         drawKingExtras()
     }
@@ -1595,6 +1597,19 @@ final class LocalView {
             n.load.isHidden = load == nil
         }
         n.load.position = CGPoint(x: 0, y: u.kind == .soldier ? 40 : 34)
+        // Pháp sư: ngọn lửa cháy trên đầu (để khác Tu sĩ). Quái đang bị băng: phủ màu xanh băng.
+        if u.type == .mage, u.kind == .soldier, n.node.childNode(withName: "fx-fire") == nil {
+            let fire = Art.strip("free/Particle_FX/Fire_01.png", size: 64)
+            let flame = SKSpriteNode(texture: fire[0])
+            flame.name = "fx-fire"
+            flame.position = CGPoint(x: 0, y: 92)
+            flame.setScale(0.7)
+            flame.zPosition = 5
+            n.node.addChild(flame)
+            flame.run(.repeatForever(.animate(with: fire, timePerFrame: 0.08)))
+        }
+        n.sprite.color = SKColor(red: 0.55, green: 0.9, blue: 1, alpha: 1)
+        n.sprite.colorBlendFactor = u.frozen > 0 ? 0.55 : 0
         if dead { return }
         if n.animKey != key {
             n.animKey = key
@@ -1642,7 +1657,7 @@ final class LocalView {
     /// Một đòn vừa ra: Cung thủ bắn tên bay tới mục tiêu (khi buông dây), cận chiến có tia chém ở chỗ trúng.
     private func onStrike(_ u: SimUnit) {
         // Pháp sư, Tu sĩ: hiệu ứng phép vẽ theo `takeSpells` (lửa trời, vòng hồi máu).
-        if u.type == .mage || u.type == .monk { return }
+        if u.type == .mage || u.type == .monk || u.type == .witch { return }
         guard let tid = u.target, let t = sim.units.first(where: { $0.id == tid }) else { return }
         let from = CGPoint(x: CGFloat(u.x) * 64, y: CGFloat(u.y) * 64 - 30)
         let to = CGPoint(x: CGFloat(t.x) * 64, y: CGFloat(t.y) * 64 - 28)
@@ -1705,6 +1720,36 @@ final class LocalView {
         flame.setScale(1.1)
         root.addChild(flame)
         flame.run(.sequence([.repeat(.animate(with: fire, timePerFrame: 0.08), count: 4), .fadeOut(withDuration: 0.4), .removeFromParent()]))
+    }
+
+    /// Phù thuỷ: tuyết rơi xuống chỗ `to`; vùng băng hiện lên một lúc rồi tan (lúc đó quái trong vùng đứng yên).
+    func frostFall(at to: CGPoint, radius: CGFloat, delay: Double = 0) {
+        if onScreen { run(after: delay) { Sound.shared.play("heal", volume: 0.4, gap: 0.4) } }
+        let frost = SKShapeNode(ellipseOf: CGSize(width: radius * 2, height: radius * 1.1))
+        frost.fillColor = SKColor(red: 0.6, green: 0.92, blue: 1, alpha: 0.25)
+        frost.strokeColor = SKColor(red: 0.8, green: 0.97, blue: 1, alpha: 0.9)
+        frost.lineWidth = 3
+        frost.position = pt(to.x, to.y)
+        frost.zPosition = (to.y - 30) / 10
+        frost.alpha = 0
+        root.addChild(frost)
+        frost.run(.sequence([.wait(forDuration: delay), .fadeIn(withDuration: 0.15), .wait(forDuration: 3.2), .fadeOut(withDuration: 0.6), .removeFromParent()]))
+        for k in 0..<8 {
+            let p = CGPoint(x: to.x + CGFloat.random(in: -0.9...0.9) * radius, y: to.y + CGFloat.random(in: -0.4...0.4) * radius)
+            let flake = SKLabelNode(text: "❄️")
+            flake.fontSize = 26
+            flake.verticalAlignmentMode = .center
+            flake.position = pt(p.x, p.y - 420)
+            flake.zPosition = 1950
+            flake.isHidden = true
+            root.addChild(flake)
+            flake.run(.sequence([
+                .wait(forDuration: delay + Double(k) * 0.1), .unhide(),
+                .move(to: pt(p.x, p.y - 10), duration: 0.5),
+                .fadeOut(withDuration: 0.3),
+                .removeFromParent(),
+            ]))
+        }
     }
 
     /// Tu sĩ hồi máu: vòng sáng xanh lá trên đất và hiệu ứng hồi máu của gói hình ở chỗ Tu sĩ.
@@ -1918,7 +1963,7 @@ final class LocalView {
     private static let armyTypes = ["Warrior", "Lancer", "Archer"]
 
     /// Loại đứng hàng sau trong trận (bắn tên, phép).
-    private static func ranged(_ type: String) -> Bool { type == "Archer" || type == "Mage" || type == "Monk" }
+    private static func ranged(_ type: String) -> Bool { type == "Archer" || type == "Mage" || type == "Monk" || type == "Witch" }
 
     private func soldierSprite(_ color: TeamColor, _ type: String, _ anim: String, at p: CGPoint) -> SKSpriteNode {
         let a = Art.unit(color, type, anim)
@@ -1985,7 +2030,7 @@ final class LocalView {
         guard total > 0 else { return [] }
         let n = min(cap, total)
         var out: [String] = []
-        for t in [SoldierType.warrior, .lancer, .archer, .mage, .monk] {
+        for t in [SoldierType.warrior, .lancer, .archer, .mage, .monk, .witch] {
             let k = Int((Double(force[t] ?? 0) / Double(total) * Double(n)).rounded())
             out += Array(repeating: t.rawValue, count: k)
         }
@@ -2178,7 +2223,8 @@ final class LocalView {
                     continue
                 }
                 guard let to else { continue }
-                if types[i] == "Mage" { fireRain(at: CGPoint(x: to.x, y: to.y + 28), radius: 80, delay: 0.3) }
+                if types[i] == "Witch" { frostFall(at: CGPoint(x: to.x, y: to.y + 28), radius: 80, delay: 0.3) }
+                else if types[i] == "Mage" { fireRain(at: CGPoint(x: to.x, y: to.y + 28), radius: 80, delay: 0.3) }
                 else { shootArrow(from: from, to: to, color: team, delay: 0.42) }
             }
         }

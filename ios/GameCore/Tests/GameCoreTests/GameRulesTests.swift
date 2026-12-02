@@ -612,6 +612,37 @@ final class UnitsTests: XCTestCase {
         XCTAssertNil(s.king)
     }
 
+    /// Phù thuỷ gọi tuyết: quái trong vùng đứng yên trong lúc bị băng, hết băng thì mất một phần máu.
+    func testWitchFreezesThenChills() throws {
+        let (s, _) = try sim()
+        let witch = s.addSoldier(.witch)
+        let c = (Int(witch.x) + 2, Int(witch.y))
+        let gobs = (0..<3).map { _ in s.addGoblin(c.0, c.1) }
+        var snowed = false
+        for _ in 0..<30 {
+            s.step(0.1, war: false)
+            if s.takeSpells().contains(where: { $0.frost }) { snowed = true }
+            if gobs.contains(where: { $0.frozen > 0 }) { break }
+        }
+        XCTAssertTrue(snowed)
+        let frozen = gobs.filter { $0.frozen > 0 }
+        XCTAssertFalse(frozen.isEmpty)
+        // Phù thuỷ gọi tuyết lại mỗi 3 giây, nên gỡ nó đi để băng tan đúng hạn.
+        s.removeSoldier(.witch)
+        let spots = frozen.map { ($0, $0.x, $0.y) }
+        for _ in 0..<10 { s.step(0.1, war: false) }
+        for (g, x, y) in spots where g.frozen > 0 {
+            XCTAssertEqual(g.x, x, accuracy: 1e-9)
+            XCTAssertEqual(g.y, y, accuracy: 1e-9)
+        }
+        let full = frozen.map(\.maxHp)
+        for _ in 0..<60 { s.step(0.1, war: false) }
+        for (g, m) in zip(frozen, full) where g.state != .dead {
+            XCTAssertEqual(g.frozen, 0)
+            XCTAssertLessThan(g.hp, m)
+        }
+    }
+
     /// Tu sĩ không đánh, hồi máu cho lính bị thương đứng gần; Pháp sư gọi lửa trúng nhiều quái một lúc.
     func testMonkHealsAndMageHitsArea() throws {
         let (s, _) = try sim()
@@ -682,7 +713,8 @@ final class UnitsTests: XCTestCase {
 
     func testOrderedSoldiersGoToTappedSpotAndStay() throws {
         let (s, m) = try sim()
-        for t in SoldierType.allCases { s.addSoldier(t); s.addSoldier(t) }
+        // Kịch bản cũ (5 loại gốc): thêm Phù thuỷ làm đám lính chen quanh ô đích, không phải lỗi lệnh.
+        for t in SoldierType.allCases where t != .witch { s.addSoldier(t); s.addSoldier(t) }
         let cap = m.capital
         // Ô đi được cách thành vài ô.
         var goal = (c: cap.col, r: cap.row + 4)

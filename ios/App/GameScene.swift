@@ -109,8 +109,8 @@ struct HUDSnapshot: Equatable {
     var attackName = ""
     var soldierCap = 0
     /// Kiếm sĩ, cung thủ, kỵ thương của nước bạn.
-    /// Số lính theo `SoldierType.allCases`: Kiếm sĩ, Cung thủ, Kỵ thương, Tu sĩ, Pháp sư.
-    var army = [0, 0, 0, 0, 0]
+    /// Số lính theo `SoldierType.allCases`: Kiếm sĩ, Cung thủ, Kỵ thương, Tu sĩ, Pháp sư, Phù thuỷ.
+    var army = [0, 0, 0, 0, 0, 0]
     var ordered = 0
     var villagers = 0
     var kingAlive = true
