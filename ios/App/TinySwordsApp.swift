@@ -93,9 +93,10 @@ final class GameModel: ObservableObject {
     func releasePick() { scene.releasePick() }
     func setJobs(_ plan: [Job: Int]?) { scene.setJobs(plan) }
     func toggleWar() { if let msg = scene.toggleWar() { flash(msg) } }
-    func setStance(_ st: Stance, target: String? = nil) {
+    func setStance(_ st: Stance, target: String? = nil, useSelected: Bool = false) {
         stanceOpen = false
-        if let msg = scene.setStance(st, target: target) { flash(msg) }
+        if let msg = scene.setStance(st, target: target, useSelected: useSelected) { flash(msg) }
+        if useSelected { scene.releasePick() }
     }
     func protect(_ code: String?) { if let msg = scene.protect(code) { flash(msg) } }
     func goHome() { scene.goHome() }
@@ -287,6 +288,14 @@ struct GameView: View {
             model.scene.zoomTo(0)
         case "move": model.scene.demoMove()
         case "monkey": await monkey()
+        case "defend": model.scene.demoArmy(.defend)
+        case "siege", "raid":
+            // Vua dẫn quân sang đánh (hoặc cướp) nước gần nhất; vào trận thì đưa camera tới nước bị đánh.
+            model.scene.demoArmy(args[i + 1] == "raid" ? .raid : .attack)
+            for _ in 0..<120 {
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                if model.scene.demoWatchBattle() { break }
+            }
         default: break
         }
     }
@@ -336,7 +345,7 @@ struct GameView: View {
             await tapGrid("pick")
         }
         closeAll()
-        for st in [Stance.attack, .patrol, .defend] { log("stance \(st)"); model.setStance(st); await pause(300) }
+        for st in [Stance.attack, .raid, .patrol, .defend] { log("stance \(st)"); model.setStance(st); await pause(300) }
         for z in [1, 2, 3, 4, 2, 0] {
             log("zoom \(z)"); model.scene.zoomTo(z); await pause(1500)
             await tapGrid("zoom\(z)")
@@ -381,7 +390,7 @@ struct GameView: View {
                 }
                 .accessibilityLabel("Quân")
                 // Thế trận: Tấn công / Tuần tra / Phòng thủ.
-                IconButton(size: 44, red: model.stanceOpen || model.hud.stance == .attack, action: {
+                IconButton(size: 44, red: model.stanceOpen || (model.hud.stance == .attack || model.hud.stance == .raid), action: {
                     showArmy = false
                     model.select(nil)
                     model.stanceOpen.toggle()
@@ -390,7 +399,7 @@ struct GameView: View {
                 }
                 .overlay(alignment: .top) {
                     Text(model.hud.stance.title.uppercased()).font(.system(size: 8, weight: .black, design: .rounded))
-                        .outlined(model.hud.stance == .attack ? Color(rgb: 0xFF8A7A) : .white)
+                        .outlined((model.hud.stance == .attack || model.hud.stance == .raid) ? Color(rgb: 0xFF8A7A) : .white)
                         .fixedSize()
                         .offset(y: -12)
                 }
@@ -633,6 +642,7 @@ struct StancePicker: View {
     private func icon(_ s: Stance) -> String {
         switch s {
         case .attack: return "⚔️"
+        case .raid: return "💰"
         case .patrol: return "🚩"
         case .defend: return "🛡"
         }
@@ -640,9 +650,10 @@ struct StancePicker: View {
 
     private func note(_ s: Stance, _ h: HUDSnapshot) -> String {
         switch s {
-        case .attack: return h.attackName.isEmpty ? "Kéo 2/3 lính đánh nước gần nhất" : "Kéo 2/3 lính đánh \(h.attackName)"
-        case .patrol: return "Lính đi canh khắp lãnh thổ"
-        case .defend: return "Lính giữ quanh thành, thủ mạnh hơn 25%"
+        case .attack: return "Vua dẫn 2/3 lính đánh \(h.attackName.isEmpty ? "nước gần nhất" : h.attackName): giết Vua, phá nhà chính"
+        case .raid: return "Vua dẫn 2/3 lính phá nhà kho \(h.attackName.isEmpty ? "nước gần nhất" : h.attackName), mang tài nguyên về"
+        case .patrol: return "Lính đi khắp đất nước"
+        case .defend: return "Lính đứng nhiều vòng quanh nhà chính, thủ mạnh hơn 25%"
         }
     }
 }
@@ -657,31 +668,44 @@ struct ForeignPanel: View {
         let h = model.hud
         GamePanel(title: target.name, team: h.myTeam, onClose: onClose) {
             VStack(spacing: 8) {
+                let picked = h.pick != nil && h.pick != .king && h.pick != .villagers
+                let who = picked ? "lính đang chọn" : "2/3 lính"
                 HStack(spacing: 8) {
                     Button {
-                        model.setStance(.attack, target: target.code)
+                        model.setStance(.attack, target: target.code, useSelected: picked)
                         onClose()
                     } label: {
                         VStack(spacing: 2) {
                             Text("⚔️ Tấn công").font(.system(size: 15, weight: .heavy, design: .rounded)).outlined()
-                            Text("Kéo 2/3 lính sang đánh").font(.system(size: 10, weight: .bold, design: .rounded)).outlined(Color(rgb: 0xFFF3B0))
+                            Text("Vua dẫn \(who) đánh").font(.system(size: 10, weight: .bold, design: .rounded)).outlined(Color(rgb: 0xFFF3B0))
                         }
                         .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(GameButtonStyle(red: true))
                     Button {
-                        model.protect(h.guarding == target.code ? nil : target.code)
+                        model.setStance(.raid, target: target.code, useSelected: picked)
                         onClose()
                     } label: {
                         VStack(spacing: 2) {
-                            Text(h.guarding == target.code ? "🛡 Gọi về" : "🛡 Bảo vệ").font(.system(size: 15, weight: .heavy, design: .rounded)).outlined()
-                            Text(h.guarding == target.code ? "Lính bảo vệ trở về nước bạn" : "Gửi 1/3 lính sang giữ").font(.system(size: 10, weight: .bold, design: .rounded)).outlined(Color(rgb: 0xFFF3B0))
+                            Text("💰 Cướp").font(.system(size: 15, weight: .heavy, design: .rounded)).outlined()
+                            Text("Phá nhà kho, lấy của").font(.system(size: 10, weight: .bold, design: .rounded)).outlined(Color(rgb: 0xFFF3B0))
                         }
                         .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(GameButtonStyle())
+                    .buttonStyle(GameButtonStyle(red: true))
                 }
-                Text("Bảo vệ: khi \(target.name) bị đánh, 1/3 sức quân bạn cộng vào bên thủ.")
+                Button {
+                    model.protect(h.guarding == target.code ? nil : target.code)
+                    onClose()
+                } label: {
+                    VStack(spacing: 2) {
+                        Text(h.guarding == target.code ? "🛡 Gọi về" : "🛡 Bảo vệ").font(.system(size: 15, weight: .heavy, design: .rounded)).outlined()
+                        Text(h.guarding == target.code ? "Lính bảo vệ trở về nước bạn" : "Gửi 1/3 lính sang giữ").font(.system(size: 10, weight: .bold, design: .rounded)).outlined(Color(rgb: 0xFFF3B0))
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(GameButtonStyle())
+                Text("Thắng khi giết Vua và phá sập nhà chính. Cướp: phá nhà kho, lấy hết tài nguyên trong kho.")
                     .font(.system(size: 11, weight: .bold, design: .rounded))
                     .outlined()
                     .frame(maxWidth: .infinity, alignment: .leading)

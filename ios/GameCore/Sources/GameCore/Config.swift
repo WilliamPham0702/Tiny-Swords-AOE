@@ -40,7 +40,18 @@ public enum Config {
     /// Nước người chơi bị loại (hoặc hết giờ): game chạy nhanh bấy nhiêu lần để kết thúc sớm.
     public static let loseSpeedup = 20.0
     public static let marchTilesPerSec = 4.0
-    public static let fightSeconds = 40.0
+    /// Giây giao chiến tối đa của một trận (quá thì bên đánh rút về).
+    public static let fightSeconds = 150.0
+    /// Mỗi giây, một lính chuẩn hạ được bấy nhiêu lính địch.
+    public static let killRate = 0.05
+    /// Mỗi giây, một lính chuẩn gây bấy nhiêu máu cho Vua, nhà chính, nhà kho.
+    public static let siegeDamage = 1.0
+    public static let kingHP = 20.0
+    public static let kingHPPerStar = 5.0
+    /// Máu nhà chính mỗi cấp (cộng 1 cấp gốc).
+    public static let castleHP = 40.0
+    /// Máu nhà kho mỗi cấp.
+    public static let storeHP = 30.0
     public static let baseStrength = 100.0
     public static let strengthPerSec = 0.2
     public static let startWorkers = 2

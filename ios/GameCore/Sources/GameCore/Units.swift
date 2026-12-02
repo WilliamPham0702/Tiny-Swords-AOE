@@ -208,6 +208,8 @@ public final class LocalSim {
     public var modes: [SoldierType: UnitMode] = [:]
     /// Thế Phòng thủ của cả nước: lính (trừ cận vệ Vua) giữ quanh thành, không đi săn xa.
     public var defend = false
+    /// Thứ tự lính khi đứng thủ (tính lại mỗi bước).
+    private var defendOrder: [Int: Int]?
     public func mode(_ t: SoldierType?) -> UnitMode { t.flatMap { modes[$0] } ?? .patrol }
     /// Đồng hồ mô phỏng (giây) cho vòng đi canh quanh Vua.
     private var clock = 0.0
@@ -217,6 +219,8 @@ public final class LocalSim {
     public var sites: [Job: [Pt]] = [:]
     /// Cửa các nhà dân (dân bị thương về đây hồi máu).
     public var houses: [Pt] = []
+    /// Cửa các nhà kho còn chỗ: dân mang tài nguyên vào kho gần nhất, kho đầy hết mới vào nhà chính.
+    public var depots: [Pt] = []
     /// Chỗ người chơi chỉ cho dân tới làm (nil = mỗi người tới chỗ làm của việc mình).
     public var villagerSite: Pt?
     /// Thịt lính mang về thành (chưa cộng vào kinh tế).
@@ -454,6 +458,7 @@ public final class LocalSim {
     /// Bước mô phỏng. `war`: nước này đang trong một lượt đánh (tập hợp trước thành).
     public func step(_ dt: Double, war: Bool) {
         clock += dt
+        defendOrder = nil
         for u in units {
             u.swing = max(0, u.swing - dt)
             u.cooldown = max(0, u.cooldown - dt)
@@ -750,8 +755,7 @@ public final class LocalSim {
 
         // Phòng thủ: về đứng canh quanh cổng thành.
         if defend {
-            let a = Double(u.id % 12) / 12 * .pi * 2
-            let post = Pt(castlePt.x + cos(a) * 2.4, castlePt.y + 0.8 + sin(a) * 1.4)
+            let post = defendPost(u)
             if dist(u.pos, post) > 0.4 {
                 u.state = .patrol
                 if goTo(u, post, SIM.soldierSpeed, dt) { u.state = .rest }
@@ -986,11 +990,12 @@ public final class LocalSim {
         // Mang đồ về thành: vào cổng nộp rồi ra.
         if u.carry != nil {
             u.state = .patrol
-            if goTo(u, gate, SIM.villagerSpeed, dt) {
+            let drop = depots.min { dist($0, u.pos) < dist($1, u.pos) } ?? gate
+            if goTo(u, drop, SIM.villagerSpeed, dt) {
                 u.carry = nil
                 u.inside = true
                 u.wait = 0.8 + rand.next() * 0.8
-                doorQueue.append(gate)
+                doorQueue.append(drop)
             }
             return
         }
@@ -1032,13 +1037,34 @@ public final class LocalSim {
         }
     }
 
-    /// Ô tuần tra kế tiếp: trong lãnh thổ, cách chỗ đang đứng 3-9 ô.
+    /// Phòng thủ: lính đứng thành nhiều vòng quanh nhà chính (vòng trong 10 chỗ, mỗi vòng ngoài thêm 6 chỗ).
+    private func defendPost(_ u: SimUnit) -> Pt {
+        if defendOrder == nil {
+            var m: [Int: Int] = [:]
+            for (i, s) in units.filter({ $0.kind == .soldier && $0.state != .dead }).sorted(by: { $0.id < $1.id }).enumerated() { m[s.id] = i }
+            defendOrder = m
+        }
+        var i = defendOrder?[u.id] ?? 0
+        var ring = 0, slots = 10
+        while i >= slots {
+            i -= slots
+            ring += 1
+            slots += 6
+        }
+        // Tâm là giữa nhà chính; lệch pha mỗi vòng để lính vòng ngoài đứng vào khe vòng trong.
+        let a = (Double(i) + (ring % 2 == 0 ? 0 : 0.5)) / Double(slots) * .pi * 2
+        let rx = 2.6 + Double(ring) * 1.1, ry = 1.7 + Double(ring) * 0.8
+        let c = Pt(Double(castle.col) + 0.5, Double(castle.row) - 0.2)
+        return Pt(c.x + cos(a) * rx, c.y + sin(a) * ry)
+    }
+
+    /// Ô tuần tra kế tiếp: bất kỳ đâu trong lãnh thổ (đi khắp nước), xa chỗ đang đứng ít nhất 4 ô.
     private func patrolGoal(_ u: SimUnit) -> (c: Int, r: Int)? {
         if ownCells.isEmpty { return nil }
         for _ in 0..<20 {
             let p = ownCells[Int(rand.next() * Double(ownCells.count))]
             let d = hypot(Double(p.c) + 0.5 - u.x, Double(p.r) + 0.5 - u.y)
-            if d >= 3 && d <= 9 { return p }
+            if d >= 4 { return p }
         }
         return ownCells[Int(rand.next() * Double(ownCells.count))]
     }

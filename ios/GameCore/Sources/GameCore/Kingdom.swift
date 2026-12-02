@@ -28,12 +28,13 @@ public struct Cost: Sendable, Equatable {
 }
 
 public enum BuildingKind: String, CaseIterable, Sendable {
-    case castle, house, barracks, archery, tower, monastery, fort
+    case castle, house, storage, barracks, archery, tower, monastery, fort
 
     public var title: String {
         switch self {
         case .castle: return "Thành chính"
         case .house: return "Nhà dân"
+        case .storage: return "Nhà kho"
         case .barracks: return "Doanh trại"
         case .archery: return "Trường bắn"
         case .tower: return "Tháp canh"
@@ -47,6 +48,7 @@ public enum BuildingKind: String, CaseIterable, Sendable {
         switch self {
         case .castle: return "Mở khóa công trình, thêm chỗ cho lính"
         case .house: return "Thêm thợ (gỗ, thịt) và chỗ cho lính"
+        case .storage: return "Chứa \(Kingdom.storePerLevel) tài nguyên mỗi cấp · dân bỏ vào kho trước, kho đầy mới vào nhà chính · kho bị phá thì mất hết"
         case .barracks: return "Luyện Kiếm sĩ, từ cấp 2 luyện thêm Kỵ thương"
         case .archery: return "Luyện Cung thủ"
         case .tower: return "+\(Int(Kingdom.towerBonus)) sức mạnh mỗi cấp"
@@ -80,6 +82,7 @@ public enum BuildingKind: String, CaseIterable, Sendable {
                                Cost(3300, 2300, gold: 450, stone: 600), Cost(4100, 2900, gold: 600, stone: 800),
                                Cost(5000, 3600, gold: 800, stone: 1000)]
         case .house: table = [Cost(100, 40), Cost(160, 80), Cost(240, 120)]
+        case .storage: table = [Cost(120, 30), Cost(240, 90), Cost(400, 160)]
         case .barracks: table = [Cost(150, 100), Cost(300, 200), Cost(500, 350)]
         case .archery: table = [Cost(200, 120), Cost(350, 220), Cost(550, 380)]
         case .tower: table = [Cost(220, 120), Cost(380, 220), Cost(600, 350)]
@@ -156,6 +159,25 @@ public enum Kingdom {
     public static let maxSoldiers = 30
     /// Bên thắng giữ lại bấy nhiêu phần lính sau một lượt đánh.
     public static let survivors = 0.65
+    /// Sức chứa mỗi cấp nhà kho (tổng 4 loại tài nguyên).
+    public static let storePerLevel = 2000
+}
+
+/// Tài nguyên dạng số thực (kho chứa, chiến lợi phẩm).
+public struct Stock: Sendable, Equatable {
+    public var wood = 0.0
+    public var meat = 0.0
+    public var gold = 0.0
+    public var stone = 0.0
+    public init(wood: Double = 0, meat: Double = 0, gold: Double = 0, stone: Double = 0) {
+        self.wood = wood
+        self.meat = meat
+        self.gold = gold
+        self.stone = stone
+    }
+    public var total: Double { wood + meat + gold + stone }
+    public static func + (a: Stock, b: Stock) -> Stock { Stock(wood: a.wood + b.wood, meat: a.meat + b.meat, gold: a.gold + b.gold, stone: a.stone + b.stone) }
+    public static func - (a: Stock, b: Stock) -> Stock { Stock(wood: a.wood - b.wood, meat: a.meat - b.meat, gold: a.gold - b.gold, stone: a.stone - b.stone) }
 }
 
 public struct Building: Sendable, Equatable, Identifiable {
@@ -201,6 +223,8 @@ public struct Town: Sendable, Equatable {
     public private(set) var queues: [Int: [SoldierType]] = [:]
     /// Cấp từng loại lính (1 đến 3), cũng là số sao.
     public private(set) var unitLevels: [SoldierType: Int] = [:]
+    /// Tài nguyên đang nằm trong từng nhà kho (theo id). Phần còn lại của Economy là ở nhà chính.
+    public private(set) var stores: [Int: Stock] = [:]
 
     public init() {
         add(.castle)
@@ -226,11 +250,77 @@ public struct Town: Sendable, Equatable {
         }
         buildings.remove(at: i)
         timers[id] = nil
+        // Dỡ nhà kho: tài nguyên trong kho chuyển về nhà chính (tổng không đổi).
+        stores[id] = nil
         // Lính đang chờ luyện ở nhà bị phá: hoàn tiền.
         for t in queues[id] ?? [] { e.gain(t.cost) }
         queues[id] = nil
         e.gain(Cost(wood, meat))
         return Cost(wood, meat)
+    }
+
+    /// Sức chứa một nhà kho.
+    public func storeCapacity(_ id: Int) -> Double {
+        guard let b = buildings.first(where: { $0.id == id && $0.kind == .storage }) else { return 0 }
+        return Double(Kingdom.storePerLevel * b.level)
+    }
+
+    public func stored(_ id: Int) -> Stock { stores[id] ?? Stock() }
+
+    /// Tổng tài nguyên trong các kho.
+    public var storedTotal: Stock { stores.values.reduce(Stock(), +) }
+
+    /// Dân mang tài nguyên về: bỏ vào nhà kho còn chỗ trước (kho xây trước nhận trước), kho đầy mới vào nhà chính.
+    mutating func deposit(_ got: Stock) {
+        var left = got
+        for b in buildings where b.kind == .storage {
+            var s = stored(b.id)
+            var room = storeCapacity(b.id) - s.total
+            guard room > 0.0001 else { continue }
+            func take(_ v: inout Double, _ into: inout Double) {
+                let n = min(v, room)
+                v -= n
+                into += n
+                room -= n
+            }
+            take(&left.wood, &s.wood)
+            take(&left.meat, &s.meat)
+            take(&left.gold, &s.gold)
+            take(&left.stone, &s.stone)
+            stores[b.id] = s
+            if left.total <= 0.0001 { break }
+        }
+    }
+
+    /// Tiêu tài nguyên: lấy ở nhà chính trước; nhà chính hết mới rút từ kho (để tổng trong kho không vượt tổng đang có).
+    mutating func reconcile(_ e: Economy) {
+        var over = storedTotal - Stock(wood: e.wood, meat: e.meat, gold: e.gold, stone: e.stone)
+        guard over.wood > 0.0001 || over.meat > 0.0001 || over.gold > 0.0001 || over.stone > 0.0001 else { return }
+        for id in stores.keys.sorted(by: >) {
+            var s = stores[id]!
+            func cut(_ v: inout Double, _ o: inout Double) {
+                guard o > 0 else { return }
+                let n = min(v, o)
+                v -= n
+                o -= n
+            }
+            cut(&s.wood, &over.wood)
+            cut(&s.meat, &over.meat)
+            cut(&s.gold, &over.gold)
+            cut(&s.stone, &over.stone)
+            stores[id] = s
+        }
+    }
+
+    /// Nhà kho bị đánh sập: mất nhà và toàn bộ tài nguyên trong kho. Trả về số tài nguyên bị cướp.
+    mutating func destroy(_ id: Int) -> Stock? {
+        guard let i = buildings.firstIndex(where: { $0.id == id }), buildings[i].kind != .castle else { return nil }
+        let loot = stored(id)
+        buildings.remove(at: i)
+        stores[id] = nil
+        timers[id] = nil
+        queues[id] = nil
+        return loot
     }
 
     mutating func raise(_ id: Int) {
@@ -425,7 +515,7 @@ public struct Town: Sendable, Equatable {
         // Chưa có doanh trại thì xây ngay (đầu ván chưa có lính).
         if count(.barracks) == 0, let b = list.first(where: { $0.action == .build(.barracks) && $0.block == nil }) { return b.action }
         if let c = castle, c.block == nil { return c.action }
-        let order: [BuildingKind] = [.barracks, .house, .archery, .tower, .monastery, .fort]
+        let order: [BuildingKind] = [.barracks, .house, .storage, .archery, .tower, .monastery, .fort]
         let candidates = list.filter { $0.block == nil && $0.kind != .castle }
             .sorted { a, b in
                 let ia = order.firstIndex(of: a.kind) ?? 9, ib = order.firstIndex(of: b.kind) ?? 9
