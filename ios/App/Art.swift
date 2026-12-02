@@ -28,10 +28,39 @@ enum Art {
 
     static func image(_ path: String) -> UIImage {
         if let i = images[path] { return i }
+        // "...png@mage": ảnh Tu sĩ nhuộm tím sẫm thành Pháp sư (gói hình không có Pháp sư riêng).
+        if path.hasSuffix("@mage") {
+            let base = image(String(path.dropLast(5)))
+            let out = tinted(base, UIColor(red: 0.28, green: 0.06, blue: 0.42, alpha: 0.55))
+            images[path] = out
+            return out
+        }
         let url = Bundle.main.resourceURL!.appendingPathComponent("Assets").appendingPathComponent(path)
         let i = UIImage(contentsOfFile: url.path) ?? UIImage()
         images[path] = i
         return i
+    }
+
+    /// Phủ một lớp màu lên phần có hình (giữ nguyên chỗ trong suốt và nét pixel).
+    static func tinted(_ base: UIImage, _ color: UIColor) -> UIImage {
+        guard base.size.width > 0 else { return base }
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = base.scale
+        fmt.opaque = false
+        return UIGraphicsImageRenderer(size: base.size, format: fmt).image { ctx in
+            let rect = CGRect(origin: .zero, size: base.size)
+            ctx.cgContext.interpolationQuality = .none
+            base.draw(in: rect)
+            ctx.cgContext.setBlendMode(.sourceAtop)
+            color.setFill()
+            ctx.cgContext.fill(rect)
+        }
+    }
+
+    /// Thư mục và tên file hình Tu sĩ / Pháp sư (Pháp sư = Tu sĩ nhuộm tím, đuôi "@mage").
+    static func monkFile(_ color: TeamColor, _ unit: String, _ anim: String) -> String {
+        let file = anim.hasPrefix("attack") ? "Heal" : anim == "run" ? "Run" : "Idle"
+        return "free/Units/\(color.rawValue)_Units/Monk/\(file).png" + (unit == "Mage" ? "@mage" : "")
     }
 
     /// Chân dung lính cho nút chọn lính: khung đầu của ảnh đứng yên, cắt phần giữa.
@@ -51,7 +80,8 @@ enum Art {
             return out
         }
         let size: CGFloat = unit == "Lancer" ? 320 : 192
-        let full = image("free/Units/\(color.rawValue)_Units/\(unit)/\(unit)_Idle.png")
+        let isMonk = unit == "Monk" || unit == "Mage"
+        let full = image(isMonk ? monkFile(color, unit, "idle") : "free/Units/\(color.rawValue)_Units/\(unit)/\(unit)_Idle.png")
         let s = full.scale
         let box = size * (unit == "Lancer" ? 0.36 : 0.5)
         let rect = CGRect(x: (size - box) / 2 * s, y: (size - box) / 2 * s, width: box * s, height: box * s)
@@ -117,6 +147,11 @@ enum Art {
             anims[key] = a
             return a
         }
+        if unit == "Monk" || unit == "Mage" {
+            let a = Anim(frames: strip(monkFile(color, unit, anim), size: 192), fps: anim == "run" ? 10 : anim.hasPrefix("attack") ? 12 : 8)
+            anims[key] = a
+            return a
+        }
         let size = unit == "Lancer" ? 320 : 192
         let dir = "free/Units/\(color.rawValue)_Units/\(unit)"
         let file: String
@@ -140,7 +175,7 @@ enum Art {
     static func goblinSheet(_ unit: String) -> (path: String, cols: Int, rows: Int, cell: Int, first: Int) {
         let g = "update010/Factions/Goblins/Troops"
         switch unit {
-        case "Archer": return ("\(g)/TNT/Red/TNT_Red.png", 7, 3, 192, 0)
+        case "Archer", "Mage": return ("\(g)/TNT/Red/TNT_Red.png", 7, 3, 192, 0)
         case "Lancer": return ("\(g)/Barrel/Red/Barrel_Red.png", 6, 6, 128, 12)
         default: return ("\(g)/Torch/Red/Torch_Red.png", 7, 5, 192, 0)
         }
@@ -152,7 +187,7 @@ enum Art {
         let hit = anim.hasPrefix("attack") || anim.hasPrefix("Pawn_Interact")
         let r: ClosedRange<Int>
         switch unit {
-        case "Archer": r = run ? 7...12 : hit ? 14...20 : 0...5
+        case "Archer", "Mage": r = run ? 7...12 : hit ? 14...20 : 0...5
         case "Lancer": r = run ? 24...26 : hit ? 30...32 : 18...23
         default: r = run ? 7...12 : hit ? 14...19 : 0...6
         }

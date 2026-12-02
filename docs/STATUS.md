@@ -1,6 +1,6 @@
 # Trạng thái dự án (bàn giao)
 
-Cập nhật: 02/12/2026, 18:30 giờ Việt Nam. Bản mới nhất: **iOS v0.11.0** (PR #26).
+Cập nhật: 02/12/2026, 20:10 giờ Việt Nam. Bản mới nhất: **iOS v0.13.0** (PR #28).
 
 File này là nguồn chính để làm tiếp. Đọc file này trước, rồi mới tới `docs/PLAN.md`. Phần lớn `docs/PLAN.md` ghi thời bản web/TikTok LIVE (30/11/2026) và đã cũ. `docs/SWIFT-PLAN.md` và `docs/PLAN-huong-moi.md` chỉ là lịch sử.
 
@@ -37,7 +37,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
   2. XcodeGen.
   3. `swift test` cho `GameCore`.
   4. Build cho Simulator.
-  5. Chụp ảnh iPhone với từng chế độ `-demo`: `army build upgrade train unit jobs region zoomback move defend siege raid goblin goblinraid`.
+  5. Chụp ảnh iPhone với từng chế độ `-demo`: `army build upgrade train unit jobs region zoomback move defend siege raid goblin goblinraid spells`.
   6. Build IPA chưa ký.
   7. Bài thử `-demo monkey` trên iPad giả lập (chạm khắp nơi để bắt lỗi văng).
   8. Đẩy ảnh, log, IPA, `update.json` lên nhánh **`ci-screens`**.
@@ -86,6 +86,8 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 | 0.9.1 | #24 | Nhà chính Goblin là nhà quái lớn; nước Goblin không có trại quái hoang |
 | 0.10.0 | #26 | Thắng 1 nước = giết Vua + đánh sập mọi nhà trong menu xây dựng (có hiệu ứng sập, cháy); lính đi đánh đi bộ ra/vào mép bản đồ; lưu ván khi thoát app; chỉ Vua to x3; sửa lính giật quanh Vua |
 | 0.11.0 | #26 | Sửa ván không kết thúc: nhà bắn ra sập trước, sát thương dư chuyển nhà kế, Vua chết thì bên thủ không xây/luyện được, quá giờ bên thủ bắn yếu dần |
+| 0.12.0 | #27 | Tu sĩ (hồi máu) và Pháp sư (lửa trời diện rộng) luyện ở Tu viện |
+| 0.13.0 | #28 | Đánh đúng 1 nhà rồi về; thế Tự động (yếu thủ, mạnh đánh); phá từ ngoài vào trong; cả nước dồn về chỗ bị đánh; âm thanh |
 
 ## 6. Luật game đã chốt
 
@@ -110,7 +112,13 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 - Giữ rồi kéo để dời nhà. Phá nhà được hoàn tiền đủ.
 
 **Lính**
-- Kiếm sĩ, Cung thủ, Kỵ thương. Không giới hạn số lính.
+- Kiếm sĩ, Cung thủ, Kỵ thương, **Tu sĩ, Pháp sư** (v0.12.0). Không giới hạn số lính.
+- **Tu viện** luyện Tu sĩ; từ Tu viện cấp 2 luyện thêm Pháp sư. Tu viện vẫn cộng sức mạnh như cũ.
+  - **Tu sĩ:** không đánh. Thấy quân mình (lính, Vua, dân) bị thương gần đó thì tới gần, mỗi 1,8 giây hồi 22% máu cho mọi quân mình trong bán kính 2,6 ô (có vòng sáng xanh và hiệu ứng hồi máu). Trong trận đánh nước: mỗi Tu sĩ làm quân bên mình chết chậm đi 8% (tối đa gấp đôi).
+  - **Pháp sư:** hình Tu sĩ nhuộm tím sẫm (gói hình không có Pháp sư riêng). Đứng xa 3,2 ô, mỗi 2,4 giây gọi lửa từ trời rơi xuống, nổ và cháy, trúng mọi quái trong bán kính 1,6 ô. Trong trận đánh nước: sức đánh 1,6 lính chuẩn.
+  - Giá: Tu sĩ 60 gỗ, 80 thịt; Pháp sư 90 gỗ, 70 thịt. Nâng cấp bằng vàng, đá như các loại khác.
+  - Thanh chọn quân chỉ hiện ô Tu sĩ, Pháp sư khi đã có.
+- **Kỵ binh cưỡi quái Goblin:** đã ghép thử hình, người dùng chọn **bỏ** (02/12/2026).
 - Nâng cấp theo loại (như nghiên cứu), dùng vàng và đá.
 - Chế độ mỗi loại: Chiến đấu / Bảo vệ Vua / Tuần tra.
 - Sao lính tối đa 3. Vua tối đa 10 sao.
@@ -119,7 +127,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 
 **Chiến tranh (v0.8.0)**
 - **Một nước chỉ bị loại khi bị giết Vua VÀ đánh sập hết công trình trong menu xây dựng** (mọi nhà, kể cả nhà lính, nhà dân, nhà kho, tháp; không trừ loại nào). Thứ tự trận: lính thủ, rồi Vua, rồi lần lượt từng nhà, cuối cùng là thành chính. Mỗi nhà bị sập có hiệu ứng đổ, nổ và cháy. Thành Trì là công trình sẽ làm sau; khi có sẽ thêm vào danh sách (`Kingdom.keptOnWin` hiện rỗng). Đánh không lại thì bị đánh lui, không ai bị loại. Trận đánh nước không hết giờ (chỉ cướp mới có giới hạn 150 giây); lui khi hết quân.
-  - **Thứ tự đánh sập (v0.11.0):** tháp canh, đồn gác, tu viện (nhà bắn ra) sập trước, rồi các nhà khác theo thứ tự xây, thành chính cuối cùng. Sát thương dư khi một nhà sập chuyển ngay sang nhà kế tiếp.
+  - **Thứ tự đánh sập:** từ ngoài vào trong (v0.13.0, xem dưới). Không biết vị trí nhà (kiểm thử) thì như v0.11.0: nhà bắn ra sập trước, thành chính cuối cùng. Sát thương dư khi một nhà sập chuyển ngay sang nhà kế tiếp.
   - **Vua bên thủ đã chết thì nước đó không xây, nâng cấp, luyện lính được nữa** cho tới hết trận đó (thắng hay bị đánh lui).
   - Quá 30 phút: bên đánh mạnh dần lên (mỗi 5 phút game thêm 1 lần sức), và bên thủ bắn hạ quân đánh chậm dần theo cùng hệ số, để ván chắc chắn kết thúc.
 - **Nước Goblin không áp luật này:** vẫn bị đánh bại theo luật Goblin ở dưới.
@@ -127,6 +135,12 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 - **Tấn công:** Vua dẫn quân.
   - Không chọn lính thì kéo 2/3 lính.
   - Chọn lính rồi chạm nhà nước khác thì đánh (hoặc cướp) với đúng các loại lính đó.
+  - **Đánh 1 nhà (v0.13.0):** chạm một nhà **không phải nhà chính** của nước khác → "Đánh nhà này": quân đánh lính thủ, Vua, rồi chỉ đánh sập **đúng nhà đó**, xong kéo quân về và trở lại Tuần tra. Nước kia không bị loại. Giới hạn 150 giây như cướp.
+  - **Chỉ khi chạm nhà chính** và chọn Tấn công mới là đánh chiếm cả nước (luật bị loại ở trên).
+  - Quân đi theo đường đi thật trên bản đồ (né nước, nhà), không đi xuyên.
+- **Đánh từ ngoài vào trong (v0.13.0):** khi chiếm cả nước, nhà xa thành chính nhất sập trước, thành chính cuối cùng (thay cho thứ tự "nhà bắn ra trước").
+- **Bị tấn công thì cả nước dồn về (v0.13.0):** mọi lính ở nhà và Vua của nước bị đánh kéo tới chỗ đang bị đánh, đánh tới chết hoặc tới khi đuổi được giặc. Không còn hình lính thủ giả.
+- **Thế Tự động (v0.13.0):** mặc định của mọi nước máy. Nước yếu (sức mạnh dưới 95% trung bình các nước thường còn sống) thì Phòng thủ; nước mạnh thì đi đánh chiếm nước khác. Người chơi chọn được Tự động (🤖) trong nút thế trận; mặc định người chơi vẫn là Tuần tra.
 - **Cướp:** phá nhà kho nước kia, mang toàn bộ tài nguyên trong kho về.
 - **Phòng thủ:** lính đứng nhiều vòng quanh thành, thủ +25%.
 - **Tuần tra:** lính đi khắp đất nước.
@@ -144,6 +158,10 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 - **Không tính thắng thua:** còn 1 nước thường là hết trận. Máy hay nhắm vào nước Goblin để lấy tài nguyên.
 - **Toán quái:** từ phút 2, cứ 45 giây gửi một toán (nửa số quái ở nhà, tối đa 8) sang một nước, đánh lính ở nhà nước đó 60 giây. Mỗi lính quái giết được thì nước Goblin thêm 1 quái.
 - Nước Goblin không có trại quái hoang. 5 nước kia vẫn có 2 trại, lính săn quái lấy thịt.
+
+**Âm thanh (v0.13.0)**
+- Nhạc nền môi trường (gió, chim) lặp lại; tiếng kiếm, tên bắn, lửa rơi, nổ, hồi máu, nhà sập, xây nhà, lên cấp, tù và khi chiến tranh/bị đánh, thắng/thua.
+- Âm tự tạo bằng `ios/scripts/make-sounds.py` → `ios/Sounds/*.wav` (không dùng gói ngoài). Chỉ phát tiếng ở nước đang xem. Bật/tắt trong Cài đặt → "Âm thanh". Không chặn nhạc của máy (chế độ ambient).
 
 **Lưu ván**
 - Chỉ lưu khi thoát app (chuyển ra nền hoặc tắt). Mở lại thì chạy tiếp đúng chỗ đang dừng (kể cả trận đang đánh).

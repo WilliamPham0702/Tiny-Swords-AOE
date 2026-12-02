@@ -27,6 +27,11 @@ struct Banner: Equatable {
 struct ForeignTarget: Equatable, Identifiable {
     let code: String
     let name: String
+    /// Nhà được chạm (nil hoặc nhà chính = đánh cả nước).
+    var building: Int? = nil
+    var buildingKind: BuildingKind? = nil
+    /// Chạm một nhà không phải nhà chính: Tấn công chỉ đánh sập nhà đó.
+    var strike: Bool { buildingKind.map { $0 != .castle } ?? false }
     var id: String { code }
 }
 
@@ -48,6 +53,7 @@ final class GameModel: ObservableObject {
     let scene = GameScene(viewSize: CGSize(width: 390, height: 844))
 
     init() {
+        Sound.shared.startAmbient()
         scene.onHUD = { [weak self] h in
             guard let self, self.hud != h else { return }
             self.hud = h
@@ -61,10 +67,11 @@ final class GameModel: ObservableObject {
             self?.upgrade = nil
             self?.unitPanel = t
         }
-        scene.onForeignCastle = { [weak self] code, name in
+        scene.onForeignCastle = { [weak self] code, name, id in
             self?.upgrade = nil
             self?.unitPanel = nil
-            self?.foreign = ForeignTarget(code: code, name: name)
+            let b = self?.scene.foreignBuilding(code, id)
+            self?.foreign = ForeignTarget(code: code, name: name, building: b?.id, buildingKind: b?.kind)
         }
         scene.onBanner = { [weak self] text, won in self?.banner = text.map { Banner(text: $0, won: won) } }
     }
@@ -93,9 +100,9 @@ final class GameModel: ObservableObject {
     func releasePick() { scene.releasePick() }
     func setJobs(_ plan: [Job: Int]?) { scene.setJobs(plan) }
     func toggleWar() { if let msg = scene.toggleWar() { flash(msg) } }
-    func setStance(_ st: Stance, target: String? = nil, useSelected: Bool = false) {
+    func setStance(_ st: Stance, target: String? = nil, useSelected: Bool = false, building: Int? = nil) {
         stanceOpen = false
-        if let msg = scene.setStance(st, target: target, useSelected: useSelected) { flash(msg) }
+        if let msg = scene.setStance(st, target: target, useSelected: useSelected, building: building) { flash(msg) }
         if useSelected { scene.releasePick() }
     }
     func protect(_ code: String?) { if let msg = scene.protect(code) { flash(msg) } }
@@ -291,6 +298,7 @@ struct GameView: View {
         case "defend": model.scene.demoArmy(.defend)
         case "goblin": model.scene.demoGoblin(raid: false)
         case "goblinraid": model.scene.demoGoblin(raid: true)
+        case "spells": model.scene.demoSpells()
         case "siege", "raid":
             // Vua dẫn quân sang đánh (hoặc cướp) nước gần nhất; vào trận thì đưa camera tới nước bị đánh.
             model.scene.demoArmy(args[i + 1] == "raid" ? .raid : .attack)
@@ -647,6 +655,7 @@ struct StancePicker: View {
         case .raid: return "💰"
         case .patrol: return "🚩"
         case .defend: return "🛡"
+        case .auto: return "🤖"
         }
     }
 
@@ -656,6 +665,7 @@ struct StancePicker: View {
         case .raid: return "Vua dẫn 2/3 lính phá nhà kho \(h.attackName.isEmpty ? "nước gần nhất" : h.attackName), mang tài nguyên về"
         case .patrol: return "Lính đi khắp đất nước"
         case .defend: return "Lính đứng nhiều vòng quanh nhà chính, thủ mạnh hơn 25%"
+        case .auto: return "Nước yếu thì phòng thủ, nước mạnh thì tự đi đánh chiếm nước khác"
         }
     }
 }
@@ -674,12 +684,12 @@ struct ForeignPanel: View {
                 let who = picked ? "lính đang chọn" : "2/3 lính"
                 HStack(spacing: 8) {
                     Button {
-                        model.setStance(.attack, target: target.code, useSelected: picked)
+                        model.setStance(.attack, target: target.code, useSelected: picked, building: target.strike ? target.building : nil)
                         onClose()
                     } label: {
                         VStack(spacing: 2) {
-                            Text("⚔️ Tấn công").font(.system(size: 15, weight: .heavy, design: .rounded)).outlined()
-                            Text("Vua dẫn \(who) đánh").font(.system(size: 10, weight: .bold, design: .rounded)).outlined(Color(rgb: 0xFFF3B0))
+                            Text(target.strike ? "⚔️ Đánh nhà này" : "⚔️ Tấn công").font(.system(size: 15, weight: .heavy, design: .rounded)).outlined()
+                            Text(target.strike ? "Sập \(target.buildingKind?.title ?? "nhà") rồi về" : "Vua dẫn \(who) chiếm cả nước").font(.system(size: 10, weight: .bold, design: .rounded)).outlined(Color(rgb: 0xFFF3B0))
                         }
                         .frame(maxWidth: .infinity)
                     }
@@ -707,7 +717,7 @@ struct ForeignPanel: View {
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(GameButtonStyle())
-                Text("Thắng khi giết Vua và phá sập nhà chính. Cướp: phá nhà kho, lấy hết tài nguyên trong kho.")
+                Text(target.strike ? "Chỉ đánh sập \(target.buildingKind?.title ?? "nhà này") rồi kéo quân về. Muốn chiếm cả nước thì chạm nhà chính." : "Chiếm cả nước: giết Vua, đánh sập mọi nhà từ ngoài vào trong. Cướp: phá nhà kho, lấy hết tài nguyên trong kho.")
                     .font(.system(size: 11, weight: .bold, design: .rounded))
                     .outlined()
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -763,6 +773,9 @@ struct ArmyBar: View {
                         Text("Tất cả").font(.system(size: 9, weight: .black, design: .rounded)).foregroundStyle(Ink.dark)
                     }
                 }
+                // Tu sĩ, Pháp sư chỉ hiện khi đã có (giữ thanh chọn quân gọn).
+                if h.army[4] > 0 { chip(.type(.mage), count: h.army[4], enabled: true) { portrait("Mage") } }
+                if h.army[3] > 0 { chip(.type(.monk), count: h.army[3], enabled: true) { portrait("Monk") } }
                 chip(.type(.lancer), count: h.army[2], enabled: h.army[2] > 0) { portrait("Lancer") }
                 chip(.type(.archer), count: h.army[1], enabled: h.army[1] > 0) { portrait("Archer") }
                 chip(.type(.warrior), count: h.army[0], enabled: h.army[0] > 0) { portrait("Warrior") }

@@ -17,12 +17,16 @@ targets:
       - path: Assets
         type: folder
         buildPhase: resources
+      # Âm thanh (tổng hợp bằng scripts/make-sounds.py).
+      - path: Sounds
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: GameCore
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.williampham.tinyswordsaoe
-        MARKETING_VERSION: "0.11.0"
+        MARKETING_VERSION: "0.13.0"
         CURRENT_PROJECT_VERSION: "1"
         SWIFT_VERSION: "5.0"
         GENERATE_INFOPLIST_FILE: YES

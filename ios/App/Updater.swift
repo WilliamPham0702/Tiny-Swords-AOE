@@ -62,6 +62,7 @@ struct SettingsView: View {
     @ObservedObject var updater: Updater
     var onNewMatch: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
+    @State private var soundOn = Sound.shared.enabled
 
     var body: some View {
         NavigationStack {
@@ -75,6 +76,10 @@ struct SettingsView: View {
                             Label("Bắt đầu ván mới", systemImage: "arrow.counterclockwise")
                         }
                     }
+                }
+                Section("Âm thanh") {
+                    Toggle(isOn: $soundOn) { Label("Âm thanh (nền và chiến đấu)", systemImage: "speaker.wave.2") }
+                        .onChange(of: soundOn) { _, v in Sound.shared.enabled = v }
                 }
                 Section("Cập nhật") {
                     LabeledContent("Phiên bản", value: "\(updater.currentVersion) (bản \(updater.currentBuild))")
