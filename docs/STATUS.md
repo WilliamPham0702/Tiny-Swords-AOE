@@ -1,6 +1,6 @@
 # Trạng thái dự án (bàn giao)
 
-Cập nhật: 02/12/2026, 20:10 giờ Việt Nam. Bản mới nhất: **iOS v0.13.0** (PR #28).
+Cập nhật: 02/12/2026, 20:10 giờ Việt Nam. Bản mới nhất: **iOS v0.13.0** (PR #27).
 
 File này là nguồn chính để làm tiếp. Đọc file này trước, rồi mới tới `docs/PLAN.md`. Phần lớn `docs/PLAN.md` ghi thời bản web/TikTok LIVE (30/11/2026) và đã cũ. `docs/SWIFT-PLAN.md` và `docs/PLAN-huong-moi.md` chỉ là lịch sử.
 
@@ -87,7 +87,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 | 0.10.0 | #26 | Thắng 1 nước = giết Vua + đánh sập mọi nhà trong menu xây dựng (có hiệu ứng sập, cháy); lính đi đánh đi bộ ra/vào mép bản đồ; lưu ván khi thoát app; chỉ Vua to x3; sửa lính giật quanh Vua |
 | 0.11.0 | #26 | Sửa ván không kết thúc: nhà bắn ra sập trước, sát thương dư chuyển nhà kế, Vua chết thì bên thủ không xây/luyện được, quá giờ bên thủ bắn yếu dần |
 | 0.12.0 | #27 | Tu sĩ (hồi máu) và Pháp sư (lửa trời diện rộng) luyện ở Tu viện |
-| 0.13.0 | #28 | Đánh đúng 1 nhà rồi về; thế Tự động (yếu thủ, mạnh đánh); phá từ ngoài vào trong; cả nước dồn về chỗ bị đánh; âm thanh |
+| 0.13.0 | #27 | Đánh đúng 1 nhà rồi về; thế Tự động (yếu thủ, mạnh đánh); phá từ ngoài vào trong; cả nước dồn về chỗ bị đánh; âm thanh |
 
 ## 6. Luật game đã chốt
 
