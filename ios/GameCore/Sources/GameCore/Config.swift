@@ -1,7 +1,7 @@
 // Thông số trận (port từ src/game/config.ts). Đây là giá trị khởi đầu để thử nghiệm.
 
 /// Việc của dân làng.
-public enum Job: String, CaseIterable, Sendable {
+public enum Job: String, CaseIterable, Sendable, Codable {
     case wood, farm, hunt, gold, stone
 
     public var title: String {
@@ -50,6 +50,8 @@ public enum Config {
     public static let kingHPPerStar = 5.0
     /// Máu nhà chính mỗi cấp (cộng 1 cấp gốc).
     public static let castleHP = 40.0
+    /// Máu mỗi cấp của một nhà khi bị đánh sập khi thắng 1 nước (thành chính có máu riêng, `castleHP`).
+    public static let buildingHP = 30.0
     /// Máu nhà kho mỗi cấp.
     public static let storeHP = 30.0
     public static let baseStrength = 100.0
@@ -95,7 +97,7 @@ public enum Config {
 }
 
 /// Màu Tiny Swords của 5 nước trong trận, theo thứ tự.
-public enum TeamColor: String, CaseIterable, Sendable {
+public enum TeamColor: String, CaseIterable, Sendable, Codable {
     case blue = "Blue", red = "Red", yellow = "Yellow", purple = "Purple", black = "Black"
     /// Nước Goblin (nước thứ 6).
     case goblin = "Goblin"

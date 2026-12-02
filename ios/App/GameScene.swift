@@ -211,7 +211,11 @@ final class GameScene: SKScene {
         curtain.alpha = 0
         curtain.zPosition = 10_000
         cam.addChild(curtain)
-        newMatch()
+        if !restoreGame() { newMatch() }
+        // Thoát ra ngoài (app vào nền hoặc sắp tắt): lưu ván để lần mở sau chơi tiếp.
+        for name in [UIApplication.didEnterBackgroundNotification, UIApplication.willTerminateNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.saveGame() }
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
@@ -232,6 +236,11 @@ final class GameScene: SKScene {
     func newMatch() {
         let seed = UInt32.random(in: 1...UInt32.max)
         let m = createMatch(seed: seed, playable: playableCountries.map(\.code), previousViewer: match?.viewer, geo: geo)
+        startMatch(m, flow: MatchFlow(setup: m, travelTiles: { [unowned self] a, b in self.pathBetween(a, b).count }, rand: Mulberry32(seed: seed ^ 0x5EED)))
+    }
+
+    /// Bắt đầu một trận (mới, hoặc đã lưu rồi mở lại): dựng bản đồ các nước, bản đồ thế giới và diễn biến `f`.
+    private func startMatch(_ m: MatchSetup, flow f: MatchFlow) {
         match = m
         nextMatchAt = nil
         onBanner?(nil, false)
@@ -247,15 +256,49 @@ final class GameScene: SKScene {
         }
         layoutLocals(m)
         overview.applyMatch(m)
-        eliminatedCodes = []
+        eliminatedCodes = Set(f.eliminated)
+        for c in f.eliminated {
+            overview.eliminate(c)
+            locals[c]?.eliminate()
+        }
         armyPath = []
         pick = nil
-        flow = MatchFlow(setup: m, travelTiles: { [unowned self] a, b in self.pathBetween(a, b).count }, rand: Mulberry32(seed: seed ^ 0x5EED))
+        flow = f
         director = CameraDirector()
         space = ""
         snap = true
         if let lv = locals[m.viewer] { enter(CamFrame(space: m.viewer, center: localCenter(lv), scale: localScale)) }
+        if let b = f.battle { spawnArmy(b) }
         pushHUD()
+    }
+
+    // MARK: - Lưu ván
+
+    /// File lưu ván đang chơi (trong Application Support của app).
+    private static var saveURL: URL? {
+        try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            .appendingPathComponent("tiny-swords-aoe-save.json")
+    }
+
+    /// Lưu ván đang chạy. Gọi khi app vào nền (thoát ra ngoài). Trận đã kết thúc thì xoá file lưu.
+    func saveGame() {
+        guard let url = Self.saveURL else { return }
+        guard let flow, flow.phase != .over else {
+            try? FileManager.default.removeItem(at: url)
+            return
+        }
+        if let data = try? JSONEncoder().encode(flow.snapshot()) {
+            try? data.write(to: url, options: .atomic)
+        }
+    }
+
+    /// Mở lại ván đã lưu, chạy tiếp đúng chỗ đang dừng. Trả về false nếu không có ván nào để mở.
+    private func restoreGame() -> Bool {
+        guard let url = Self.saveURL, let data = try? Data(contentsOf: url),
+              let snap = try? JSONDecoder().decode(MatchSnapshot.self, from: data) else { return false }
+        let f = MatchFlow(restoring: snap, travelTiles: { [unowned self] a, b in self.pathBetween(a, b).count })
+        startMatch(snap.setup, flow: f)
+        return true
     }
 
     private func countryName(_ code: String) -> String {
@@ -401,6 +444,10 @@ final class GameScene: SKScene {
         case let .battleEnd(b, result):
             overview.endMarch()
             locals[b.defender]?.endBattle(result)
+            // Lính đi đánh còn sống quay về nhà, đi bộ vào từ mép bản đồ phía nước địch.
+            if let dir = marchDir(b), let home = flow?.homeArmy(b.attacker) {
+                locals[b.attacker]?.recallArmy(home: home, toward: dir)
+            }
             armyPath = []
             switch result {
             case .conquered where b.defender == match?.goblin:
@@ -410,7 +457,7 @@ final class GameScene: SKScene {
                 overview.eliminate(b.defender)
                 eliminatedCodes.insert(b.defender)
                 locals[b.defender]?.eliminate()
-                onFlash?("\(countryName(b.attacker)) giết Vua, phá sập nhà chính · \(countryName(b.defender)) bị loại")
+                onFlash?("\(countryName(b.attacker)) giết Vua, đánh sập hết nhà · \(countryName(b.defender)) bị loại")
             case .repelled:
                 onFlash?("\(countryName(b.defender)) đánh lui quân \(countryName(b.attacker))")
             case let .raided(loot):
@@ -436,12 +483,20 @@ final class GameScene: SKScene {
         pushHUD()
     }
 
+    /// Hướng từ thủ đô nước đánh tới thủ đô nước bị đánh (trên bản đồ châu Âu).
+    private func marchDir(_ b: Battle) -> (Double, Double)? {
+        guard let a = europe.info(b.attacker)?.capital, let d = europe.info(b.defender)?.capital else { return nil }
+        return (Double(d.col - a.col), Double(d.row - a.row))
+    }
+
     private func spawnArmy(_ b: Battle) {
         guard let m = match, let att = m.country(b.attacker) else { return }
         armyPath = pathBetween(b.attacker, b.defender)
-        overview.beginMarch(att.color, armyPath)
+        let force = b.force.mapValues { Int($0.rounded()) }
+        overview.beginMarch(att.color, armyPath, force: force)
+        // Lính rời nước đi bộ ra mép bản đồ phía nước địch (không biến mất tức thì).
+        if let dir = marchDir(b) { locals[b.attacker]?.dispatch(force: force, toward: dir) }
         if let a = europe.info(b.attacker)?.capital, let d = europe.info(b.defender)?.capital {
-            let force = b.force.mapValues { Int($0.rounded()) }
             let defense = flow?.homeArmy(b.defender).values.reduce(0, +) ?? 0
             locals[b.defender]?.beginBattle(attacker: att.color, from: (Double(a.col - d.col), Double(a.row - d.row)), force: force,
                                             kingType: b.kingLeads ? (locals[b.attacker]?.sim.king?.type ?? .warrior) : nil, defense: defense)

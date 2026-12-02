@@ -11,7 +11,7 @@
 import Foundation
 
 public enum UnitKind: Sendable { case soldier, goblin, sheep, king, villager }
-public enum SoldierType: String, CaseIterable, Sendable { case warrior = "Warrior", archer = "Archer", lancer = "Lancer" }
+public enum SoldierType: String, CaseIterable, Sendable, Codable { case warrior = "Warrior", archer = "Archer", lancer = "Lancer" }
 public enum UnitState: Sendable { case patrol, rest, fight, gather, escort, dead }
 
 public struct Pt: Sendable, Equatable {
@@ -50,6 +50,12 @@ public final class SimUnit {
     public var hits = 0
     /// Vua đang đứng trên tường thành (vẽ đè lên thành).
     public var onWall = false
+    /// Chỗ cố định trong đội canh Vua (khi đang ở trạng thái `.escort`).
+    public var escortSlot = 0
+    /// Lính đang rời nước đi đánh: đi bộ tới mép bản đồ `leaving` rồi biến mất (không tính là lính ở nhà).
+    public var leaving: Pt?
+    /// Đã ra khỏi bản đồ, gỡ khỏi mô phỏng cuối bước.
+    var gone = false
     /// Điểm người chơi ra lệnh đi tới (nil = tự do: tuần tra, hộ tống, tập hợp).
     public var order: Pt?
     /// Sao (cấp) 1 đến 3 với lính, 1 đến 5 với Vua: mỗi sao trên 1 thêm máu và sức đánh.
@@ -360,9 +366,30 @@ public final class LocalSim {
         return dist(u.pos, c) <= auraRadius
     }
 
+    /// Lính loại `type` rời nước đi đánh: tối đa `n` con, ưu tiên lính đang rảnh. Đi bộ tới `exit` rồi biến mất.
+    @discardableResult
+    public func dispatch(_ type: SoldierType, count n: Int, to exit: Pt) -> Int {
+        let cands = units.filter { $0.kind == .soldier && $0.type == type && $0.state != .dead && $0.leaving == nil }
+            .sorted { ($0.order == nil ? 0 : 1) < ($1.order == nil ? 0 : 1) }
+        var sent = 0
+        for u in cands.prefix(max(0, n)) {
+            u.leaving = exit
+            u.order = nil
+            u.target = nil
+            u.path = []
+            sent += 1
+        }
+        return sent
+    }
+
+    /// Thêm lính về ở mép bản đồ `entry` (lính đi đánh về thiếu so với số đang có ở nhà), rồi đi bộ về nhà.
+    public func recall(_ type: SoldierType, count n: Int, from entry: Pt, stars: Int) {
+        for _ in 0..<max(0, n) { addSoldier(type, stars: stars, at: entry) }
+    }
+
     public func removeSoldier(_ type: SoldierType? = nil) {
         // Bớt lính đang chết hoặc không theo lệnh trước.
-        let mine = units.indices.filter { units[$0].kind == .soldier && (type == nil || units[$0].type == type) }
+        let mine = units.indices.filter { units[$0].kind == .soldier && units[$0].leaving == nil && (type == nil || units[$0].type == type) }
         let pick = mine.first { units[$0].state == .dead } ?? mine.first { units[$0].order == nil } ?? mine.first
         if let i = pick { units.remove(at: i) }
     }
@@ -495,6 +522,11 @@ public final class LocalSim {
             u.cheer = max(0, u.cheer - dt)
             u.calm += dt
             u.moving = false
+            if let exit = u.leaving {
+                // Lính đi đánh: đi bộ ra mép bản đồ rồi biến mất.
+                if moveTo(u, exit, SIM.soldierSpeed * 1.5, dt, free: true) { u.gone = true }
+                continue
+            }
             if u.state == .dead {
                 u.wait -= dt
                 if u.wait <= 0 && !u.raider { respawn(u) }
@@ -510,17 +542,18 @@ public final class LocalSim {
         }
         // Quái cướp phá chết thì nằm một lúc rồi mất hẳn.
         units.removeAll { $0.raider && $0.state == .dead && $0.wait < SIM.goblinRespawn - 2 }
+        units.removeAll { $0.gone }
     }
 
     private func byId(_ id: Int?) -> SimUnit? {
         guard let id else { return nil }
-        return units.first { $0.id == id && $0.state != .dead && !$0.inside }
+        return units.first { $0.id == id && $0.state != .dead && !$0.inside && $0.leaving == nil }
     }
 
     private func nearest(_ u: SimUnit, _ kind: UnitKind, _ range: Double) -> SimUnit? {
         var best: SimUnit?
         var bd = range
-        for o in units where o.kind == kind && o.state != .dead && !o.inside {
+        for o in units where o.kind == kind && o.state != .dead && !o.inside && o.leaving == nil {
             let d = dist(u.pos, o.pos)
             if d <= bd {
                 bd = d
@@ -733,7 +766,10 @@ public final class LocalSim {
         let leash = guarding ? 3.5 : defend ? 4.5 : mode == .fight ? tp.leash * 1.6 : tp.leash
         let sight = guarding ? 3.0 : defend ? 4.5 : mode == .fight ? tp.sight * 1.5 : tp.sight
         var t = byId(u.target)
-        if let tt = t, dist(tt.pos, center) > leash { t = nil }
+        // Đang đuổi mục tiêu thì giữ tới khi nó ra xa hẳn: nếu bỏ ngay khi vượt mép vùng canh,
+        // lính sẽ qua lại giữa "đuổi" và "về canh" ở mép (gây giật quanh Vua).
+        let keep = guarding ? leash * 1.8 : leash
+        if let tt = t, dist(tt.pos, center) > keep { t = nil }
         if t == nil, let seen = nearest(u, .goblin, sight), dist(seen.pos, center) <= leash { t = seen }
         if let t {
             fight(u, t, tp, dt)
@@ -782,16 +818,20 @@ public final class LocalSim {
         // Bảo vệ Vua: đi vòng quanh Vua canh gác (vòng chậm, nhiều lính thì xếp nhiều vòng).
         if guarding, let k {
             if u.state != .escort {
+                // Giữ chỗ cố định: lấy chỗ trống nhỏ nhất. Đếm theo thứ tự danh sách thì mỗi lần một lính
+                // ra/vào đội canh cả đội bị xếp lại chỗ, và mọi lính cùng trượt tới chỗ mới.
+                let taken = Set(units.filter { $0.state == .escort && $0 !== u }.map(\.escortSlot))
+                var s = 0
+                while taken.contains(s) { s += 1 }
+                u.escortSlot = s
                 u.state = .escort
                 u.path = []
             }
-            let guards = units.filter { $0.state == .escort }.sorted { $0.id < $1.id }
-            let i = guards.firstIndex { $0 === u } ?? 0
+            let i = u.escortSlot
             let perRing = 10
             let ring = i / perRing
-            let inRing = min(perRing, guards.count - ring * perRing)
             let spin = clock * 0.22 * (ring % 2 == 0 ? 1 : -1)
-            let a = Double(i % perRing) / Double(max(1, inRing)) * .pi * 2 + spin
+            let a = Double(i % perRing) / Double(perRing) * .pi * 2 + spin
             let base = k.onWall ? gate : k.pos
             let r = min(auraRadius * 0.8, 1.8) + 0.7 * Double(ring)
             let slot = Pt(base.x + cos(a) * r, base.y + 0.4 + sin(a) * r * 0.6)
@@ -1141,7 +1181,7 @@ public final class LocalSim {
         }
         let g = gate
         var t = byId(u.target)
-        if let tt = t, dist(tt.pos, g) > SIM.kingRoam + 2 { t = nil }
+        if let tt = t, dist(tt.pos, g) > (SIM.kingRoam + 2) * 1.5 { t = nil }
         if t == nil, let seen = nearest(u, .goblin, SIM.kingSight), dist(seen.pos, g) <= SIM.kingRoam + 2 { t = seen }
         if let t {
             u.target = t.id
@@ -1166,7 +1206,13 @@ public final class LocalSim {
             u.state = .patrol
             // Lên/xuống tường thành đi xuyên qua cổng (không theo ô đất).
             if moveTo(u, p, SIM.kingSpeed, dt, free: true) { u.path.removeFirst() }
-            u.onWall = u.y < Double(castle.row) + 0.95 && abs(u.x - g.x) < 1.4
+            // Có vùng đệm: chỉ đổi khi đi hẳn lên/xuống tường. Nếu cờ bật tắt từng khung ở mép tường,
+            // tâm đội canh nhảy giữa cổng và chân Vua, lính giật liên tục.
+            if u.onWall {
+                if u.y > Double(castle.row) + 1.25 || abs(u.x - g.x) > 1.7 { u.onWall = false }
+            } else if u.y < Double(castle.row) + 0.7 && abs(u.x - g.x) < 1.2 {
+                u.onWall = true
+            }
             if u.path.isEmpty {
                 u.state = .rest
                 u.wait = 3 + rand.next() * 5

@@ -27,7 +27,7 @@ public struct Cost: Sendable, Equatable {
     }
 }
 
-public enum BuildingKind: String, CaseIterable, Sendable {
+public enum BuildingKind: String, CaseIterable, Sendable, Codable {
     case castle, house, storage, barracks, archery, tower, monastery, fort
 
     public var title: String {
@@ -144,6 +144,8 @@ public enum Kingdom {
     public static let spawnSeconds = [6.0, 4.0, 2.5]
     /// Mua một lần tối đa bấy nhiêu lính.
     public static let maxBatch = 9999
+    /// Các loại nhà KHÔNG bị đánh sập khi thắng 1 nước. Hiện để trống; Thành Trì (chưa làm) sẽ thêm vào đây.
+    public static let keptOnWin: Set<BuildingKind> = []
     public static let towerBonus = 25.0
     public static let monasteryBonus = 20.0
     public static let fortBonus = 35.0
@@ -164,7 +166,7 @@ public enum Kingdom {
 }
 
 /// Tài nguyên dạng số thực (kho chứa, chiến lợi phẩm).
-public struct Stock: Sendable, Equatable {
+public struct Stock: Sendable, Equatable, Codable {
     public var wood = 0.0
     public var meat = 0.0
     public var gold = 0.0
@@ -180,7 +182,7 @@ public struct Stock: Sendable, Equatable {
     public static func - (a: Stock, b: Stock) -> Stock { Stock(wood: a.wood - b.wood, meat: a.meat - b.meat, gold: a.gold - b.gold, stone: a.stone - b.stone) }
 }
 
-public struct Building: Sendable, Equatable, Identifiable {
+public struct Building: Sendable, Equatable, Identifiable, Codable {
     public let id: Int
     public let kind: BuildingKind
     public var level: Int
@@ -214,7 +216,7 @@ public struct BuildOffer: Sendable, Equatable {
 }
 
 /// Công trình và lính của một nước.
-public struct Town: Sendable, Equatable {
+public struct Town: Sendable, Equatable, Codable {
     public private(set) var buildings: [Building] = []
     private var nextId = 0
     /// Giây đã tích luỹ của từng công trình ra lính (theo id).

@@ -671,4 +671,44 @@ final class WorldMapTests: XCTestCase {
         XCTAssertEqual(Continent.of(lon: 2.35, lat: 48.86).name, "Châu Âu")
         XCTAssertEqual(Continent.of(lon: 105.8, lat: 21).name, "Châu Á")
     }
+
+    /// Thắng 1 nước: phải đánh sập hết mọi nhà trong menu xây dựng (kể cả nhà luyện lính) rồi mới tới thành chính.
+    func testConquerSweepsEveryBuildingBeforeCastle() {
+        let match = createMatch(seed: 7, playable: playableCountries.map(\.code))
+        let me = match.viewer
+        let foe = match.countries.map(\.code).first { $0 != me }!
+        let flow = MatchFlow(setup: match, travelTiles: { _, _ in 4 }, rand: Mulberry32(1))
+        flow.economy[me]!.warriors = 60
+        flow.economy[foe]!.warriors = 3
+        flow.perform(foe, .build(.barracks))
+        flow.setStance(me, .attack, target: foe)
+        var result: BattleResult?
+        for _ in 0..<8000 where result == nil {
+            for e in flow.advance(0.25) { if case let .battleEnd(_, r) = e { result = r } }
+        }
+        XCTAssertEqual(result, .conquered)
+        XCTAssertEqual(flow.towns[foe]?.buildings.map(\.kind), [.castle])
+    }
+
+    /// Lưu ván rồi mở lại: trạng thái phải khớp, và chạy tiếp hai bên ra cùng kết quả.
+    func testSnapshotRestoresAndContinuesIdentically() throws {
+        let match = createMatch(seed: 99, playable: playableCountries.map(\.code))
+        let travel: (String, String) -> Int = { _, _ in 4 }
+        let a = MatchFlow(setup: match, travelTiles: travel, rand: Mulberry32(5))
+        for _ in 0..<800 { _ = a.advance(0.25) }
+        let data = try JSONEncoder().encode(a.snapshot())
+        let snap = try JSONDecoder().decode(MatchSnapshot.self, from: data)
+        let b = MatchFlow(restoring: snap, travelTiles: travel)
+        XCTAssertEqual(b.time, a.time)
+        XCTAssertEqual(b.economy, a.economy)
+        XCTAssertEqual(b.towns, a.towns)
+        XCTAssertEqual(b.alive, a.alive)
+        for _ in 0..<800 {
+            _ = a.advance(0.25)
+            _ = b.advance(0.25)
+        }
+        XCTAssertEqual(b.economy, a.economy)
+        XCTAssertEqual(b.alive, a.alive)
+        XCTAssertEqual(b.time, a.time)
+    }
 }
