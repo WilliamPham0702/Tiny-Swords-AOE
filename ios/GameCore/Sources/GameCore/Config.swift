@@ -51,7 +51,7 @@ public enum Config {
     /// Máu nhà chính mỗi cấp (cộng 1 cấp gốc).
     public static let castleHP = 40.0
     /// Máu mỗi cấp của một nhà khi bị đánh sập khi thắng 1 nước (thành chính có máu riêng, `castleHP`).
-    public static let buildingHP = 30.0
+    public static let buildingHP = 10.0
     /// Máu nhà kho mỗi cấp.
     public static let storeHP = 30.0
     public static let baseStrength = 100.0
