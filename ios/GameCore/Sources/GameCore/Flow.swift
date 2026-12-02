@@ -108,7 +108,8 @@ public struct Economy: Sendable, Equatable, Codable {
 }
 
 /// Kiểu đánh: Chiếm (giết Vua, đánh sập nhà chính) hay Cướp (phá nhà kho, mang tài nguyên về).
-public enum BattleKind: Sendable, Equatable, Codable { case conquer, raid }
+/// Đánh một nhà (strike): người chơi chọn lính rồi chạm một nhà (không phải nhà chính) nước khác: đánh sập đúng nhà đó rồi kéo quân về.
+public enum BattleKind: Sendable, Equatable, Codable { case conquer, raid, strike }
 
 /// Diễn biến trong trận: đánh lính thủ, rồi đánh Vua, rồi đánh sập từng nhà (trừ thành chính), cuối cùng là thành chính.
 /// Cướp: đánh nhà kho.
@@ -143,6 +144,9 @@ public struct Battle: Sendable, Equatable, Codable {
     public var stage: SiegeStage = .march
     /// Tài nguyên đã cướp được.
     public var loot = Stock()
+    /// Đánh một nhà: id nhà bị nhắm; loại nhà đã đánh sập được (nil = chưa).
+    public var targetId: Int? = nil
+    public var struck: BuildingKind? = nil
 
     public var forceLeft: Double { force.values.reduce(0, +) }
     public var fighting: Bool { elapsed >= marchSeconds }
@@ -156,14 +160,19 @@ public enum BattleResult: Sendable, Equatable {
     case repelled
     /// Cướp xong, mang tài nguyên về.
     case raided(Stock)
+    /// Đánh sập được đúng nhà được nhắm, kéo quân về.
+    case struck(BuildingKind)
 }
 
 /// Thế trận của một nước (nút ⚔️): Tấn công kéo 2/3 lính đi đánh, Tuần tra như thường, Phòng thủ giữ lính quanh thành.
 public enum Stance: String, CaseIterable, Sendable, Codable {
     case attack, raid, patrol, defend
+    /// Tự động: nước đang yếu thì Phòng thủ, nước mạnh thì đi đánh chiếm nước khác. Mặc định của các nước máy.
+    case auto
 
     public var title: String {
         switch self {
+        case .auto: return "Tự động"
         case .attack: return "Tấn công"
         case .raid: return "Cướp"
         case .patrol: return "Tuần tra"
@@ -231,6 +240,11 @@ public final class MatchFlow {
     public private(set) var guards: [String: String] = [:]
     /// Loại lính người chơi đã chọn để đi đánh (nil = kéo 2/3 mọi loại).
     public private(set) var attackTypes: [String: Set<SoldierType>] = [:]
+    /// Nhà (không phải nhà chính) bị chọn để đánh: đánh sập đúng nhà đó rồi về.
+    public private(set) var attackBuilding: [String: Int] = [:]
+    /// Khoảng cách từ một nhà tới nhà chính của nước đó (app đưa vào theo bản đồ riêng): đánh sập nhà xa nhất trước,
+    /// từ ngoài vào trong. nil (bài thử) thì sập nhà bắn ra trước.
+    public var buildingDistance: ((String, Int) -> Double)?
     /// Phần lẻ lính chết chưa trừ (để trừ đúng số nguyên).
     private var lossAcc: [String: [SoldierType: Double]] = [:]
     private var warWait = 0.0
@@ -357,12 +371,29 @@ public final class MatchFlow {
         setStance(code, on ? .attack : .patrol)
     }
 
-    public func stance(_ code: String) -> Stance { stances[code] ?? .patrol }
+    /// Thế trận đã chọn. Nước máy mặc định Tự động, người chơi mặc định Tuần tra.
+    public func stance(_ code: String) -> Stance { stances[code] ?? (code == setup.viewer ? .patrol : .auto) }
+
+    /// Nước mạnh (sức mạnh từ mức trung bình các nước thường còn sống trở lên).
+    public func isStrong(_ code: String) -> Bool {
+        let list = rivals
+        guard !list.isEmpty else { return true }
+        let avg = list.reduce(0.0) { $0 + (strength[$1] ?? 0) } / Double(list.count)
+        return (strength[code] ?? 0) >= avg * 0.95
+    }
+
+    /// Thế trận thật đang dùng: Tự động thì nước yếu Phòng thủ, nước mạnh Tấn công.
+    public func posture(_ code: String) -> Stance {
+        let s = stance(code)
+        guard s == .auto else { return s }
+        return isStrong(code) ? .attack : .defend
+    }
 
     /// Đổi thế trận. Tấn công: kéo 2/3 lính đánh `target` (nil = nước gần nhất). Phòng thủ: thủ thành mạnh hơn 25%.
     /// `types`: chỉ mang các loại lính này (mọi lính của loại đó); nil = kéo 2/3 lính mọi loại.
-    public func setStance(_ code: String, _ s: Stance, target: String? = nil, types: Set<SoldierType>? = nil) {
+    public func setStance(_ code: String, _ s: Stance, target: String? = nil, types: Set<SoldierType>? = nil, building: Int? = nil) {
         stances[code] = s
+        attackBuilding[code] = s == .attack && target != nil ? building : nil
         if s == .attack || s == .raid {
             warMode.insert(code)
             warWait = 3
@@ -519,9 +550,12 @@ public final class MatchFlow {
     private func startBattle(_ events: inout [FlowEvent], attacker forced: String? = nil) {
         // Máy tự chọn bên đánh trong các nước máy (người chơi tự quyết đi đánh bằng nút ⚔️).
         // Nước Goblin không đi chiếm nước khác (chỉ đi cướp phá bằng các toán quái).
-        let ais = rivals.filter { $0 != setup.viewer }
+        // Người chơi chọn Tự động thì cũng được máy cho đi đánh khi nước mạnh.
+        let ais = rivals.filter { $0 != setup.viewer || stance($0) == .auto }
         guard !ais.isEmpty || forced != nil else { gap = 30; return }
-        let attacker = forced ?? pick(ais)
+        // Tự động: nước mạnh đi đánh chiếm, nước yếu ở nhà phòng thủ.
+        let strong = ais.filter { posture($0) != .defend }
+        let attacker = forced ?? pick(strong.isEmpty ? ais : strong)
         let others = alive.filter { $0 != attacker }
         // Nước chủ động đánh thì đánh nước gần nhất.
         let chosen = attackTarget[attacker].flatMap { others.contains($0) ? $0 : nil }
@@ -536,6 +570,13 @@ public final class MatchFlow {
         // Cướp: người chơi chọn thế Cướp; máy đôi khi đi cướp nước có kho đầy.
         var kind = BattleKind.conquer
         if stance(attacker) == .raid { kind = .raid }
+        // Chọn lính rồi chạm một nhà (không phải nhà chính) nước khác: chỉ đánh đúng nhà đó.
+        var strikeId: Int?
+        if kind == .conquer, let bid = attackBuilding[attacker], attackTarget[attacker] == defender,
+           towns[defender]?.buildings.contains(where: { $0.id == bid && $0.kind != .castle }) == true {
+            kind = .strike
+            strikeId = bid
+        }
         else if forced == nil, attacker != setup.viewer, (towns[defender]?.storedTotal.total ?? 0) > 500, rand.next() < 0.35 { kind = .raid }
         // Quân mang theo: các loại người chơi chọn (mọi lính loại đó), không chọn thì 2/3 lính mọi loại.
         let e = economy[attacker] ?? Economy()
@@ -561,6 +602,7 @@ public final class MatchFlow {
                        elapsed: 0, force: force, forceStart: max(1, start), kingLeads: true,
                        kingHP: kMax, kingMax: kMax, castleHP: cMax, castleMax: cMax)
         b.defendStart = defendTroops(b)
+        b.targetId = strikeId
         lossAcc[attacker] = [:]
         lossAcc[defender] = [:]
         battle = b
@@ -599,7 +641,7 @@ public final class MatchFlow {
         if b.kingLeads { a += kingPower(b.attacker) }
         var d = 0.0
         for (t, n) in homeArmy(b.defender) { d += Double(n) * unitPower(b.defender, t) }
-        if stance(b.defender) == .defend { d *= 1.25 }
+        if posture(b.defender) == .defend { d *= 1.25 }
         if b.kingHP > 0 { d += kingPower(b.defender) }
         // Tháp canh, tu viện, đồn gác, thành chính bắn ra.
         d += (towns[b.defender]?.bonusStrength ?? 0) / 25
@@ -672,6 +714,29 @@ public final class MatchFlow {
             }
             // Lính thủ vẫn đánh trả trong lúc bị cướp.
             if troopsLeft { _ = kill(b.defender, pa * Config.killRate * dt * boost * 0.5 / defHeal, from: home.mapValues { Double($0) }) }
+        } else if b.kind == .strike {
+            // Đánh một nhà: lính thủ và Vua bên kia ra đánh trước, rồi đánh sập đúng nhà được nhắm.
+            if troopsLeft {
+                b.stage = .troops
+                _ = kill(b.defender, pa * Config.killRate * dt * boost / defHeal, from: home.mapValues { Double($0) })
+            } else if b.kingHP > 0 {
+                b.stage = .king
+                b.kingHP = max(0, b.kingHP - hit)
+            } else if let id = b.targetId, let tb = towns[b.defender]?.buildings.first(where: { $0.id == id }) {
+                if b.stage != .building(id) {
+                    b.stage = .building(id)
+                    b.storeMax = Config.buildingHP * Double(tb.level)
+                    b.storeHP = b.storeMax
+                }
+                b.storeHP -= hit
+                if b.storeHP <= 0 {
+                    ruin(&b, id)
+                    b.struck = tb.kind
+                    b.stage = .done
+                }
+            } else {
+                b.stage = .done
+            }
         } else if troopsLeft {
             b.stage = .troops
             _ = kill(b.defender, pa * Config.killRate * dt * boost / defHeal, from: home.mapValues { Double($0) })
@@ -707,7 +772,9 @@ public final class MatchFlow {
             endBattle(.conquered, &events)
         } else if b.kind == .raid && b.stage == .done {
             endBattle(b.loot.total > 0 ? .raided(b.loot) : .repelled, &events)
-        } else if b.forceLeft < 0.5 || (b.kind == .raid && b.elapsed - b.marchSeconds > b.fightSeconds) {
+        } else if b.kind == .strike && b.stage == .done {
+            endBattle(b.struck.map { .struck($0) } ?? .repelled, &events)
+        } else if b.forceLeft < 0.5 || (b.kind != .conquer && b.elapsed - b.marchSeconds > b.fightSeconds) {
             // Đánh nước (không phải cướp) không hết giờ: quân đánh tiếp tới khi sập hết nhà và thành.
             // Hết hết quân thì mới lui; sức bên đánh tăng dần sau giờ nên ván vẫn kết thúc.
             endBattle(b.kind == .raid && b.loot.total > 0 ? .raided(b.loot) : .repelled, &events)
@@ -734,6 +801,10 @@ public final class MatchFlow {
     /// Nhà bắn ra (tháp canh, đồn gác, tu viện) bị đánh sập trước, rồi tới các nhà khác theo thứ tự xây.
     private func nextRuin(_ code: String) -> Int? {
         let list = towns[code]?.buildings.filter { $0.kind != .castle && !Kingdom.keptOnWin.contains($0.kind) } ?? []
+        // Đánh từ ngoài vào trong: nhà xa nhà chính nhất sập trước.
+        if let far = buildingDistance {
+            return list.max { far(code, $0.id) < far(code, $1.id) }?.id
+        }
         let shooters: [BuildingKind] = [.tower, .fort, .monastery]
         return (list.first { shooters.contains($0.kind) } ?? list.first)?.id
     }
@@ -779,6 +850,14 @@ public final class MatchFlow {
             towns[b.attacker]?.deposit(loot)
         }
         events.append(.battleEnd(b, result))
+        if b.kind == .strike {
+            // Đánh xong một nhà (thắng hay thua): kéo quân về, thôi tấn công.
+            attackBuilding[b.attacker] = nil
+            if b.attacker == setup.viewer {
+                attackTarget[b.attacker] = nil
+                setStance(b.attacker, .patrol)
+            }
+        }
         guard result == .conquered else { return }
         let loser = b.defender
         if isGoblin(loser) {
@@ -795,7 +874,7 @@ public final class MatchFlow {
         guards[loser] = nil
         for (k, v) in guards where v == loser { guards[k] = nil }
         attackTarget = attackTarget.filter { $0.value != loser }
-        if attackTarget[b.attacker] == nil, stance(b.attacker) != .patrol, b.attacker == setup.viewer {
+        if attackTarget[b.attacker] == nil, stance(b.attacker) != .patrol, stance(b.attacker) != .auto, b.attacker == setup.viewer {
             // Chiếm xong nước được chọn: thôi tấn công, về Tuần tra.
             setStance(b.attacker, .patrol)
         }
@@ -829,7 +908,7 @@ public final class MatchFlow {
         bands.removeAll()
         bandTimer = Config.goblinBandFirst
         attackTarget = attackTarget.filter { $0.value != g }
-        if attackTarget[winner] == nil, stance(winner) != .patrol, winner == setup.viewer { setStance(winner, .patrol) }
+        if attackTarget[winner] == nil, stance(winner) != .patrol, stance(winner) != .auto, winner == setup.viewer { setStance(winner, .patrol) }
         updateStrength(g)
         events.append(.goblinFell(by: winner, reward: reward))
     }
@@ -853,7 +932,7 @@ public final class MatchFlow {
                 let pa = band.count * Config.goblinPower * (1 + Kingdom.starBonus * (lv - 1))
                 var pd = 0.0
                 for (t, n) in home { pd += Double(n) * unitPower(band.target, t) }
-                if stance(band.target) == .defend { pd *= 1.25 }
+                if posture(band.target) == .defend { pd *= 1.25 }
                 pd += kingPower(band.target) + (towns[band.target]?.bonusStrength ?? 0) / 25
                 _ = kill(band.target, pa * Config.killRate * dt, from: home.mapValues { Double($0) })
                 let dead = max(0, before - (economy[band.target]?.soldiers ?? 0))
@@ -945,17 +1024,21 @@ public struct MatchSnapshot: Codable, Sendable {
     public var speeds: [String: Double]
     /// Trạng thái bộ số ngẫu nhiên, để sau khi mở lại các lượt đánh vẫn ra kết quả như đang chạy.
     public var rng: UInt32
+    /// Nhà đang bị chọn để đánh (file lưu cũ không có).
+    public var attackBuilding: [String: Int]? = nil
 }
 
 extension MatchFlow {
     /// Ảnh chụp trạng thái hiện tại (chỉ dùng khi trận đang chạy).
     public func snapshot() -> MatchSnapshot {
-        MatchSnapshot(setup: setup, phase: phase, time: time, timeScale: timeScale, alive: alive, strength: strength,
+        var s = MatchSnapshot(setup: setup, phase: phase, time: time, timeScale: timeScale, alive: alive, strength: strength,
                       economy: economy, towns: towns, battle: battle, eliminated: eliminated, gap: gap, growth: growth,
                       workerTimer: workerTimer, aiTimer: aiTimer, warMode: warMode, stances: stances,
                       attackTarget: attackTarget, guards: guards, attackTypes: attackTypes, lossAcc: lossAcc,
                       warWait: warWait, bands: bands, bandTimer: bandTimer, bandId: bandId, goblinFalls: goblinFalls,
                       speeds: speeds, rng: rand.state)
+        s.attackBuilding = attackBuilding
+        return s
     }
 
     /// Dựng lại trận từ ảnh chụp đã lưu, chạy tiếp đúng chỗ đang dừng.
@@ -986,5 +1069,6 @@ extension MatchFlow {
         bandId = s.bandId
         goblinFalls = s.goblinFalls
         speeds = s.speeds
+        attackBuilding = s.attackBuilding ?? [:]
     }
 }

@@ -242,6 +242,10 @@ public final class LocalSim {
     public var modes: [SoldierType: UnitMode] = [:]
     /// Thế Phòng thủ của cả nước: lính (trừ cận vệ Vua) giữ quanh thành, không đi săn xa.
     public var defend = false
+    /// Nước đang bị đánh: mọi lính và Vua kéo tới chỗ bị đánh (ô, toạ độ thực) và đánh tới cùng. nil = không bị đánh.
+    public var rally: Pt? {
+        didSet { if rally == nil && oldValue != nil { for u in units where u.state == .fight && (u.kind == .soldier || u.kind == .king) && u.target == nil { u.state = .rest; u.wait = 0.5 } } }
+    }
     /// Thứ tự lính khi đứng thủ (tính lại mỗi bước).
     private var defendOrder: [Int: Int]?
     public func mode(_ t: SoldierType?) -> UnitMode { t.flatMap { modes[$0] } ?? .patrol }
@@ -785,6 +789,10 @@ public final class LocalSim {
         if king?.type == .archer, inAura(u) { u.hp = min(u.maxHp, u.hp + u.maxHp * SIM.auraHeal * dt) }
         let tp = Temper.of(u.type)
         if u.type == .monk && monkStep(u, dt) { return }
+        if let r = rally {
+            rallyStep(u, r, dt)
+            return
+        }
 
         if u.order != nil {
             stepOrdered(u, dt)
@@ -966,6 +974,33 @@ public final class LocalSim {
         if u.type == .warrior && rand.next() < SIM.critChance { h *= 1.8 }
         u.charge = 0
         attack(u, t, h)
+    }
+
+    /// Nước bị đánh: chạy tới chỗ bị đánh, đứng thành vòng quanh đó và ra đòn liên tục (Vua đứng giữa, trước mặt).
+    private func rallyStep(_ u: SimUnit, _ r: Pt, _ dt: Double) {
+        u.path = []
+        u.goal = nil
+        let slot: Pt
+        if u.kind == .king {
+            slot = Pt(r.x, r.y + 0.6)
+        } else {
+            let i = (units.firstIndex { $0 === u } ?? 0)
+            let ring = 1.2 + Double(i % 3) * 0.7
+            let a = Double(i) * 2.399
+            slot = Pt(r.x + cos(a) * ring, r.y + 0.3 + sin(a) * ring * 0.6)
+        }
+        let d = dist(u.pos, slot)
+        if d > 0.25 {
+            u.state = .gather
+            moveTo(u, slot, SIM.chaseSpeed * 1.2, dt, free: true)
+            return
+        }
+        u.state = .fight
+        u.faceLeft = r.x < u.x
+        if u.type == .monk || u.cooldown > 0 { return }
+        u.cooldown = u.type == .mage ? SIM.mageEvery : SIM.hitEvery * (0.9 + rand.next() * 0.4)
+        u.swing = u.type == .archer ? 0.8 : u.type == .lancer ? 0.4 : u.type == .mage ? 1.0 : 0.45
+        u.hits += 1
     }
 
     /// Pháp sư: lửa từ trời rơi xuống chỗ mục tiêu, trúng mọi quái trong vùng.
@@ -1251,6 +1286,12 @@ public final class LocalSim {
     /// hoặc lên tường thành đứng nhìn.
     private func stepKing(_ u: SimUnit, _ dt: Double, _ war: Bool) {
         if u.calm >= SIM.calmAfter { u.hp = min(u.maxHp, u.hp + u.maxHp * 0.03 * dt) }
+        if let r = rally {
+            u.order = nil
+            u.onWall = false
+            rallyStep(u, r, dt)
+            return
+        }
         if u.order != nil && !war {
             stepKingOrdered(u, dt)
             return

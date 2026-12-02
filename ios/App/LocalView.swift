@@ -32,6 +32,15 @@ final class LocalView {
     let sim: LocalSim
     /// Chân thành chính (toạ độ kiểu web).
     private(set) var castlePos = CGPoint.zero
+    /// Bản đồ này đang hiện trên màn hình (chỉ phát âm thanh của nước đang xem).
+    private(set) var onScreen = false
+    private let bornAt = ProcessInfo.processInfo.systemUptime
+    private var swordFlip = false
+
+    /// Chạy `f` sau `delay` giây (gắn vào gốc bản đồ để hủy theo bản đồ).
+    private func run(after delay: Double, _ f: @escaping () -> Void) {
+        root.run(.sequence([.wait(forDuration: delay), .run(f)]))
+    }
     private var used = TileSet()
     private var castle: SKSpriteNode?
     private let label = SKLabelNode()
@@ -438,7 +447,9 @@ final class LocalView {
             if before == nil {
                 n.alpha = 0
                 n.run(.fadeIn(withDuration: 0.5))
+                if onScreen && ProcessInfo.processInfo.systemUptime - bornAt > 3 { Sound.shared.play("build", volume: 0.7) }
             } else if let before, b.level > before {
+                if onScreen { Sound.shared.play("levelup", volume: 0.6) }
                 let q = at(spot.col, spot.row)
                 celebrate(at: CGPoint(x: q.x, y: q.y - 70), text: "\(b.kind.title) lên \(b.level) sao!", big: false)
             }
@@ -929,6 +940,7 @@ final class LocalView {
     /// Nhà sập khi bị đánh: rung, nghiêng rồi đổ xuống đất; nổ và bụi bốc lên, lửa cháy trên đống đổ một lúc rồi tắt.
     /// `remove`: gỡ hình sau khi sập (nhà bị phá). Thành chính giữ hình, đổ bẹp (nước Goblin xây lại sẽ đặt lại).
     func collapse(_ n: SKNode, remove: Bool) {
+        if onScreen { Sound.shared.play("collapse", volume: 0.8, gap: 0.3) }
         let p = n.parent.map { $0.convert(n.position, to: root) } ?? n.position
         let dir: CGFloat = Bool.random() ? 1 : -1
         let shake = SKAction.repeat(.sequence([.moveBy(x: 3, y: 0, duration: 0.04), .moveBy(x: -6, y: 0, duration: 0.08), .moveBy(x: 3, y: 0, duration: 0.04)]), count: 6)
@@ -1406,6 +1418,7 @@ final class LocalView {
 
     /// Nâng cấp cả loại lính: lính loại đó loé sáng, chữ chúc mừng trên nhà luyện.
     private func celebrateUnits(_ t: SoldierType, _ level: Int) {
+        if onScreen { Sound.shared.play("levelup", volume: 0.6) }
         for u in sim.soldiers where u.type == t && u.state != .dead {
             guard let n = unitNodes[u.id] else { continue }
             let glow = SKSpriteNode(texture: Art.glow)
@@ -1483,6 +1496,7 @@ final class LocalView {
 
     /// Chạy mô phỏng; vẽ lại nếu đang hiện.
     func update(_ dt: Double, war: Bool, visible: Bool, now: Double, selected: ((SoldierType) -> Bool)? = nil) {
+        onScreen = visible
         sim.step(dt, war: war)
         clock = now
         var alive = Set<Int>()
@@ -1642,6 +1656,7 @@ final class LocalView {
 
     /// Pháp sư: mấy quả cầu lửa từ trời rơi xuống quanh `to` (toạ độ kiểu web, chân mục tiêu), chạm đất thì nổ và cháy một lúc.
     func fireRain(at to: CGPoint, radius: CGFloat, delay: Double = 0) {
+        if onScreen { run(after: delay) { Sound.shared.play("fireball", volume: 0.5, gap: 0.2) } }
         let fire = Art.strip("update010/Effects/Fire/Fire.png", size: 128)
         let boom = Art.strip("update010/Effects/Explosion/Explosions.png", size: 192)
         // Vòng đỏ dưới đất báo vùng trúng lửa.
@@ -1676,6 +1691,7 @@ final class LocalView {
 
     /// Nổ và cháy ở chỗ lửa rơi trúng.
     private func blast(at p: CGPoint, frames: [SKTexture]) {
+        if onScreen { Sound.shared.play("explosion", volume: 0.6, gap: 0.15) }
         let puff = SKSpriteNode(texture: frames[0])
         puff.position = pt(p.x, p.y - 30)
         puff.zPosition = (p.y + 40) / 10
@@ -1693,6 +1709,7 @@ final class LocalView {
 
     /// Tu sĩ hồi máu: vòng sáng xanh lá trên đất và hiệu ứng hồi máu của gói hình ở chỗ Tu sĩ.
     func healGlow(at p: CGPoint, radius: CGFloat, team: TeamColor) {
+        if onScreen { Sound.shared.play("heal", volume: 0.5, gap: 0.4) }
         let ring = SKShapeNode(ellipseOf: CGSize(width: radius * 2, height: radius * 1.1))
         ring.fillColor = SKColor(red: 0.45, green: 1, blue: 0.4, alpha: 0.16)
         ring.strokeColor = SKColor(red: 0.6, green: 1, blue: 0.5, alpha: 0.8)
@@ -1713,6 +1730,7 @@ final class LocalView {
 
     /// Mũi tên bay theo đường cong từ `from` tới `to` (toạ độ kiểu web), xoay theo hướng bay, trúng thì loé sáng.
     func shootArrow(from: CGPoint, to: CGPoint, color team: TeamColor, delay: Double = 0) {
+        if onScreen { run(after: delay) { Sound.shared.play("arrow", volume: 0.35, gap: 0.08) } }
         // Quái ném thuốc nổ thay vì bắn tên.
         let arrow = SKSpriteNode(texture: team == .goblin ? Art.frame("update010/Factions/Goblins/Troops/TNT/Dynamite/Dynamite.png", cols: 6, rows: 1, index: 0)
                                                           : path("free/Units/\(team.asset)_Units/Archer/Arrow.png"))
@@ -1742,6 +1760,12 @@ final class LocalView {
 
     /// Tia chém loé sáng (vệt trắng chéo + hạt vàng) ở chỗ trúng đòn.
     func slash(at p: CGPoint, delay: Double, big: Bool) {
+        if onScreen {
+            swordFlip.toggle()
+            let name = swordFlip ? "sword1" : "sword2"
+            if delay > 0 { run(after: delay) { Sound.shared.play(name, volume: big ? 0.55 : 0.4, gap: 0.09) } }
+            else { Sound.shared.play(name, volume: big ? 0.55 : 0.4, gap: 0.09) }
+        }
         let n = SKNode()
         n.position = pt(p.x, p.y)
         n.zPosition = 1920
@@ -1914,7 +1938,8 @@ final class LocalView {
         let entry = entryPoint(dir.0, dir.1)
         let home = castlePos
         let aTypes = LocalView.spriteTypes(force, max: 14)
-        let nd = min(12, defense)
+        // Lính thủ là lính thật của nước này (kéo tới chỗ bị đánh), không vẽ thêm hình giả.
+        let nd = 0
         let dTypes = (0..<nd).map { LocalView.armyTypes[$0 % 3] }
         let attackers = aTypes.map { soldierSprite(attacker, $0, "run", at: entry) }
         let defenders = dTypes.enumerated().map { i, t -> SKSpriteNode in
@@ -1930,6 +1955,12 @@ final class LocalView {
         b.attackerColor = attacker
         b.defenderStart = defenders.map { CGPoint(x: $0.position.x, y: -$0.position.y) }
         b.pos = attackers.map { _ in entry }
+        // Đường đi trên bản đồ từ mép tới trước cổng thành (vòng qua rừng, núi, nước; không đi xuyên).
+        let g = sim.gate
+        let goalCell = (c: max(0, min(map.cols - 1, Int(g.x))), r: max(0, min(map.rows - 1, Int(g.y) + 2)))
+        b.route = sim.findPath(from: Pt(Double(entry.x) / 64, Double(entry.y) / 64), to: goalCell)
+            .map { CGPoint(x: CGFloat($0.x) * 64, y: CGFloat($0.y) * 64) }
+        b.leg = attackers.map { _ in 0 }
         if let kt = kingType {
             // Vua bên đánh: to gấp 3 lần lính thường, đi đầu đoàn quân.
             let k = soldierSprite(attacker, kt.rawValue, "run", at: entry)
@@ -1991,6 +2022,28 @@ final class LocalView {
         return CGPoint(x: c.x + cos(a) * rr, y: c.y + sin(a) * rr * 0.55 + 20)
     }
 
+    /// Khoảng cách (ô) từ một nhà tới nhà chính: đánh sập từ ngoài vào trong.
+    func distanceFromCastle(_ id: Int) -> Double {
+        guard let sp = spotOf[id] else { return 0 }
+        return hypot(Double(sp.col - castleSpot.col), Double(sp.row - castleSpot.row))
+    }
+
+    /// Chỗ đang bị đánh (ô, toạ độ thực) để lính và Vua nước này kéo tới: trước cổng khi giáp trận, quanh nhà đang bị đánh.
+    func battleFocus(_ battle: Battle) -> Pt {
+        let home = castlePos
+        var p = CGPoint(x: home.x, y: home.y + 190)
+        switch battle.stage {
+        case .king: p = CGPoint(x: home.x, y: home.y + 110)
+        case .castle: p = CGPoint(x: home.x, y: home.y + 120)
+        case let .storage(id), let .building(id):
+            if let q = buildingPoint(id) { p = CGPoint(x: q.x, y: q.y + 60) }
+        default:
+            // Đánh một nhà: ra chặn ở nhà bị nhắm.
+            if battle.kind == .strike, let id = battle.targetId, let q = buildingPoint(id) { p = CGPoint(x: q.x, y: q.y + 60) }
+        }
+        return Pt(Double(p.x) / 64, Double(p.y) / 64)
+    }
+
     /// Vị trí (toạ độ kiểu web) của một công trình theo id.
     private func buildingPoint(_ id: Int) -> CGPoint? {
         guard let sp = spotOf[id] else { return nil }
@@ -2045,6 +2098,14 @@ final class LocalView {
         for (i, s) in b.attackers.enumerated() where !b.fallenA.contains(i) {
             s.isHidden = marching
             if marching { continue }
+            if !leave, b.leg[i] < b.route.count {
+                // Đi theo đường trên bản đồ tới gần thành, rồi mới tách ra vây mục tiêu.
+                let w = b.route[b.leg[i]]
+                let off = CGPoint(x: CGFloat(i % 5 - 2) * 12, y: CGFloat(i / 5 % 3) * 10)
+                if step(s, &b.pos[i], to: CGPoint(x: w.x + off.x, y: w.y + off.y), speed * 1.6 * dt) { b.leg[i] += 1 }
+                setFighting(b, s, i, false, attacker: true)
+                continue
+            }
             let goal: CGPoint
             if leave { goal = b.entry }
             else if let target { goal = siegeSlot(b, i, around: target, radius: radius) }
@@ -2057,8 +2118,17 @@ final class LocalView {
             if !marching {
                 // Vua đi đầu: luôn đứng trước đoàn quân, sát mục tiêu nhất.
                 let c = target ?? CGPoint(x: home.x, y: home.y + 190)
-                let goal = leave ? b.entry : CGPoint(x: c.x - b.side * (target == nil ? 60 : radius * 0.6), y: c.y + (target == nil ? 0 : 40))
-                let arrived = step(k, &b.kingPos, to: goal, speed * 1.05 * dt)
+                var goal = leave ? b.entry : CGPoint(x: c.x - b.side * (target == nil ? 60 : radius * 0.6), y: c.y + (target == nil ? 0 : 40))
+                var onRoute = false
+                if !leave, b.kingLeg < b.route.count {
+                    goal = b.route[b.kingLeg]
+                    onRoute = true
+                }
+                var arrived = step(k, &b.kingPos, to: goal, speed * (onRoute ? 1.7 : 1.05) * dt)
+                if onRoute {
+                    if arrived { b.kingLeg += 1 }
+                    arrived = false
+                }
                 let key = arrived && !leave ? "attack" : "run"
                 if b.kingAnim != key {
                     b.kingAnim = key
@@ -2202,6 +2272,12 @@ final class LocalView {
             for s in attackers { s.run(.sequence([.group([.fadeOut(withDuration: 0.9), .rotate(byAngle: -.pi / 2, duration: 0.9)]), .removeFromParent()])) }
             for s in b.defenders { s.run(.sequence([.wait(forDuration: 1.8), .fadeOut(withDuration: 0.7), .removeFromParent()])) }
             celebrate(at: CGPoint(x: castlePos.x, y: castlePos.y - 80), text: "Đánh lui quân địch!", big: false)
+        case let .struck(kind):
+            let e = b.entry
+            for s in attackers {
+                s.run(.sequence([.wait(forDuration: 0.8), .move(to: pt(e.x, e.y), duration: 2.4), .fadeOut(withDuration: 0.5), .removeFromParent()]))
+            }
+            celebrate(at: CGPoint(x: castlePos.x, y: castlePos.y - 80), text: "Mất \(kind.title)", big: false)
         case let .raided(loot):
             let e = b.entry
             for s in attackers {
@@ -2272,6 +2348,10 @@ private final class LocalBattle {
     var defenderStart: [CGPoint] = []
     /// Vị trí hiện tại (toạ độ kiểu web) của từng lính bên đánh.
     var pos: [CGPoint] = []
+    /// Đường đi trên bản đồ từ mép tới trước cổng thành; chặng đang đi của từng lính và của Vua.
+    var route: [CGPoint] = []
+    var leg: [Int] = []
+    var kingLeg = 0
     var king: SKSpriteNode?
     var kingType = "Warrior"
     var kingPos = CGPoint.zero
