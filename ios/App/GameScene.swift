@@ -238,7 +238,7 @@ final class GameScene: SKScene {
         for lv in locals.values { lv.root.removeFromParent() }
         locals = [:]
         for mc in m.countries {
-            let title = europe.info(mc.code)?.name ?? mc.code
+            let title = mc.goblin ? "Goblin" : (europe.info(mc.code)?.name ?? mc.code)
             if let lv = LocalView(code: mc.code, name: title, color: mc.color, viewer: mc.code == m.viewer) {
                 // Máy: Kỵ thương đi săn, Cung thủ bảo vệ Vua, Kiếm sĩ tuần tra.
                 if mc.code != m.viewer { lv.sim.modes = [.lancer: .fight, .archer: .guardKing] }
@@ -258,7 +258,10 @@ final class GameScene: SKScene {
         pushHUD()
     }
 
-    private func countryName(_ code: String) -> String { europe.info(code)?.name ?? code }
+    private func countryName(_ code: String) -> String {
+        if code == match?.goblin { return "Goblin" }
+        return europe.info(code)?.name ?? code
+    }
 
     /// Ghép bản đồ riêng của 5 nước thành một bản đồ lớn: mỗi nước một ô lưới đặt theo hướng thủ đô so với nước bạn,
     /// các ô sát nhau nên kéo màn hình đi thẳng sang nước kề như cùng một bản đồ.
@@ -329,6 +332,8 @@ final class GameScene: SKScene {
         guard let flow else { return }
         for e in flow.advance(dt * fast) { handle(e) }
         updateArmy()
+        // Quái Goblin đang cướp phá: số quái trên bản đồ theo số quái còn lại.
+        for band in flow.bands { locals[band.target]?.sim.trimRaiders(to: Int(band.count.rounded(.up))) }
         checkHold()
         let simDt = min(0.5, dt * fast * flow.timeScale)
         let viewRect = CGRect(x: cam.position.x - size.width * cam.xScale / 2, y: cam.position.y - size.height * cam.yScale / 2,
@@ -398,6 +403,9 @@ final class GameScene: SKScene {
             locals[b.defender]?.endBattle(result)
             armyPath = []
             switch result {
+            case .conquered where b.defender == match?.goblin:
+                // Nước Goblin không bị loại: tin báo ở sự kiện goblinFell.
+                break
             case .conquered:
                 overview.eliminate(b.defender)
                 eliminatedCodes.insert(b.defender)
@@ -408,6 +416,15 @@ final class GameScene: SKScene {
             case let .raided(loot):
                 onFlash?("\(countryName(b.attacker)) cướp của \(countryName(b.defender)) \(Int(loot.total)) tài nguyên")
             }
+        case let .goblinFell(by, reward):
+            if let g = match?.goblin { locals[g]?.resetTown() }
+            onFlash?("\(countryName(by)) đánh bại Goblin · nhận \(Int(reward.total)) tài nguyên · Goblin xây lại từ đầu")
+        case let .goblinBand(band):
+            locals[band.target]?.goblinRaid(min(Config.goblinBandMax, band.start))
+            if band.target == match?.viewer { onFlash?("👹 \(band.start) quái Goblin kéo tới cướp phá nước bạn!") }
+        case let .goblinBandEnd(band):
+            locals[band.target]?.sim.trimRaiders(to: nil)
+            if band.target == match?.viewer { onFlash?("Quái Goblin rút đi · nước bạn mất \(band.kills) lính") }
         case let .speedup(f, reason):
             onFlash?(reason == .overtime ? "Hết giờ · tua nhanh x\(Int(f)) tới khi còn 1 nước" : "Nước của bạn đã thua · tua nhanh x\(Int(f))")
         case let .over(winner, viewerWon):
@@ -648,6 +665,25 @@ final class GameScene: SKScene {
         flow.addSoldiers(m.viewer, .lancer, 4)
         flow.perform(m.viewer, .build(.storage))
         _ = setStance(st)
+    }
+
+    /// Ảnh kiểm tra: nước Goblin đã xây nhà, có quái; `raid` thì gửi một toán quái sang nước bạn.
+    func demoGoblin(raid: Bool) {
+        guard let m = match, let flow, let g = m.goblin else { return }
+        flow.grant(g, wood: 5000, meat: 5000, gold: 2000, stone: 2000)
+        for k in [BuildingKind.barracks, .archery, .house, .storage, .tower, .monastery] { flow.perform(g, .build(k)) }
+        flow.addSoldiers(g, .warrior, 12)
+        flow.addSoldiers(g, .archer, 4)
+        flow.addSoldiers(g, .lancer, 4)
+        if raid {
+            flow.addSoldiers(m.viewer, .warrior, 4)
+            flow.addSoldiers(m.viewer, .archer, 2)
+            for e in flow.sendGoblinBand(to: m.viewer) { handle(e) }
+            director.takeManual(.country(m.viewer))
+        } else {
+            director.takeManual(.country(g))
+        }
+        pushHUD()
     }
 
     /// Đang có trận thì đưa camera tới nước bị đánh (để chụp ảnh trận).
@@ -1095,7 +1131,7 @@ final class GameScene: SKScene {
             h.timer = "⚔\(clock(flow.time))\(boost)"
             h.barFrac = 1 - flow.remaining / Config.matchSeconds
             h.barWar = true
-            h.barLabel = "CHIẾN TRANH · còn \(flow.alive.count) nước"
+            h.barLabel = "CHIẾN TRANH · còn \(flow.rivals.count) nước"
         case .over:
             h.timer = "Hết trận"
             h.barFrac = 1

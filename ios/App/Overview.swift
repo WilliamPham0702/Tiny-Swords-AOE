@@ -177,15 +177,15 @@ final class OverviewView {
             guard let info = map.info(mc.code) else { continue }
             colors[info.index] = (mc.color.rgb << 8) | 0xFF
             let p = center(info.capital.col, info.capital.row)
-            let castle = SKSpriteNode(texture: Art.texture("free/Buildings/\(mc.color.rawValue)_Buildings/Castle.png"))
+            let castle = SKSpriteNode(texture: Art.texture(LocalView.buildingImage(.castle, 1, mc.color)))
             castle.anchorPoint = CGPoint(x: 0.5, y: 0.15)
-            castle.setScale(0.16)
+            castle.setScale(mc.goblin ? 0.26 : 0.16)
             castle.position = CGPoint(x: p.x, y: p.y - 6)
             castle.zPosition = 10
             root.addChild(castle)
             castles[mc.code] = castle
             let label = SKLabelNode()
-            label.attributedText = Self.text("\(match.viewer == mc.code ? "★ " : "")\(info.name)", 15, match.viewer == mc.code ? UIColor(rgb: 0xFFE066) : .white)
+            label.attributedText = Self.text("\(match.viewer == mc.code ? "★ " : "")\(mc.goblin ? "👹 Goblin" : info.name)", 15, match.viewer == mc.code ? UIColor(rgb: 0xFFE066) : .white)
             label.position = CGPoint(x: p.x, y: p.y + 40)
             label.zPosition = 20
             root.addChild(label)

@@ -9,8 +9,15 @@ enum Art {
     private static var strips: [String: [SKTexture]] = [:]
 
     /// `path` tính từ thư mục Assets, ví dụ "free/Terrain/Tileset/Tilemap_color1.png".
+    /// "file.png#4#0" = khung 0 của dải ảnh 4 khung hàng ngang.
     static func texture(_ path: String) -> SKTexture {
         if let t = cache[path] { return t }
+        let parts = path.split(separator: "#")
+        if parts.count == 3, let cols = Int(parts[1]), let i = Int(parts[2]) {
+            let t = frame(String(parts[0]), cols: cols, rows: 1, index: i)
+            cache[path] = t
+            return t
+        }
         let t = SKTexture(image: image(path))
         t.filteringMode = .nearest
         cache[path] = t
@@ -31,6 +38,18 @@ enum Art {
     static func portrait(_ color: TeamColor, _ unit: String) -> UIImage {
         let key = "portrait-\(color.rawValue)-\(unit)"
         if let i = images[key] { return i }
+        if color == .goblin {
+            // Quái: khung đầu của tấm ảnh lưới, cắt phần giữa.
+            let g = goblinSheet(unit)
+            let full = image(g.path)
+            let s = full.scale
+            let box = CGFloat(g.cell) * (unit == "Lancer" ? 0.62 : 0.5)
+            let rect = CGRect(x: (CGFloat(g.cell) - box) / 2 * s, y: (CGFloat(g.cell) - box) / 2 * s + CGFloat(g.first / g.cols * g.cell) * s,
+                              width: box * s, height: box * s)
+            let out = full.cgImage?.cropping(to: rect).map { UIImage(cgImage: $0, scale: s, orientation: .up) } ?? full
+            images[key] = out
+            return out
+        }
         let size: CGFloat = unit == "Lancer" ? 320 : 192
         let full = image("free/Units/\(color.rawValue)_Units/\(unit)/\(unit)_Idle.png")
         let s = full.scale
@@ -93,6 +112,11 @@ enum Art {
     static func unit(_ color: TeamColor, _ unit: String, _ anim: String) -> Anim {
         let key = "\(color.rawValue)-\(unit)-\(anim)"
         if let a = anims[key] { return a }
+        if color == .goblin {
+            let a = goblinUnit(unit, anim)
+            anims[key] = a
+            return a
+        }
         let size = unit == "Lancer" ? 320 : 192
         let dir = "free/Units/\(color.rawValue)_Units/\(unit)"
         let file: String
@@ -109,6 +133,30 @@ enum Art {
         let a = Anim(frames: strip("\(dir)/\(file).png", size: size), fps: fast ? 12 : anim.hasPrefix("attack") || anim.hasPrefix("Pawn_Interact") ? 10 : 8)
         anims[key] = a
         return a
+    }
+
+    /// Bộ hình quái của nước Goblin: Kiếm sĩ = quái đuốc, Cung thủ = quái ném thuốc nổ, Kỵ thương = quái thùng thuốc nổ,
+    /// dân làng = quái đuốc.
+    static func goblinSheet(_ unit: String) -> (path: String, cols: Int, rows: Int, cell: Int, first: Int) {
+        let g = "update010/Factions/Goblins/Troops"
+        switch unit {
+        case "Archer": return ("\(g)/TNT/Red/TNT_Red.png", 7, 3, 192, 0)
+        case "Lancer": return ("\(g)/Barrel/Red/Barrel_Red.png", 6, 6, 128, 12)
+        default: return ("\(g)/Torch/Red/Torch_Red.png", 7, 5, 192, 0)
+        }
+    }
+
+    private static func goblinUnit(_ unit: String, _ anim: String) -> Anim {
+        let g = goblinSheet(unit)
+        let run = anim == "run" || anim.hasPrefix("Pawn_Run")
+        let hit = anim.hasPrefix("attack") || anim.hasPrefix("Pawn_Interact")
+        let r: ClosedRange<Int>
+        switch unit {
+        case "Archer": r = run ? 7...12 : hit ? 14...20 : 0...5
+        case "Lancer": r = run ? 24...26 : hit ? 30...32 : 18...23
+        default: r = run ? 7...12 : hit ? 14...19 : 0...6
+        }
+        return Anim(frames: grid(g.path, cols: g.cols, rows: g.rows, r), fps: run ? 10 : hit ? 12 : 8)
     }
 
     /// Quái, cừu: "goblin-idle", "goblin-run", "goblin-attack", "sheep", "sheep-move", "sheep-graze",

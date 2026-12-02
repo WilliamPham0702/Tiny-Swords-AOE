@@ -289,6 +289,8 @@ struct GameView: View {
         case "move": model.scene.demoMove()
         case "monkey": await monkey()
         case "defend": model.scene.demoArmy(.defend)
+        case "goblin": model.scene.demoGoblin(raid: false)
+        case "goblinraid": model.scene.demoGoblin(raid: true)
         case "siege", "raid":
             // Vua dẫn quân sang đánh (hoặc cướp) nước gần nhất; vào trận thì đưa camera tới nước bị đánh.
             model.scene.demoArmy(args[i + 1] == "raid" ? .raid : .attack)

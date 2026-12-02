@@ -5,6 +5,16 @@ public struct MatchCountry: Sendable, Equatable {
     public let color: TeamColor
     /// Tốc độ (%), chỉ số ẩn.
     public let speed: Int
+    /// Nước Goblin (nước thứ 6): toàn quái, bị đánh bại thì cho nhiều tài nguyên rồi xây lại từ đầu,
+    /// không tính vào thắng thua.
+    public let goblin: Bool
+
+    public init(code: String, color: TeamColor, speed: Int, goblin: Bool = false) {
+        self.code = code
+        self.color = color
+        self.speed = speed
+        self.goblin = goblin
+    }
 }
 
 public struct MatchSetup: Sendable, Equatable {
@@ -14,6 +24,8 @@ public struct MatchSetup: Sendable, Equatable {
     public let viewer: String
 
     public func country(_ code: String) -> MatchCountry? { countries.first { $0.code == code } }
+    /// Mã nước Goblin trong trận (nil nếu trận không có).
+    public var goblin: String? { countries.first { $0.goblin }?.code }
 }
 
 /// Vị trí địa lý giữa các nước, để mỗi trận bốc các nước gần nhau.
@@ -42,16 +54,22 @@ public func pickNeighbors(_ pool: [String], _ n: Int, _ geo: MatchGeo, _ rand: M
     return picked
 }
 
-/// Tạo một trận: bốc 5 nước (gần nhau nếu có `geo`), gán màu, xáo các mức Tốc độ,
-/// chọn nước cho người chơi (khác nước trận trước).
+/// Tạo một trận: bốc 5 nước (gần nhau nếu có `geo`) và thêm 1 nước Goblin sát bên, gán màu, xáo các mức Tốc độ,
+/// chọn nước cho người chơi (khác nước trận trước, không bao giờ là nước Goblin).
 public func createMatch(seed: UInt32, playable: [String], previousViewer: String? = nil, geo: MatchGeo? = nil) -> MatchSetup {
     let rand = Mulberry32(seed: seed)
     let pool = shuffled(playable, rand)
-    let picked = geo.map { pickNeighbors(pool, Config.matchCountries, $0, rand) } ?? Array(pool.prefix(Config.matchCountries))
+    let n = Config.matchCountries + (pool.count > Config.matchCountries ? 1 : 0)
+    let picked = geo.map { pickNeighbors(pool, n, $0, rand) } ?? Array(pool.prefix(n))
     let speeds = shuffled(Config.speedLevels, rand)
     let colors = TeamColor.allCases
-    let countries = picked.enumerated().map { MatchCountry(code: $1, color: colors[$0], speed: speeds[$0]) }
-    let choices = picked.filter { $0 != previousViewer }
+    let countries = picked.enumerated().map { i, code in
+        i >= Config.matchCountries
+            ? MatchCountry(code: code, color: .goblin, speed: 100, goblin: true)
+            : MatchCountry(code: code, color: colors[i], speed: speeds[i])
+    }
+    let normal = Array(picked.prefix(Config.matchCountries))
+    let choices = normal.filter { $0 != previousViewer }
     let viewer = choices[Int(rand.next() * Double(choices.count))]
     return MatchSetup(seed: seed, countries: countries, viewer: viewer)
 }

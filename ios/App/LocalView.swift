@@ -17,6 +17,8 @@ final class LocalView {
     static let visible: [String: (CGFloat, CGFloat)] = [
         "Castle": (312, 208), "House1": (112, 157), "House2": (128, 155), "House3": (122, 135),
         "Barracks": (184, 187), "Archery": (183, 179), "Tower": (120, 184), "Monastery": (160, 265), "Fort": (114, 183), "Storage": (112, 157),
+        // Nước Goblin: tháp gỗ (khung 256 x 192), nhà quái (128 x 192).
+        "GTower": (130, 155), "GHouse": (113, 145),
     ]
 
     let code: String
@@ -275,7 +277,6 @@ final class LocalView {
 
     private func drawTown(_ rand: Mulberry32) {
         let cap = map.capital
-        let b = "free/Buildings/\(color.rawValue)_Buildings"
         castleSpot = (cap.col, cap.row)
         claim(cap.col, cap.row, 3, 2, pad: 1)
         claimYard(castleSpot, true)
@@ -287,7 +288,9 @@ final class LocalView {
         castleNode.addChild(castleHalo)
         dropShadow(p.x, p.y, 3, in: castleNode)
         castleEffects(p)
-        castle = still(path("\(b)/Castle.png"), p.x, p.y, origin: CGPoint(x: 0.5, y: 0.9), scale: LocalView.castleScale, in: castleNode)
+        // Nước Goblin: thành chính là tháp gỗ quái, phóng to cho bằng thành thường.
+        castle = still(path(LocalView.buildingImage(.castle, 1, color)), p.x, p.y, origin: CGPoint(x: 0.5, y: 0.9),
+                       scale: LocalView.castleScale * (color == .goblin ? 1.6 : 1), in: castleNode)
         castleTorches(p)
         castleStars.zPosition = 1885
         root.addChild(castleStars)
@@ -390,7 +393,7 @@ final class LocalView {
             castleLevel = town.castleLevel
             updateLabel()
             // Thành to dần theo cấp (luôn to hơn mọi nhà khác).
-            let s = LocalView.castleScaleAt(castleLevel)
+            let s = LocalView.castleScaleAt(castleLevel) * (color == .goblin ? 1.6 : 1)
             castle?.run(.sequence([.scale(to: s * 1.08, duration: 0.15), .scale(to: s, duration: 0.25)]))
             placeCastleStars()
             applyCastleLevel()
@@ -694,7 +697,7 @@ final class LocalView {
         } else {
             dropShadow(x, q.y, CGFloat(fp.0), in: n)
         }
-        let sc = buildingScale(img) * (b.kind == .house ? 1 : 1 + 0.06 * CGFloat(b.level - 1))
+        let sc = buildingScale(color == .goblin ? LocalView.goblinKey(b.kind) : img) * (b.kind == .house ? 1 : 1 + 0.06 * CGFloat(b.level - 1))
         let sprite = still(path(LocalView.buildingImage(b.kind, b.level, color)), x, q.y, origin: CGPoint(x: 0.5, y: 0.92), scale: sc, in: n)
         if b.kind == .fort && color == .black {
             sprite.color = SKColor(white: 0.25, alpha: 1)
@@ -717,7 +720,7 @@ final class LocalView {
         let stars = SKSpriteNode(texture: Art.stars(b.level))
         stars.anchorPoint = CGPoint(x: 0.5, y: 0)
         stars.setScale(1.6)
-        let visibleH = (LocalView.visible[img]?.1 ?? sprite.size.height / sc) * sc
+        let visibleH = (LocalView.visible[color == .goblin ? LocalView.goblinKey(b.kind) : img]?.1 ?? sprite.size.height / sc) * sc
         stars.position = pt(x, q.y - visibleH * 0.92 - 4)
         stars.zPosition = 1880
         n.addChild(stars)
@@ -757,6 +760,17 @@ final class LocalView {
 
     /// Ảnh công trình theo màu đội (Đồn gác dùng tháp của bộ Knights; đội đen dùng tháp xanh tô tối).
     static func buildingImage(_ kind: BuildingKind, _ level: Int, _ color: TeamColor) -> String {
+        if color == .goblin {
+            // Nước Goblin: toàn nhà quái. Tháp gỗ là dải 4 khung (256 x 192): lấy khung 0.
+            let g = "update010/Factions/Goblins/Buildings"
+            switch kind {
+            case .house, .storage, .monastery: return "\(g)/Wood_House/Goblin_House.png"
+            case .castle, .fort: return "\(g)/Wood_Tower/Wood_Tower_Red.png#4#0"
+            case .barracks: return "\(g)/Wood_Tower/Wood_Tower_Purple.png#4#0"
+            case .archery: return "\(g)/Wood_Tower/Wood_Tower_Yellow.png#4#0"
+            case .tower: return "\(g)/Wood_Tower/Wood_Tower_Blue.png#4#0"
+            }
+        }
         switch kind {
         case .fort: return "update010/Factions/Knights/Buildings/Tower/Tower_\(color == .black ? "Blue" : color.rawValue).png"
         case .storage: return "free/Buildings/\(color.rawValue)_Buildings/House1.png"
@@ -766,6 +780,13 @@ final class LocalView {
         case .archery: return "free/Buildings/\(color.rawValue)_Buildings/Archery.png"
         case .tower: return "free/Buildings/\(color.rawValue)_Buildings/Tower.png"
         case .monastery: return "free/Buildings/\(color.rawValue)_Buildings/Monastery.png"
+        }
+    }
+
+    static func goblinKey(_ kind: BuildingKind) -> String {
+        switch kind {
+        case .house, .storage, .monastery: return "GHouse"
+        default: return "GTower"
         }
     }
 
@@ -1482,7 +1503,7 @@ final class LocalView {
             let a = u.swing > 0 ? (u.type == .warrior && u.hits % 2 == 0 ? "attack2" : "attack") : u.moving ? "run" : "idle"
             key = "\(t)-\(a)"
             anim = Art.unit(color, t, a)
-            if u.type == .lancer { scale = 0.55 }
+            if u.type == .lancer && color != .goblin { scale = 0.55 }
             if u.kind == .king { scale *= 2 }
         }
         let dead = u.state == .dead || u.inside
@@ -1557,7 +1578,9 @@ final class LocalView {
 
     /// Mũi tên bay theo đường cong từ `from` tới `to` (toạ độ kiểu web), xoay theo hướng bay, trúng thì loé sáng.
     func shootArrow(from: CGPoint, to: CGPoint, color team: TeamColor, delay: Double = 0) {
-        let arrow = SKSpriteNode(texture: path("free/Units/\(team.rawValue)_Units/Archer/Arrow.png"))
+        // Quái ném thuốc nổ thay vì bắn tên.
+        let arrow = SKSpriteNode(texture: team == .goblin ? Art.frame("update010/Factions/Goblins/Troops/TNT/Dynamite/Dynamite.png", cols: 6, rows: 1, index: 0)
+                                                          : path("free/Units/\(team.asset)_Units/Archer/Arrow.png"))
         arrow.setScale(0.55)
         arrow.position = pt(from.x, from.y)
         arrow.zPosition = 1900
@@ -2041,6 +2064,25 @@ final class LocalView {
         b.king?.removeFromParent()
         b.bar?.removeFromParent()
         b.clash.removeFromParent()
+    }
+
+    /// Nước Goblin bị đánh bại: dỡ hết nhà, xây lại từ đầu (thành chính giữ chỗ cũ).
+    func resetTown() {
+        for (id, have) in buildingNodes {
+            have.node.removeFromParent()
+            if let sp = spotOf.removeValue(forKey: id), let b = built.removeValue(forKey: id) {
+                let fp = LocalView.footprint[LocalView.footKey(b.kind)]!
+                unclaim(sp.col, sp.row, fp.0, fp.1, pad: 1)
+            }
+        }
+        buildingNodes = [:]
+        lifted = nil
+        celebrate(at: CGPoint(x: castlePos.x, y: castlePos.y - 90), text: "Goblin xây lại từ đầu", big: true)
+    }
+
+    /// Quái Goblin kéo sang cướp phá nước này.
+    func goblinRaid(_ n: Int) {
+        for _ in 0..<max(0, n) { sim.addRaider() }
     }
 
     func eliminate() {

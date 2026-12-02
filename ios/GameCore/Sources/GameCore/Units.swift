@@ -69,6 +69,8 @@ public final class SimUnit {
     public var working = 0.0
     /// Chỗ đang đi tới (để không tính lại đường mỗi khung).
     public var goal: Pt?
+    /// Quái của nước Goblin sang cướp phá: đi khắp nước, đánh ai gặp; chết là mất hẳn (không hồi sinh).
+    public var raider = false
 
     init(id: Int, kind: UnitKind, type: SoldierType?, x: Double, y: Double, hp: Double, wait: Double) {
         self.id = id
@@ -450,6 +452,34 @@ public final class LocalSim {
         make(.goblin, nil, Double(col) + 0.5 + (rand.next() - 0.5), Double(row) + 0.5 + (rand.next() - 0.5), SIM.goblinHp)
     }
 
+    /// Quái Goblin kéo sang cướp phá: xuất hiện ở rìa lãnh thổ (ô xa thành nhất trong vài ô bốc ngẫu nhiên).
+    @discardableResult
+    public func addRaider() -> SimUnit? {
+        guard !ownCells.isEmpty else { return nil }
+        func far(_ c: (c: Int, r: Int)) -> Double { hypot(Double(c.c - castle.col), Double(c.r - castle.row)) }
+        var best = ownCells[Int(rand.next() * Double(ownCells.count))]
+        for _ in 0..<8 {
+            let c = ownCells[Int(rand.next() * Double(ownCells.count))]
+            if far(c) > far(best) { best = c }
+        }
+        let u = make(.goblin, nil, Double(best.c) + 0.5 + (rand.next() - 0.5) * 0.6, Double(best.r) + 0.5 + (rand.next() - 0.5) * 0.6, SIM.goblinHp)
+        u.raider = true
+        u.home = u.pos
+        return u
+    }
+
+    /// Quái cướp phá còn sống.
+    public var raiders: Int { units.filter { $0.raider && $0.state != .dead }.count }
+
+    /// Bớt quái cướp phá còn `n` con (nil = rút hết).
+    public func trimRaiders(to n: Int?) {
+        let live = units.filter { $0.raider && $0.state != .dead }
+        let drop = live.count - (n ?? 0)
+        guard drop > 0 else { return }
+        let gone = Set(live.suffix(drop).map(\.id))
+        units.removeAll { gone.contains($0.id) }
+    }
+
     @discardableResult
     public func addSheep(_ col: Int, _ row: Int) -> SimUnit {
         make(.sheep, nil, Double(col) + 0.5 + (rand.next() - 0.5) * 1.5, Double(row) + 0.5 + (rand.next() - 0.5), 1)
@@ -467,17 +497,19 @@ public final class LocalSim {
             u.moving = false
             if u.state == .dead {
                 u.wait -= dt
-                if u.wait <= 0 { respawn(u) }
+                if u.wait <= 0 && !u.raider { respawn(u) }
                 continue
             }
             switch u.kind {
             case .sheep: stepSheep(u, dt)
-            case .goblin: stepGoblin(u, dt)
+            case .goblin: if u.raider { stepRaider(u, dt) } else { stepGoblin(u, dt) }
             case .king: stepKing(u, dt, war)
             case .soldier: stepSoldier(u, dt, war)
             case .villager: stepVillager(u, dt)
             }
         }
+        // Quái cướp phá chết thì nằm một lúc rồi mất hẳn.
+        units.removeAll { $0.raider && $0.state == .dead && $0.wait < SIM.goblinRespawn - 2 }
     }
 
     private func byId(_ id: Int?) -> SimUnit? {
@@ -619,6 +651,32 @@ public final class LocalSim {
             u.target = nil
             u.cheer = 0.8
         }
+    }
+
+    /// Quái cướp phá: thấy lính, Vua, dân là xông vào đánh; không thấy ai thì đi lung tung khắp nước.
+    private func stepRaider(_ u: SimUnit, _ dt: Double) {
+        var t = byId(u.target)
+        if let tt = t, tt.state == .dead || tt.inside || dist(tt.pos, u.pos) > SIM.goblinSight * 2 { t = nil }
+        if t == nil {
+            t = nearest(u, .soldier, SIM.goblinSight + 1) ?? nearest(u, .king, SIM.goblinSight + 1) ?? nearest(u, .villager, SIM.goblinSight + 1)
+        }
+        u.target = t?.id
+        if let t {
+            u.state = .fight
+            u.path = []
+            if dist(u.pos, t.pos) > SIM.reach { moveTo(u, t.pos, SIM.goblinSpeed, dt, free: true) } else { attack(u, t, SIM.goblinHit) }
+            return
+        }
+        u.state = .patrol
+        if !u.path.isEmpty {
+            followPath(u, SIM.goblinSpeed * 0.8, dt)
+            return
+        }
+        // Tới chỗ khác trong nước: ưu tiên quanh thành và nơi dân làm việc.
+        guard !ownCells.isEmpty else { return }
+        let goal = rand.next() < 0.4 ? (c: castle.col, r: castle.row + 2) : ownCells[Int(rand.next() * Double(ownCells.count))]
+        let p = findPath(from: u.pos, to: goal)
+        u.path = p.isEmpty ? [Pt(Double(goal.c) + 0.5, Double(goal.r) + 0.5)] : p
     }
 
     private func stepGoblin(_ u: SimUnit, _ dt: Double) {
