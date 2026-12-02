@@ -627,6 +627,8 @@ final class UnitsTests: XCTestCase {
         XCTAssertTrue(snowed)
         let frozen = gobs.filter { $0.frozen > 0 }
         XCTAssertFalse(frozen.isEmpty)
+        // Phù thuỷ gọi tuyết lại mỗi 3 giây, nên gỡ nó đi để băng tan đúng hạn.
+        s.removeSoldier(.witch)
         let spots = frozen.map { ($0, $0.x, $0.y) }
         for _ in 0..<10 { s.step(0.1, war: false) }
         for (g, x, y) in spots where g.frozen > 0 {
@@ -711,7 +713,8 @@ final class UnitsTests: XCTestCase {
 
     func testOrderedSoldiersGoToTappedSpotAndStay() throws {
         let (s, m) = try sim()
-        for t in SoldierType.allCases { s.addSoldier(t); s.addSoldier(t) }
+        // Kịch bản cũ (5 loại gốc): thêm Phù thuỷ làm đám lính chen quanh ô đích, không phải lỗi lệnh.
+        for t in SoldierType.allCases where t != .witch { s.addSoldier(t); s.addSoldier(t) }
         let cap = m.capital
         // Ô đi được cách thành vài ô.
         var goal = (c: cap.col, r: cap.row + 4)
