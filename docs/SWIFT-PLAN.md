@@ -1,5 +1,7 @@
 # Kế hoạch bản Swift (iOS) kèm web
 
+> Lịch sử (30/11/2026). Trạng thái hiện tại: xem `docs/STATUS.md`.
+
 Cập nhật: 30/11/2026 22:00. Nhánh làm việc: `AOE`. Bản cũ (Phaser, chơi kiểu TikTok live) đứng yên ở nhánh `Live`.
 
 ## Quyết định đã chốt

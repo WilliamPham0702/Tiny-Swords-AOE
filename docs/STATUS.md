@@ -1,0 +1,156 @@
+# Trạng thái dự án (bàn giao)
+
+Cập nhật: 02/12/2026, 15:40 giờ Việt Nam. Bản mới nhất: **iOS v0.9.1 build 86** (PR #24, đã gộp vào `main`).
+
+File này là nguồn chính để làm tiếp. Đọc file này trước, rồi mới tới `docs/PLAN.md`. Phần lớn `docs/PLAN.md` ghi thời bản web/TikTok LIVE (30/11/2026) và đã cũ. `docs/SWIFT-PLAN.md` và `docs/PLAN-huong-moi.md` chỉ là lịch sử.
+
+## 1. Game là gì (hướng hiện tại)
+
+- Game chiến thuật kiểu Age of Empires, **chơi thật trên iPhone/iPad** (viết bằng Swift + SpriteKit). **Đã bỏ hẳn TikTok LIVE** (không người xem, không tim, quà, donate).
+- Người chơi điều khiển **1 nước** đánh các nước còn lại (máy). Mỗi trận có 5 nước thường bốc từ 15 nước châu Âu, thêm **1 nước Goblin** (nước thứ 6).
+- Nhịp ván: 10 phút chuẩn bị (đủ nhà, lính cơ bản), rồi chiến tranh. Khoảng 30 phút xong ván. Hết 30 phút thì tua nhanh x20 tới khi còn 1 nước thường.
+- Bản web (Phaser/TypeScript trong `src/`) **dừng ở trạng thái trước khi viết Swift**. Người dùng chọn làm iOS trước; bản web sẽ chuyển theo đợt khi xong mốc lớn (chưa làm).
+
+## 2. Quy tắc làm việc (người dùng đã chốt, bắt buộc)
+
+- **Trả lời bằng tiếng Việt.**
+- **Nhánh:**
+  - `AOE` là nhánh làm việc.
+  - `main` chỉ đổi qua PR từ `AOE`.
+  - **`Live` là bản backup đứng yên, không bao giờ sửa.** Artifact Live https://claude.ai/artifact/CJbG4zJvfrkrURFDxvzgUV cũng không sửa.
+  - `update-game-plan` và `m0-foundation` là nhánh cũ thời web.
+- **Luôn tự đẩy code lên GitHub** sau mỗi phần xong, không cần hỏi. Sau khi CI xanh thì tạo PR `AOE` → `main` và **tự merge** (không cần hỏi). Không đẩy thẳng lên `main`.
+- **Nhận task thì làm ngay**, tự làm hết các bước rồi báo. Nếu thay đổi làm game khác đi thì báo người dùng.
+- **Tự build và gửi IPA sau mỗi thay đổi** (không cần hỏi, GitHub Actions miễn phí vì repo đang public).
+  - Tên file: `TinySwordsAOE-v<version>-b<build>.ipa`, ví dụ `TinySwordsAOE-v0.9.1-b86.ipa`.
+  - Lấy version và build trong `update.json` trên nhánh `ci-screens`.
+  - Ghi rõ version trong tin nhắn.
+  - Mỗi lần đổi game thì tăng `MARKETING_VERSION` trong `ios/project.yml`. Build = số lần chạy CI.
+- **Thẻ câu hỏi bấm chọn:** luôn có lựa chọn cuối "Khác (tôi tự nhập)", và hỏi tới khi chốt.
+- Người dùng chơi bằng IPA chưa ký, cài qua LiveContainer/SideStore trên iPhone và iPad.
+
+## 3. Build, kiểm thử, lấy IPA
+
+- Máy của Claude là Linux, không có Swift/Xcode (tải toolchain bị chặn). **Mọi build và `swift test` chạy trên GitHub Actions macOS:** workflow `iOS` (`.github/workflows/ios.yml`), chạy khi đẩy lên `AOE` hoặc `main`.
+- **Các bước CI:**
+  1. `ios/scripts/prepare.sh`: giải nén ảnh từ `Resources/*.zip` vào `ios/Assets`.
+  2. XcodeGen.
+  3. `swift test` cho `GameCore`.
+  4. Build cho Simulator.
+  5. Chụp ảnh iPhone với từng chế độ `-demo`: `army build upgrade train unit jobs region zoomback move defend siege raid goblin goblinraid`.
+  6. Build IPA chưa ký.
+  7. Bài thử `-demo monkey` trên iPad giả lập (chạm khắp nơi để bắt lỗi văng).
+  8. Đẩy ảnh, log, IPA, `update.json` lên nhánh **`ci-screens`**.
+- **Đọc kết quả:**
+  - Trạng thái CI: `gh api repos/WilliamPham0702/Tiny-Swords-AOE/commits/<sha>/check-runs`
+  - Ảnh: `gh api "repos/.../contents/iphone-goblin.png?ref=ci-screens" -H "Accept: application/vnd.github.raw" > x.png`
+  - IPA: `TinySwordsAOE-unsigned.ipa?ref=ci-screens`
+  - Tải file artifact zip **không được** (host blob bị chặn), nên đọc qua nhánh `ci-screens`.
+- `gh pr` không chạy được (GraphQL bị chặn). Dùng REST:
+  - Tạo PR: `gh api repos/.../pulls --input pr.json`
+  - Merge: `gh api -X PUT repos/.../pulls/N/merge -f merge_method=merge`
+- Nếu CI hỏng ngay mà không có log: xem annotations, có thể do giới hạn chi tiêu GitHub (đã xảy ra khi repo private).
+
+## 4. Cấu trúc code iOS (`ios/`)
+
+- `GameCore/` (Swift Package, logic thuần, có test `GameRulesTests.swift`, `LocalMapTests.swift`):
+  - `Config.swift`: mọi thông số (thời gian, năng suất, máu, thưởng Goblin…) và `TeamColor`.
+  - `Match.swift`: tạo trận (5 nước gần nhau + 1 Goblin).
+  - `Flow.swift`: diễn biến trận: kinh tế, máy xây, trận đánh (`Battle`, `SiegeStage`), Cướp, thế trận (`Stance`), bảo vệ nước khác, nước Goblin, toán quái (`GoblinBand`).
+  - `Kingdom.swift`: công trình, cấp, luyện lính, nâng cấp loại lính, nhà kho (`Stock`, `deposit`, `reconcile`), AI xây.
+  - `Units.swift`: mô phỏng trên bản đồ riêng: lính, Vua, dân, quái, cừu, quái cướp phá (`raider`), vòng phòng thủ.
+  - `Europe.swift`, `LocalMap.swift`, `Continent.swift`, `Terrain.swift`: bản đồ châu Âu, thế giới, bản đồ riêng từng nước (dữ liệu JSON trong `Resources/`, chép từ `src/data/` lúc build).
+  - `Director.swift`: camera. Camera không tự chuyển nước, chỉ người chơi kéo.
+- `App/`:
+  - `GameScene.swift`: ghép mọi thứ, xử lý sự kiện trận, HUD, chạm, các hàm `demo*`.
+  - `LocalView.swift`: vẽ bản đồ riêng: nhà, lính, trận đánh, nhà kho, hình Goblin.
+  - `Art.swift`: nạp ảnh, cắt khung. Có hình quái cho nước Goblin.
+  - `Overview.swift`, `WorldDetail.swift`: bản đồ thế giới, 5 mức zoom.
+  - `TinySwordsApp.swift`: SwiftUI HUD, các bảng, chế độ `-demo`.
+  - `UISkin.swift`: khung gỗ, giấy, ruy băng Tiny Swords.
+  - `Updater.swift`: nút Cài đặt và cập nhật.
+
+## 5. Tính năng đã xong (đừng làm lại)
+
+| Bản | PR | Nội dung chính |
+|---|---|---|
+| 0.2.0 | #5–#8 | Khung SpriteKit, GameCore port từ web, CI, gửi IPA, nút Cài đặt |
+| (b3x–4x) | #9–#16 | Xây và thăng cấp nhà, chọn lính và chạm bản đồ để ra lệnh, bản đồ thế giới 5 mức zoom vẽ bằng tile, thành chính có sao, camera đứng yên, HUD gọn kiểu game, ván 30 phút |
+| 0.3.0 | #17 | Dời thành, mua lính (thanh trượt), nâng cấp theo loại lính, hào quang Vua |
+| 0.4.0 | #18 | Vàng, đá, dân làng chia việc, chế độ chiến tranh |
+| 0.5.0 | #19 | Thành cấp 10, lính không giới hạn, chế độ lính (Chiến đấu / Bảo vệ Vua / Tuần tra), qua biên giới |
+| 0.7.0 | #20 | 5 bản đồ riêng ghép liền mạch, HUD một hàng, thế trận ⚔️, bảo vệ nước khác (gửi 1/3 lính) |
+| 0.7.1 | #21 | Sửa văng trên iPad (nhãn đếm ngược luyện lính rỗng), thêm bài thử iPad trên CI |
+| 0.8.0 | #22 | Thắng khi giết Vua và phá nhà chính; Vua dẫn quân; Cướp; Nhà kho; Phòng thủ nhiều vòng; Tuần tra khắp nước |
+| 0.9.0 | #23 | Nước Goblin thứ 6 |
+| 0.9.1 | #24 | Nhà chính Goblin là nhà quái lớn; nước Goblin không có trại quái hoang |
+
+## 6. Luật game đã chốt
+
+**Bắt đầu trận và kinh tế**
+- Mỗi nước bắt đầu với 1 thành chính, 2 nhà dân, không lính. 200 gỗ, 120 thịt.
+- Mọi nước cùng tốc độ. Mỗi trận người chơi được một nước khác trận trước.
+- Dân = tổng cấp nhà dân, tối đa 30. Tài nguyên: gỗ, thịt, vàng, đá. Dân tự chia việc hoặc người chơi chia.
+- **Nhà kho:**
+  - Dân bỏ tài nguyên vào kho trước, mỗi cấp chứa 2000. Kho đầy mới bỏ vào nhà chính.
+  - Tiêu tiền thì rút ở nhà chính trước.
+  - Kho bị phá thì mất đúng số đang chứa.
+
+**Công trình**
+- Thành chính tối đa cấp 10. Sao tối đa 5; từ 6 sao thì sao đỏ.
+- Mỗi cấp thành mở một loại nhà:
+  - Cấp 2: Trường bắn
+  - Cấp 3: Tháp canh
+  - Cấp 4: Tu viện
+  - Cấp 5: Đồn gác
+- Số nhà mỗi loại bằng cấp thành. Riêng nhà dân bằng cấp thành + 2.
+- Nhà mới luôn cấp 1, chạm nhà để thăng cấp. Cấp nhà không bị cấp thành giới hạn.
+- Giữ rồi kéo để dời nhà. Phá nhà được hoàn tiền đủ.
+
+**Lính**
+- Kiếm sĩ, Cung thủ, Kỵ thương. Không giới hạn số lính.
+- Nâng cấp theo loại (như nghiên cứu), dùng vàng và đá.
+- Chế độ mỗi loại: Chiến đấu / Bảo vệ Vua / Tuần tra.
+- Sao lính tối đa 3. Vua tối đa 10 sao.
+
+**Chiến tranh (v0.8.0)**
+- **Một nước chỉ bị loại khi bị giết Vua VÀ phá sập nhà chính.** Thứ tự trận: lính thủ, rồi Vua, rồi nhà chính. Đánh không lại thì bị đánh lui, không ai bị loại.
+- **Tấn công:** Vua dẫn quân.
+  - Không chọn lính thì kéo 2/3 lính.
+  - Chọn lính rồi chạm nhà nước khác thì đánh (hoặc cướp) với đúng các loại lính đó.
+- **Cướp:** phá nhà kho nước kia, mang toàn bộ tài nguyên trong kho về.
+- **Phòng thủ:** lính đứng nhiều vòng quanh thành, thủ +25%.
+- **Tuần tra:** lính đi khắp đất nước.
+- Chạm nhà chính nước khác để chọn Tấn công / Cướp / Bảo vệ (gửi 1/3 lính sang).
+
+**Nước Goblin (v0.9.0)**
+- Toàn hình quái:
+  - Kiếm sĩ là quái đuốc.
+  - Cung thủ là quái ném thuốc nổ.
+  - Kỵ thương là quái thùng thuốc nổ.
+  - Nhà là nhà quái và tháp gỗ.
+  - Nhà chính là nhà quái lớn.
+- Xây, ra lính như máy thường. **Không đi chiếm nước khác.** Người chơi không bao giờ là nước Goblin.
+- **Bị đánh bại:** bên thắng nhận 4000 gỗ, 3000 thịt, 1500 vàng, 1500 đá. Nước Goblin xây lại từ đầu tới hết trận.
+- **Không tính thắng thua:** còn 1 nước thường là hết trận. Máy hay nhắm vào nước Goblin để lấy tài nguyên.
+- **Toán quái:** từ phút 2, cứ 45 giây gửi một toán (nửa số quái ở nhà, tối đa 8) sang một nước, đánh lính ở nhà nước đó 60 giây. Mỗi lính quái giết được thì nước Goblin thêm 1 quái.
+- Nước Goblin không có trại quái hoang. 5 nước kia vẫn có 2 trại, lính săn quái lấy thịt.
+
+**Giao diện**
+- Camera không tự chuyển nước. HUD gọn, kiểu game pixel (dùng ảnh UI Tiny Swords, không dùng bảng hệ thống).
+- Đồng hồ đếm lên. Nút quà để thử (cộng tài nguyên).
+
+## 7. Việc còn mở / đang chờ
+
+1. **Chờ người dùng xác nhận trên máy thật (v0.9.1):**
+   - Nhà chính Goblin to vừa chưa: ảnh CI bị hiệu ứng lên cấp che.
+   - Quái cướp phá trông thế nào: chúng vào từ rìa đất nước, ảnh CI chưa bắt được.
+   - Quái có quá mạnh không: trong ảnh thử, 8 quái giết hết 6 lính trong khoảng 20 giây. Muốn chỉnh thì sửa `Config.goblin*`.
+2. **Bản web** chưa chuyển các tính năng iOS (từ 0.2.0 trở đi). Làm theo đợt khi người dùng muốn.
+3. **Bản đồ thế giới đợt 2:** thêm nước chơi được ngoài châu Âu (mỗi nước cần bản đồ riêng). Chưa bắt đầu.
+4. **Chế độ Online / 1v1, 2v2, 3v3, menu đăng nhập** (ý tưởng cũ trong `docs/PLAN-huong-moi.md`): chưa làm, chưa chốt.
+5. **License Tiny Swords:** được dùng trong game thương mại, không được phân phối lại asset. Repo hiện đang **public** để CI macOS miễn phí; người dùng đã chọn vậy. Nhắc lại nếu sắp phát hành.
+
+## 8. Prompt để tiếp tục ở tài khoản / phiên khác
+
+> Tôi đang làm game Tiny-Swords-AOE (iOS, Swift + SpriteKit), repo GitHub `WilliamPham0702/Tiny-Swords-AOE`, nhánh làm việc `AOE`. Đọc `CLAUDE.md` và `docs/STATUS.md` trên nhánh `AOE` trước khi làm gì. Trả lời bằng tiếng Việt. Không bao giờ sửa nhánh `Live`. Làm xong phần nào thì tự đẩy lên `AOE`, chờ CI xanh, tạo PR vào `main` và tự merge, rồi gửi IPA có ghi version/build. Thẻ câu hỏi luôn có lựa chọn cuối "Khác (tôi tự nhập)".

@@ -1,6 +1,8 @@
 # Tiny-Swords-AOE
 
-Game chiến thuật kiểu Age of Empires trên bản đồ lục địa, người xem tương tác qua TikTok LIVE.
+Game chiến thuật kiểu Age of Empires cho iOS (Swift + SpriteKit, thư mục `ios/`). **Trạng thái hiện tại và luật game: xem [`docs/STATUS.md`](docs/STATUS.md).**
+
+> Phần dưới mô tả bản web cũ (Phaser, thời TikTok LIVE), giữ lại để tham khảo. Hướng TikTok LIVE đã bỏ.
 
 ## Cơ cấu một trận
 

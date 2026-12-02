@@ -1,5 +1,7 @@
 # Kế hoạch hướng mới (từ nhánh main, 30/11/2026)
 
+> Lịch sử (30/11/2026). Trạng thái hiện tại: xem `docs/STATUS.md`.
+
 > Ghi chú: file này là kế hoạch một phiên khác đã ghi lên `main` lúc 21:45 ngày 30/11/2026, khi tưởng đã mất mã nguồn. Mã nguồn đầy đủ thực ra nằm ở nhánh `Live`/`AOE` (thư mục `src/`). Kế hoạch chính vẫn là `docs/PLAN.md`.
 
 Cập nhật: 30/11/2026
