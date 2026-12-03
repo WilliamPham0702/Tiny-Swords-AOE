@@ -38,6 +38,7 @@ final class GameRulesTests: XCTestCase {
         }
         // Luật trận đã khác bản web (xây dựng, ra lính theo công trình): chỉ kiểm trận kết thúc đúng cách.
         let flow = MatchFlow(setup: match, travelTiles: path, rand: Mulberry32(seed: match.seed ^ 0x5EED))
+        flow.setWar(true)  // Chiến tranh bật: nước máy đánh nhau như cũ.
         var ends = 0
         var i = 0
         var logged = 0
@@ -252,6 +253,7 @@ final class GameRulesTests: XCTestCase {
     func testAutoStanceFollowsStrength() {
         let match = createMatch(seed: 7, playable: playableCountries.map(\.code))
         let flow = MatchFlow(setup: match, travelTiles: { _, _ in 400 }, rand: Mulberry32(1))
+        flow.setWar(true)  // Chiến tranh bật: nước máy đánh nhau như cũ.
         let rivals = flow.rivals.filter { $0 != match.viewer }
         guard rivals.count >= 2 else { return }
         let strong = rivals[0], weak = rivals[1]
@@ -301,6 +303,7 @@ final class GameRulesTests: XCTestCase {
         let match = createMatch(seed: 7, playable: playableCountries.map(\.code))
         let g = match.goblin!
         let flow = MatchFlow(setup: match, travelTiles: { _, _ in 400 }, rand: Mulberry32(1))
+        flow.setWar(true)  // Chiến tranh bật: nước máy đánh nhau như cũ.
         flow.economy[g]!.warriors = 12
         for c in flow.rivals { flow.economy[c]!.warriors = 2 }
         var started: GoblinBand?

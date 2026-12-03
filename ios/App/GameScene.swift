@@ -851,7 +851,7 @@ final class GameScene: SKScene {
             return "⚔️ Vua dẫn \(who) đánh sập \(k.title) của \(countryName(target)) rồi kéo quân về"
         }
         switch st {
-        case .auto: return "🤖 Tự động · nước yếu thì phòng thủ, nước mạnh thì đi đánh chiếm"
+        case .auto: return "🤖 Chiến tranh · khi bật chiến tranh thì đánh phá nước khác, từ ngoài vào trong"
         case .attack: return "⚔️ Vua dẫn \(who) đánh \(target.map(countryName) ?? "nước gần nhất") · giết Vua, phá nhà chính"
         case .raid: return "💰 Vua dẫn \(who) đi cướp \(target.map(countryName) ?? "nước gần nhất") · phá nhà kho, mang tài nguyên về"
         case .patrol: return "🚩 Tuần tra · lính đi khắp đất nước"
@@ -879,10 +879,10 @@ final class GameScene: SKScene {
     /// Bật / tắt chế độ chiến tranh của nước bạn.
     func toggleWar() -> String? {
         guard let m = match, let flow, flow.alive.contains(m.viewer), flow.phase != .over else { return nil }
-        let on = !flow.warMode.contains(m.viewer)
-        flow.setWarMode(m.viewer, on)
+        let on = !flow.warOn
+        flow.setWar(on)
         pushHUD()
-        return on ? "⚔️ Chế độ chiến tranh: sắp đánh nước gần nhất" : "Tắt chế độ chiến tranh"
+        return on ? "⚔️ Chiến tranh bật: các nước Chiến tranh đánh phá nhau, từ ngoài vào trong" : "Tắt chiến tranh: không đánh nhau mới nữa"
     }
 
     /// Về nước mình (camera về bản đồ nước bạn).
@@ -1256,7 +1256,7 @@ final class GameScene: SKScene {
             let jobs = e.jobs()
             h.jobs = Job.allCases.map { jobs[$0] ?? 0 }
             h.jobsAuto = e.jobPlan == nil
-            h.warOn = flow.warMode.contains(me)
+            h.warOn = flow.warOn
             h.stance = flow.stance(me)
             h.guarding = flow.guards[me]
             h.guardingName = flow.guards[me].map(countryName) ?? ""

@@ -665,7 +665,7 @@ struct StancePicker: View {
         case .raid: return "Vua dẫn toàn bộ lính phá nhà kho \(h.attackName.isEmpty ? "nước gần nhất" : h.attackName), mang tài nguyên về"
         case .patrol: return "Lính đi khắp đất nước"
         case .defend: return "Lính đứng nhiều vòng quanh nhà chính, thủ mạnh hơn 25%"
-        case .auto: return "Nước yếu thì phòng thủ, nước mạnh thì tự đi đánh chiếm nước khác"
+        case .auto: return "Khi bật Chiến tranh (nút ⚔️ trên thanh), nước này đánh phá nước khác từ ngoài vào trong"
         }
     }
 }

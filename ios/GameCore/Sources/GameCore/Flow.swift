@@ -172,12 +172,12 @@ public enum BattleResult: Sendable, Equatable {
 /// Thế trận của một nước (nút ⚔️): Tấn công kéo 100% lính đi đánh, Tuần tra như thường, Phòng thủ giữ lính quanh thành.
 public enum Stance: String, CaseIterable, Sendable, Codable {
     case attack, raid, patrol, defend
-    /// Tự động: nước đang yếu thì Phòng thủ, nước mạnh thì đi đánh chiếm nước khác. Mặc định của các nước máy.
+    /// Chiến tranh (trước là Tự động): khi công tắc Chiến tranh bật thì nước này đánh phá nước khác, từ ngoài vào trong. Mặc định của các nước máy.
     case auto
 
     public var title: String {
         switch self {
-        case .auto: return "Tự động"
+        case .auto: return "Chiến tranh"
         case .attack: return "Tấn công"
         case .raid: return "Cướp"
         case .patrol: return "Tuần tra"
@@ -237,6 +237,8 @@ public final class MatchFlow {
     private var aiTimer = 0.0
     /// Nước bật chế độ chiến tranh (thế Tấn công).
     public private(set) var warMode: Set<String> = []
+    /// Công tắc Chiến tranh (toàn ván): khi bật, các nước đang ở thế Chiến tranh đánh phá lẫn nhau, từ ngoài vào trong.
+    public private(set) var warOn = false
     /// Thế trận từng nước (mặc định Tuần tra).
     public private(set) var stances: [String: Stance] = [:]
     /// Nước bị chọn để tấn công (chạm nhà chính nước đó, chọn Tấn công).
@@ -374,6 +376,12 @@ public final class MatchFlow {
     /// Chế độ chiến tranh: nước này chủ động đánh nước gần nhất (đang chuẩn bị thì vào chiến tranh luôn).
     public func setWarMode(_ code: String, _ on: Bool) {
         setStance(code, on ? .attack : .patrol)
+    }
+
+    /// Bật/tắt Chiến tranh toàn ván. Bật: nước Chiến tranh (thế Tự động) bắt đầu đánh nhau; tắt: ngừng đánh mới.
+    public func setWar(_ on: Bool) {
+        warOn = on
+        if !on { gap = max(gap, 30) }
     }
 
     /// Thế trận đã chọn. Nước máy mặc định Tự động, người chơi mặc định Tuần tra.
@@ -556,6 +564,8 @@ public final class MatchFlow {
         // Máy tự chọn bên đánh trong các nước máy (người chơi tự quyết đi đánh bằng nút ⚔️).
         // Nước Goblin không đi chiếm nước khác (chỉ đi cướp phá bằng các toán quái).
         // Người chơi chọn Tự động thì cũng được máy cho đi đánh khi nước mạnh.
+        // Chỉ đánh nhau khi công tắc Chiến tranh bật (hoặc người chơi chủ động đi đánh).
+        guard warOn || forced != nil else { gap = 30; return }
         let ais = rivals.filter { $0 != setup.viewer || stance($0) == .auto }
         guard !ais.isEmpty || forced != nil else { gap = 30; return }
         // Tự động: nước mạnh đi đánh chiếm, nước yếu ở nhà phòng thủ.
@@ -1025,6 +1035,7 @@ public struct MatchSnapshot: Codable, Sendable {
     public var workerTimer: [String: Double]
     public var aiTimer: Double
     public var warMode: Set<String>
+    public var warOn: Bool? = nil
     public var stances: [String: Stance]
     public var attackTarget: [String: String]
     public var guards: [String: String]
@@ -1047,7 +1058,7 @@ extension MatchFlow {
     public func snapshot() -> MatchSnapshot {
         var s = MatchSnapshot(setup: setup, phase: phase, time: time, timeScale: timeScale, alive: alive, strength: strength,
                       economy: economy, towns: towns, battle: battle, eliminated: eliminated, gap: gap, growth: growth,
-                      workerTimer: workerTimer, aiTimer: aiTimer, warMode: warMode, stances: stances,
+                      workerTimer: workerTimer, aiTimer: aiTimer, warMode: warMode, warOn: warOn, stances: stances,
                       attackTarget: attackTarget, guards: guards, attackTypes: attackTypes, lossAcc: lossAcc,
                       warWait: warWait, bands: bands, bandTimer: bandTimer, bandId: bandId, goblinFalls: goblinFalls,
                       speeds: speeds, rng: rand.state)
@@ -1072,6 +1083,7 @@ extension MatchFlow {
         workerTimer = s.workerTimer
         aiTimer = s.aiTimer
         warMode = s.warMode
+        warOn = s.warOn ?? false
         stances = s.stances
         attackTarget = s.attackTarget
         guards = s.guards
