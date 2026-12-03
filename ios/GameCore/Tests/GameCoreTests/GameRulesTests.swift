@@ -362,13 +362,15 @@ final class GameRulesTests: XCTestCase {
         let loot = flow.towns[foe]!.stored(store.id).total
         let myBefore = flow.economy[me]!
         let foeBefore = flow.economy[foe]!
+        // Kho cứ nhận tài nguyên trong lúc quân hành quân, nên chặn trên là sức chứa kho.
+        let cap = flow.towns[foe]!.storeCapacity(store.id)
         flow.setStance(me, .raid, target: foe)
         var result: BattleResult?
         for _ in 0..<4000 where result == nil { for e in flow.advance(0.25) { if case let .battleEnd(_, r) = e { result = r } } }
         guard case let .raided(got)? = result else { return XCTFail("không cướp được: \(String(describing: result))") }
         // Cướp được phần đang nằm trong kho (nước kia vẫn tiêu dần trong lúc quân hành quân).
         XCTAssertGreaterThan(got.total, 0)
-        XCTAssertLessThanOrEqual(got.total, loot + 2000)
+        XCTAssertLessThanOrEqual(got.total, cap + 0.01)
         XCTAssertNil(flow.towns[foe]!.buildings.first { $0.id == store.id })
         XCTAssertTrue(flow.alive.contains(foe))
         let myGain = (flow.economy[me]!.wood + flow.economy[me]!.meat + flow.economy[me]!.gold + flow.economy[me]!.stone)
