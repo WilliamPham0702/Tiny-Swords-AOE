@@ -2233,8 +2233,9 @@ final class LocalView {
             if let p = buildingPoint(id) {
                 target = CGPoint(x: p.x, y: p.y + 10)
                 radius = 90
-                hp = battle.storeHP / max(1, battle.storeMax)
-                showDamage(id, hp: hp)
+                let frac = battle.storeHP / max(1, battle.storeMax)
+                hp = frac
+                showDamage(id, hp: frac)
             }
         default: break
         }
