@@ -94,6 +94,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 | 0.15.2 | AOE | Đang có trận thì không tua (x1); quân chỉ đi trên đất hai nước đánh nhau; nhà sập thành phế tích; nút 🏡 mở danh sách nhà luyện lính, 🏠 về nước mình |
 | 0.15.3 | AOE | Tách nút: 🏠 về nước mình, 🏡 mở danh sách nhà luyện lính |
 | 0.15.4 | AOE | Nhà cách nhau ít nhất 2 ô; danh sách nhà đã xây hiện icon nhà như chip lính, chạm để mở bảng luyện lính |
+| 0.15.5 | AOE | Danh sách nhà đã xây (🏡) là cột icon dọc giống cột lính, chạm để mở bảng luyện lính |
 
 ## 6. Luật game đã chốt
 
@@ -191,7 +192,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 - Ván đã kết thúc thì xoá file lưu. File: `Application Support/tiny-swords-aoe-save.json`.
 
 **Giao diện**
-- Nút 🗡️ mở menu lính (chọn, ra lệnh, thế trận). Nút 🏡 (v0.15.2) mở danh sách nhà đã xây có luyện lính (doanh trại, trường bắn, tu viện) để mua lính tiếp; mỗi nhà là một icon, chạm vào để mở bảng luyện lính của nhà đó (v0.15.4). Nút 🏠 về nước mình.
+- Nút 🗡️ mở menu lính (chọn, ra lệnh, thế trận). Nút 🏡 (v0.15.2) mở danh sách nhà đã xây có luyện lính (doanh trại, trường bắn, tu viện) để mua lính tiếp; mỗi nhà là một icon xếp dọc ở cột như cột lính (v0.15.5), chạm vào để mở bảng luyện lính của nhà đó. Nút 🏠 về nước mình.
 - **Khoảng cách nhà (v0.15.4):** mỗi nhà chiếm vùng đệm 2 ô quanh chân, nên hai nhà không đặt sát nhau.
 - Camera không tự chuyển nước. HUD gọn, kiểu game pixel (dùng ảnh UI Tiny Swords, không dùng bảng hệ thống).
 - Đồng hồ đếm lên. Nút quà để thử (cộng tài nguyên).
