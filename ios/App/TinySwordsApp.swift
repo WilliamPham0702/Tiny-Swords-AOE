@@ -145,7 +145,7 @@ struct GameView: View {
     /// Bề rộng màn hình (đo từ HUD): mọi bảng gỗ bị chặn không rộng hơn, để không đẩy cả giao diện lệch ra hai mép.
     @State private var screenW: CGFloat = 390
 
-    private var panelOpen: Bool { showBuild || showTrainHouses || model.upgrade != nil || model.unitPanel != nil || model.jobsOpen || model.foreign != nil }
+    private var panelOpen: Bool { showBuild || model.upgrade != nil || model.unitPanel != nil || model.jobsOpen || model.foreign != nil }
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -179,6 +179,7 @@ struct GameView: View {
                         StancePicker(model: model)
                             .transition(.move(edge: .leading).combined(with: .opacity))
                     } else if model.hud.canCommand && !panelOpen && (showArmy || model.hud.pick != nil) { ArmyBar(model: model) }
+                    else if showTrainHouses && !panelOpen { HouseBar(model: model) { showTrainHouses = false } }
                     Spacer(minLength: 0)
                     // Bản đồ nhỏ mở từ nút bản đồ ở thanh dưới (cạnh cài đặt).
                     if mapOpen && !panelOpen {
@@ -192,13 +193,6 @@ struct GameView: View {
             .frame(width: g.size.width, height: g.size.height)
             .onAppear { screenW = g.size.width }
             .onChange(of: g.size.width) { _, w in screenW = w }
-            }
-            if showTrainHouses {
-                TrainHousesPanel(model: model, onGoHome: { showTrainHouses = false; model.goHome() }) { showTrainHouses = false }
-                    .frame(maxWidth: max(200, screenW - 12))
-                    .padding(.horizontal, 6)
-                    .padding(.bottom, 4)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             flashLayer
             if showBuild {
@@ -890,51 +884,41 @@ struct ArmyBar: View {
 
 /// Bảng xây dựng (nút búa): chỉ các loại nhà xây mới. Nhà chưa mở thì khóa, ghi cần Thành cấp mấy.
 /// Nâng cấp thì chạm thẳng vào từng nhà trên bản đồ.
-/// Các nhà đã xây có luyện lính (doanh trại, trường bắn, tu viện): chạm để mở bảng luyện lính của nhà đó.
-struct TrainHousesPanel: View {
+/// Cột icon các nhà đã xây có luyện lính (🏡), xếp dọc giống cột chọn lính. Chạm một nhà để mở bảng luyện lính của nhà đó.
+struct HouseBar: View {
     @ObservedObject var model: GameModel
-    let onGoHome: () -> Void
-    let onClose: () -> Void
+    let onDone: () -> Void
 
     var body: some View {
-        let h = model.hud
-        let rows = h.build.filter { !$0.isNew && $0.kind.trains }
-        GamePanel(title: "Nhà đã xây", team: h.myTeam, onClose: onClose) {
-            VStack(spacing: 6) {
-                Button(action: onGoHome) {
-                    Text("🏠 Về nhà chính")
-                        .font(.system(size: 14, weight: .heavy, design: .rounded))
-                        .frame(maxWidth: .infinity)
+        let rows = model.hud.build.filter { !$0.isNew && $0.kind.trains }
+        VStack(spacing: 5) {
+            ForEach(rows) { row in
+                Button {
+                    if case let .upgrade(id) = row.action { model.upgrade = UpgradeTarget(id: id) }
+                    onDone()
+                } label: {
+                    Image(uiImage: Art.image(row.image))
+                        .interpolation(.none)
+                        .resizable()
+                        .scaledToFit()
+                        .padding(5)
+                        .frame(width: 46, height: 46)
+                        .background(SkinView(skin: .paper, px: 0.16))
                 }
-                .buttonStyle(GameButtonStyle())
-                if rows.isEmpty {
-                    PaperCard {
-                        Text("Chưa có doanh trại, trường bắn hay tu viện. Xây trước rồi quay lại đây để luyện lính.")
-                            .font(.system(size: 13, weight: .bold, design: .rounded))
-                            .foregroundStyle(Ink.dark)
-                    }
-                } else {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 62), spacing: 6)], spacing: 6) {
-                        ForEach(rows) { row in
-                            Button {
-                                if case let .upgrade(id) = row.action { model.upgrade = UpgradeTarget(id: id) }
-                                onClose()
-                            } label: {
-                                Image(uiImage: Art.image(row.image))
-                                    .interpolation(.none)
-                                    .resizable()
-                                    .scaledToFit()
-                                    .padding(6)
-                                    .frame(width: 54, height: 54)
-                                    .background(SkinView(skin: .paper, px: 0.16))
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(row.name)
-                        }
-                    }
-                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(row.name)
+            }
+            if rows.isEmpty {
+                Text("Chưa có nhà luyện lính")
+                    .font(.system(size: 10, weight: .black, design: .rounded))
+                    .foregroundStyle(Ink.dark)
+                    .multilineTextAlignment(.center)
+                    .frame(width: 70)
+                    .padding(6)
+                    .background(SkinView(skin: .paper, px: 0.16))
             }
         }
+        .padding(.leading, 4)
     }
 }
 
