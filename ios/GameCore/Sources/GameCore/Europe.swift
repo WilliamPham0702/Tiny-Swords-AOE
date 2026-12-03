@@ -164,7 +164,7 @@ public final class EuropeMap {
     }
 
     /// Đường đi ngắn nhất (BFS 4 hướng) qua các ô đi được, gồm cả hai đầu; nil nếu không tới được.
-    public func findPath(from: (col: Int, row: Int), to: (col: Int, row: Int)) -> [(col: Int, row: Int)]? {
+    public func findPath(from: (col: Int, row: Int), to: (col: Int, row: Int), within: ((Int, Int) -> Bool)? = nil) -> [(col: Int, row: Int)]? {
         let start = from.row * cols + from.col
         let goal = to.row * cols + to.col
         guard inside(from.col, from.row), inside(to.col, to.row) else { return nil }
@@ -179,7 +179,7 @@ public final class EuropeMap {
             let c = i % cols, r = i / cols
             for (dc, dr) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
                 let nc = c + dc, nr = r + dr
-                guard isWalkable(nc, nr) else { continue }
+                guard isWalkable(nc, nr), within?(nc, nr) ?? true else { continue }
                 let n = nr * cols + nc
                 if prev[n] != -2 { continue }
                 prev[n] = i

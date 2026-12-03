@@ -90,6 +90,8 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 | 0.13.0 | #27 | Đánh đúng 1 nhà rồi về; thế Tự động (yếu thủ, mạnh đánh); phá từ ngoài vào trong; cả nước dồn về chỗ bị đánh; âm thanh |
 | 0.14.0 | AOE | Pháp sư đổi về hình Tu sĩ gốc, có lửa trên đầu; thêm Phù thuỷ (gọi tuyết đóng băng quái, hết băng quái mất máu) |
 | 0.15.0 | AOE | Tấn công/cướp kéo 100% lính; sửa đánh 1 nhà đi nhầm vào nhà chính; nhà bị đánh hiện hư hại (tối, khói, lửa, nứt) rồi mới sập; tuần tra xếp hàng vòng quanh thành; Phù thuỷ đóng băng cả lính nước địch khi đánh; Pháp sư lửa thấp hơn; cờ trên thành chính; chế độ Thám hiểm; đổi tên Tự động thành Chiến tranh (công tắc bật/tắt) |
+| 0.15.1 | AOE | Pháp sư có 🔥 trên đầu; tuần tra chia đội bảo vệ nhà chính và đội duyệt binh đi hàng dọc theo tuyến quanh nước |
+| 0.15.2 | AOE | Đang có trận thì không tua (x1); quân chỉ đi trên đất hai nước đánh nhau; nhà sập thành phế tích; nút 🏠 mở danh sách nhà luyện lính |
 
 ## 6. Luật game đã chốt
 
@@ -117,7 +119,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 - Kiếm sĩ, Cung thủ, Kỵ thương, **Tu sĩ, Pháp sư, Phù thuỷ** (v0.12.0, Phù thuỷ v0.14.0). Không giới hạn số lính.
 - **Tu viện** luyện Tu sĩ; từ Tu viện cấp 2 luyện thêm Pháp sư và Phù thuỷ. Tu viện vẫn cộng sức mạnh như cũ.
   - **Tu sĩ:** không đánh. Thấy quân mình (lính, Vua, dân) bị thương gần đó thì tới gần, mỗi 1,8 giây hồi 22% máu cho mọi quân mình trong bán kính 2,6 ô (có vòng sáng xanh và hiệu ứng hồi máu). Trong trận đánh nước: mỗi Tu sĩ làm quân bên mình chết chậm đi 8% (tối đa gấp đôi).
-  - **Pháp sư:** dùng đúng hình Tu sĩ gốc (không nhuộm màu) và có ngọn lửa cháy ngay dưới hàng ngôi sao trên đầu để khác Tu sĩ. Đứng xa 3,2 ô, mỗi 2,4 giây gọi lửa từ trời rơi xuống, nổ và cháy, trúng mọi quái trong bán kính 1,6 ô. Trong trận đánh nước: sức đánh 1,6 lính chuẩn.
+  - **Pháp sư:** dùng đúng hình Tu sĩ gốc (không nhuộm màu) và có biểu tượng 🔥 trên đầu (cùng chỗ với ❄️ của Phù thuỷ) để khác Tu sĩ. Đứng xa 3,2 ô, mỗi 2,4 giây gọi lửa từ trời rơi xuống, nổ và cháy, trúng mọi quái trong bán kính 1,6 ô. Trong trận đánh nước: sức đánh 1,6 lính chuẩn.
   - **Phù thuỷ:** dùng đúng hình Tu sĩ gốc, có bông ❄️ trên đầu. Đứng xa 3,2 ô, mỗi 3 giây gọi tuyết rơi xuống chỗ quái, mọi quái trong bán kính 1,8 ô bị **đóng băng 4 giây**: đứng yên, không đánh. Hết băng, quái mất 30% máu tối đa (có thể chết và tính là hạ quái). Phù thuỷ không gây sát thương trực tiếp. Trong trận đánh nước: sức đánh 1,2 lính chuẩn; mỗi phù thuỷ làm sức đánh của bên địch giảm theo tỉ lệ số quái (tối đa giảm 60%), và lính địch đứng trong tầm tuyết mất máu dần.
   - Giá: Tu sĩ 60 gỗ, 80 thịt; Pháp sư 90 gỗ, 70 thịt; Phù thuỷ 80 gỗ, 90 thịt. Nâng cấp bằng vàng, đá như các loại khác.
   - Thanh chọn quân chỉ hiện ô Tu sĩ, Pháp sư, Phù thuỷ khi đã có.
@@ -141,6 +143,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
   - **Đánh 1 nhà (v0.13.0, sửa v0.15.0):** chạm một nhà **không phải nhà chính** của nước khác → "Đánh nhà này": quân đánh lính thủ rồi chỉ đánh sập **đúng nhà đó** (không đi tới Vua hay thành chính), xong kéo quân về và trở lại Tuần tra. Nước kia không bị loại. Giới hạn 150 giây như cướp.
   - **Chỉ khi chạm nhà chính** và chọn Tấn công mới là đánh chiếm cả nước (luật bị loại ở trên).
   - Quân đi theo đường đi thật trên bản đồ (né nước, nhà), không đi xuyên.
+  - **Đường hành quân (v0.15.2):** quân chỉ đi trên đất của hai nước đang đánh nhau (từ thủ đô bên tấn công tới thủ đô bên thủ), không đi xuyên nước thứ ba.
 - **Đánh từ ngoài vào trong (v0.13.0):** khi chiếm cả nước, nhà xa thành chính nhất sập trước, thành chính cuối cùng (thay cho thứ tự "nhà bắn ra trước").
 - **Bị tấn công thì cả nước dồn về (v0.13.0):** mọi lính ở nhà và Vua của nước bị đánh kéo tới chỗ đang bị đánh, đánh tới chết hoặc tới khi đuổi được giặc. Không còn hình lính thủ giả.
 - **Chiến tranh (đổi tên từ Tự động, v0.15.0):** mặc định của mọi nước máy. Người chơi chọn được Chiến tranh (🤖) trong nút thế trận; mặc định người chơi vẫn là Tuần tra.
@@ -149,8 +152,13 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
   - Nước yếu (sức mạnh dưới 95% trung bình các nước thường còn sống) thì Phòng thủ; nước mạnh thì đi đánh chiếm nước khác.
 - **Cướp:** phá nhà kho nước kia, mang toàn bộ tài nguyên trong kho về.
 - **Phòng thủ:** lính đứng nhiều vòng quanh thành, thủ +25%.
-- **Tuần tra (v0.15.0):** lính tuần tra xếp thành một hàng duyệt binh vòng quanh thành chính, cách đều nhau, rồi đi theo vòng để giữ đất nước. Nếu không đủ chỗ vòng trong đất mình thì quay về kiểu tuần tra ngẫu nhiên cũ.
-- **Hư hại công trình (v0.15.0):** nhà đang bị đánh tối dần, có khói, lửa và vết nứt tăng dần, rồi mới sập. Hết trận thì các dấu hiệu được gỡ bỏ.
+- **Tuần tra (v0.15.0, sửa v0.15.1):** lính tuần tra chia hai nhóm.
+  - **Đội bảo vệ nhà chính:** 1/3 lính tuần tra (tối đa 4) đứng quanh thành chính, không đi đâu.
+  - **Đội duyệt binh:** phần còn lại đi thành một hàng dọc, cách nhau khoảng 0,9 ô, theo một tuyến vòng qua các điểm xa nhất của đất nước (8 hướng từ thành). Không phải vòng tròn quanh thành.
+  - Không đủ đường để nối tuyến thì quay về kiểu tuần tra ngẫu nhiên cũ.
+- **Hư hại công trình (v0.15.0):** nhà đang bị đánh tối dần, có khói, lửa và vết nứt tăng dần, rồi mới sập.
+- **Nhà sập thành phế tích (v0.15.2):** nhà bị đánh sập trong trận không biến mất: nằm lại thành phế tích (tối, xẹp, mờ) tới hết ván. Thành chính sập vẫn đổ bẹp như cũ.
+- **Đang có trận thì không tua (v0.15.2):** khi có trận đánh, tốc độ tối đa x1 để xem đánh nhau cho rõ. Hết trận thì nút tốc độ trở lại như cũ.
 - **Cờ và công trình (v0.15.0):** mỗi thành chính có cờ đội vẫy trên mái để nhận ra nước trên bản đồ.
 - Chạm nhà chính nước khác để chọn Tấn công / Cướp / Bảo vệ (gửi 1/3 lính sang).
 
@@ -181,6 +189,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 - Ván đã kết thúc thì xoá file lưu. File: `Application Support/tiny-swords-aoe-save.json`.
 
 **Giao diện**
+- Nút 🗡️ mở menu lính (chọn, ra lệnh, thế trận). Nút 🏠 (v0.15.2) mở danh sách nhà đã xây có luyện lính (doanh trại, trường bắn, tu viện) để mua lính tiếp, kèm dòng về nhà chính.
 - Camera không tự chuyển nước. HUD gọn, kiểu game pixel (dùng ảnh UI Tiny Swords, không dùng bảng hệ thống).
 - Đồng hồ đếm lên. Nút quà để thử (cộng tài nguyên).
 

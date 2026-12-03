@@ -436,7 +436,7 @@ final class LocalView {
         // Công trình đã bị phá: đánh nhau thì sập đổ có lửa, còn lại gỡ hình ngay; rồi trả chỗ.
         let ids = Set(town.buildings.map(\.id))
         for (id, have) in buildingNodes where !ids.contains(id) {
-            if fight != nil { collapse(have.node, remove: true) } else { have.node.removeFromParent() }
+            if fight != nil { collapse(have.node, remove: false); makeRuin(have.node) } else { have.node.removeFromParent() }
             buildingNodes[id] = nil
             if let sp = spotOf.removeValue(forKey: id), let b = built.removeValue(forKey: id) {
                 let fp = LocalView.footprint[LocalView.footKey(b.kind)]!
@@ -988,6 +988,16 @@ final class LocalView {
             .fadeOut(withDuration: 0.6),
             .removeFromParent(),
         ]))
+    }
+
+    /// Nhà sập trong trận thì không mất: thành phế tích (tối, xẹp, mờ) nằm lại tới hết ván.
+    private func makeRuin(_ n: SKNode) {
+        func tint(_ node: SKNode) {
+            if let s = node as? SKSpriteNode { s.color = SKColor(red: 0.2, green: 0.17, blue: 0.15, alpha: 1); s.colorBlendFactor = 0.75 }
+            node.children.forEach(tint)
+        }
+        tint(n)
+        n.run(.sequence([.wait(forDuration: 1.0), .fadeAlpha(to: 0.7, duration: 0.4)]))
     }
 
     /// Cửa mở: ô cửa tối mở ra rồi đóng lại, kèm chút bụi (toạ độ kiểu web, chân cửa).
@@ -1629,17 +1639,16 @@ final class LocalView {
             n.load.isHidden = load == nil
         }
         n.load.position = CGPoint(x: 0, y: u.kind == .soldier ? 40 : 34)
-        // Pháp sư: ngọn lửa cháy trên đầu (để khác Tu sĩ). Quái đang bị băng: phủ màu xanh băng.
+        // Pháp sư: biểu tượng 🔥 trên đầu (để khác Tu sĩ), đặt cùng chỗ với ❄️ của Phù thuỷ. Quái đang bị băng: phủ màu xanh băng.
         if u.type == .mage, u.kind == .soldier, n.node.childNode(withName: "fx-fire") == nil {
-            // Ngọn lửa ngay dưới hàng ngôi sao, trên đầu.
-            let fire = Art.strip("free/Particle_FX/Fire_01.png", size: 64)
-            let flame = SKSpriteNode(texture: fire[0])
+            let flame = SKLabelNode(text: "🔥")
             flame.name = "fx-fire"
-            flame.position = CGPoint(x: 0, y: 34)
-            flame.setScale(0.5)
+            flame.fontSize = 20
+            flame.verticalAlignmentMode = .center
+            flame.position = CGPoint(x: 0, y: 62)
             flame.zPosition = 5
             n.node.addChild(flame)
-            flame.run(.repeatForever(.animate(with: fire, timePerFrame: 0.08)))
+            flame.run(.repeatForever(.sequence([.scale(to: 1.15, duration: 0.4), .scale(to: 0.9, duration: 0.4)])))
         }
         if u.type == .witch, u.kind == .soldier, n.node.childNode(withName: "fx-snow") == nil {
             // Bông tuyết xoay nhẹ trên đầu Phù thuỷ.
