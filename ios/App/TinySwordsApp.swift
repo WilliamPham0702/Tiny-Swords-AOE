@@ -139,11 +139,13 @@ struct GameView: View {
     @State private var showSettings = false
     @State private var showBuild = false
     @State private var showArmy = false
+    /// Nút 🏠: danh sách nhà đã xây để luyện lính (và về nhà chính).
+    @State private var showTrainHouses = false
     @State private var mapOpen = false
     /// Bề rộng màn hình (đo từ HUD): mọi bảng gỗ bị chặn không rộng hơn, để không đẩy cả giao diện lệch ra hai mép.
     @State private var screenW: CGFloat = 390
 
-    private var panelOpen: Bool { showBuild || model.upgrade != nil || model.unitPanel != nil || model.jobsOpen || model.foreign != nil }
+    private var panelOpen: Bool { showBuild || showTrainHouses || model.upgrade != nil || model.unitPanel != nil || model.jobsOpen || model.foreign != nil }
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -190,6 +192,13 @@ struct GameView: View {
             .frame(width: g.size.width, height: g.size.height)
             .onAppear { screenW = g.size.width }
             .onChange(of: g.size.width) { _, w in screenW = w }
+            }
+            if showTrainHouses {
+                TrainHousesPanel(model: model, onGoHome: { showTrainHouses = false; model.goHome() }) { showTrainHouses = false }
+                    .frame(maxWidth: max(200, screenW - 12))
+                    .padding(.horizontal, 6)
+                    .padding(.bottom, 4)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             flashLayer
             if showBuild {
@@ -335,7 +344,7 @@ struct GameView: View {
                 }
             }
         }
-        func closeAll() { showBuild = false; showArmy = false; mapOpen = false; model.upgrade = nil; model.unitPanel = nil
+        func closeAll() { showBuild = false; showArmy = false; showTrainHouses = false; mapOpen = false; model.upgrade = nil; model.unitPanel = nil
             model.jobsOpen = false; model.foreign = nil; model.stanceOpen = false; model.scene.select(nil) }
         model.gift()
         log("start \(model.scene.view?.bounds.debugDescription ?? "-")")
@@ -416,7 +425,7 @@ struct GameView: View {
                 .accessibilityLabel("Chế độ chiến tranh")
             }
             Spacer(minLength: 0)
-            IconButton(size: 34, action: { model.goHome() }) {
+            IconButton(size: 34, action: { showBuild = false; showArmy = false; showTrainHouses.toggle() }) {
                 Image(systemName: "house.fill").font(.system(size: 15, weight: .bold)).outlined()
             }
             .accessibilityLabel("Về nước mình")
@@ -877,6 +886,49 @@ struct ArmyBar: View {
 
 /// Bảng xây dựng (nút búa): chỉ các loại nhà xây mới. Nhà chưa mở thì khóa, ghi cần Thành cấp mấy.
 /// Nâng cấp thì chạm thẳng vào từng nhà trên bản đồ.
+/// Các nhà đã xây có luyện lính (doanh trại, trường bắn, tu viện): chạm để mở bảng luyện lính của nhà đó.
+struct TrainHousesPanel: View {
+    @ObservedObject var model: GameModel
+    let onGoHome: () -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        let h = model.hud
+        let rows = h.build.filter { !$0.isNew && $0.kind.trains }
+        GamePanel(title: "Nhà đã xây", team: h.myTeam, onClose: onClose) {
+            VStack(spacing: 6) {
+                Button(action: onGoHome) {
+                    Text("🏠 Về nhà chính")
+                        .font(.system(size: 14, weight: .heavy, design: .rounded))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(GameButtonStyle())
+                if rows.isEmpty {
+                    PaperCard {
+                        Text("Chưa có doanh trại, trường bắn hay tu viện. Xây trước rồi quay lại đây để luyện lính.")
+                            .font(.system(size: 13, weight: .bold, design: .rounded))
+                            .foregroundStyle(Ink.dark)
+                    }
+                } else {
+                    ForEach(rows) { row in
+                        Button {
+                            if case let .upgrade(id) = row.action { model.upgrade = UpgradeTarget(id: id) }
+                            onClose()
+                        } label: {
+                            HStack {
+                                Text(row.name).font(.system(size: 14, weight: .heavy, design: .rounded))
+                                Spacer(minLength: 4)
+                                Text("Luyện lính ›").font(.system(size: 13, weight: .bold, design: .rounded))
+                            }
+                        }
+                        .buttonStyle(GameButtonStyle())
+                    }
+                }
+            }
+        }
+    }
+}
+
 struct BuildPanel: View {
     @ObservedObject var model: GameModel
     let onClose: () -> Void

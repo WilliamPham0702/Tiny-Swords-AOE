@@ -372,7 +372,9 @@ final class GameScene: SKScene {
         let key = "\(a)>\(b)"
         if let p = pathCache[key] { return p }
         guard let ia = europe.info(a), let ib = europe.info(b) else { return [] }
-        let p = europe.findPath(from: ia.capital, to: ib.capital) ?? [ia.capital, ib.capital]
+        // Quân chỉ đi trên đất của hai nước đang đánh nhau (không xuyên nước thứ ba).
+        let both: (Int, Int) -> Bool = { [europe] c, r in europe.countryAt(c, r) == ia.index || europe.countryAt(c, r) == ib.index }
+        let p = europe.findPath(from: ia.capital, to: ib.capital, within: both) ?? europe.findPath(from: ia.capital, to: ib.capital) ?? [ia.capital, ib.capital]
         pathCache[key] = p
         return p
     }
@@ -385,13 +387,15 @@ final class GameScene: SKScene {
         now += dt
         if let at = nextMatchAt, now >= at { newMatch() }
         guard let flow else { return }
-        for e in flow.advance(dt * fast) { handle(e) }
+        // Đang có trận: không tua (tối đa x1) để xem đánh nhau cho rõ.
+        let speed = flow.battle != nil ? min(fast, 1.0) : fast
+        for e in flow.advance(dt * speed) { handle(e) }
         updateArmy()
         overview.tickFog(dt)
         // Quái Goblin đang cướp phá: số quái trên bản đồ theo số quái còn lại.
         for band in flow.bands { locals[band.target]?.sim.trimRaiders(to: Int(band.count.rounded(.up))) }
         checkHold()
-        let simDt = min(0.5, dt * fast * flow.timeScale)
+        let simDt = min(0.5, dt * speed * flow.timeScale)
         let viewRect = CGRect(x: cam.position.x - size.width * cam.xScale / 2, y: cam.position.y - size.height * cam.yScale / 2,
                               width: size.width * cam.xScale, height: size.height * cam.yScale)
         for (code, lv) in locals {

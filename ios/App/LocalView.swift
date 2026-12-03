@@ -436,7 +436,7 @@ final class LocalView {
         // Công trình đã bị phá: đánh nhau thì sập đổ có lửa, còn lại gỡ hình ngay; rồi trả chỗ.
         let ids = Set(town.buildings.map(\.id))
         for (id, have) in buildingNodes where !ids.contains(id) {
-            if fight != nil { collapse(have.node, remove: true) } else { have.node.removeFromParent() }
+            if fight != nil { collapse(have.node, remove: false); makeRuin(have.node) } else { have.node.removeFromParent() }
             buildingNodes[id] = nil
             if let sp = spotOf.removeValue(forKey: id), let b = built.removeValue(forKey: id) {
                 let fp = LocalView.footprint[LocalView.footKey(b.kind)]!
@@ -988,6 +988,16 @@ final class LocalView {
             .fadeOut(withDuration: 0.6),
             .removeFromParent(),
         ]))
+    }
+
+    /// Nhà sập trong trận thì không mất: thành phế tích (tối, xẹp, mờ) nằm lại tới hết ván.
+    private func makeRuin(_ n: SKNode) {
+        func tint(_ node: SKNode) {
+            if let s = node as? SKSpriteNode { s.color = SKColor(red: 0.2, green: 0.17, blue: 0.15, alpha: 1); s.colorBlendFactor = 0.75 }
+            node.children.forEach(tint)
+        }
+        tint(n)
+        n.run(.sequence([.wait(forDuration: 1.0), .fadeAlpha(to: 0.7, duration: 0.4)]))
     }
 
     /// Cửa mở: ô cửa tối mở ra rồi đóng lại, kèm chút bụi (toạ độ kiểu web, chân cửa).
