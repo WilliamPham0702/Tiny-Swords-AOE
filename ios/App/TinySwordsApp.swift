@@ -615,7 +615,7 @@ struct MiniMapView: View {
 
 /// Hàng chọn quân gọn (mở bằng nút kiếm ở thanh dưới): Vua, Dân làng, Kiếm sĩ, Cung thủ, Kỵ thương, Tất cả lính.
 /// Mỗi ô vuông nhỏ có số ở góc. Đang chọn thì chạm bản đồ để cắm cờ, quân đi tới đó.
-/// Bảng thế trận (nút ⚔️), xếp dọc: Tấn công kéo 2/3 lính đi đánh, Tuần tra canh lãnh thổ, Phòng thủ giữ quanh thành.
+/// Bảng thế trận (nút ⚔️), xếp dọc: Tấn công kéo 100% lính đi đánh, Tuần tra canh lãnh thổ, Phòng thủ giữ quanh thành.
 struct StancePicker: View {
     @ObservedObject var model: GameModel
 

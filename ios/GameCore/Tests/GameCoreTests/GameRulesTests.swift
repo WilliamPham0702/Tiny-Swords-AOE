@@ -138,10 +138,10 @@ final class GameRulesTests: XCTestCase {
         XCTAssertEqual(started?.attacker, me)
         XCTAssertEqual(started?.defender, near)
         XCTAssertEqual(flow.stance(me), .attack)
-        // Đi đánh: Vua dẫn đầu, kéo 2/3 lính (6 trên 9), ở nhà còn 3.
+        // Đi đánh: Vua dẫn đầu, kéo 100% lính (9 trên 9), ở nhà không còn ai.
         XCTAssertTrue(flow.kingAway(me))
-        XCTAssertEqual(started?.force[.warrior], 6)
-        XCTAssertEqual(flow.homeArmy(me)[.warrior], 3)
+        XCTAssertEqual(started?.force[.warrior], 9)
+        XCTAssertEqual(flow.homeArmy(me)[.warrior], 0)
     }
 
     func testStanceTargetAndGuards() {
@@ -198,9 +198,9 @@ final class GameRulesTests: XCTestCase {
         XCTAssertTrue(sawKing)
         XCTAssertTrue(sawCastle)
         XCTAssertFalse(flow.alive.contains(foe))
-        // Bên đánh cũng bị bắn hạ bớt (Vua dẫn 2/3 lính = 20).
-        XCTAssertEqual(last?.forceStart, 20)
-        XCTAssertLessThan(last?.forceLeft ?? 99, 20)
+        // Bên đánh cũng bị bắn hạ bớt (kéo 100% 30 lính).
+        XCTAssertEqual(last?.forceStart, 30)
+        XCTAssertLessThan(last?.forceLeft ?? 99, 30)
 
         // Đánh nước mạnh hơn nhiều: bị đánh lui, hai nước vẫn còn.
         let match2 = createMatch(seed: 7, playable: playableCountries.map(\.code))

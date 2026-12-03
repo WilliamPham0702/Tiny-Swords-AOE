@@ -392,7 +392,7 @@ final class GameScene: SKScene {
         let viewRect = CGRect(x: cam.position.x - size.width * cam.xScale / 2, y: cam.position.y - size.height * cam.yScale / 2,
                               width: size.width * cam.xScale, height: size.height * cam.yScale)
         for (code, lv) in locals {
-            // Lính đi đánh (2/3) hay đi bảo vệ nước khác (1/3) thì không ở nhà.
+            // Lính đi đánh (100%) hay đi bảo vệ nước khác (1/3) thì không ở nhà.
             // Lính đang đi đánh (bên tấn công) hay 1/3 đi bảo vệ nước khác thì không ở nhà.
             var home = flow.economy[code] ?? Economy()
             let army = flow.homeArmy(code)
@@ -836,13 +836,13 @@ final class GameScene: SKScene {
     }
 
     /// Đổi thế trận nước bạn (nút ⚔️). `target`: nước bị chọn để tấn công.
-    /// `useSelected`: chỉ mang các loại lính đang chọn (không chọn thì kéo 2/3 lính).
+    /// `useSelected`: chỉ mang các loại lính đang chọn (không chọn thì kéo 100% lính).
     func setStance(_ st: Stance, target: String? = nil, useSelected: Bool = false, building: Int? = nil) -> String? {
         guard let m = match, let flow, flow.alive.contains(m.viewer), flow.phase != .over else { return nil }
         let types = useSelected ? pickedTypes : nil
         flow.setStance(m.viewer, st, target: target, types: types, building: building)
         pushHUD()
-        let who = types.map { t in t.count == 3 ? "toàn bộ lính" : t.map(\.title).sorted().joined(separator: ", ") } ?? "2/3 lính"
+        let who = types.map { t in t.count == 3 ? "toàn bộ lính" : t.map(\.title).sorted().joined(separator: ", ") } ?? "toàn bộ lính"
         if st == .attack, let building, let target, let k = flow.towns[target]?.buildings.first(where: { $0.id == building })?.kind {
             return "⚔️ Vua dẫn \(who) đánh sập \(k.title) của \(countryName(target)) rồi kéo quân về"
         }

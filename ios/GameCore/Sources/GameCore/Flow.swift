@@ -169,7 +169,7 @@ public enum BattleResult: Sendable, Equatable {
     case struck(BuildingKind)
 }
 
-/// Thế trận của một nước (nút ⚔️): Tấn công kéo 2/3 lính đi đánh, Tuần tra như thường, Phòng thủ giữ lính quanh thành.
+/// Thế trận của một nước (nút ⚔️): Tấn công kéo 100% lính đi đánh, Tuần tra như thường, Phòng thủ giữ lính quanh thành.
 public enum Stance: String, CaseIterable, Sendable, Codable {
     case attack, raid, patrol, defend
     /// Tự động: nước đang yếu thì Phòng thủ, nước mạnh thì đi đánh chiếm nước khác. Mặc định của các nước máy.
@@ -243,7 +243,7 @@ public final class MatchFlow {
     public private(set) var attackTarget: [String: String] = [:]
     /// Nước này gửi 1/3 lính sang bảo vệ nước kia.
     public private(set) var guards: [String: String] = [:]
-    /// Loại lính người chơi đã chọn để đi đánh (nil = kéo 2/3 mọi loại).
+    /// Loại lính người chơi đã chọn để đi đánh (nil = kéo 100% mọi loại).
     public private(set) var attackTypes: [String: Set<SoldierType>] = [:]
     /// Nhà (không phải nhà chính) bị chọn để đánh: đánh sập đúng nhà đó rồi về.
     public private(set) var attackBuilding: [String: Int] = [:]
@@ -394,8 +394,8 @@ public final class MatchFlow {
         return isStrong(code) ? .attack : .defend
     }
 
-    /// Đổi thế trận. Tấn công: kéo 2/3 lính đánh `target` (nil = nước gần nhất). Phòng thủ: thủ thành mạnh hơn 25%.
-    /// `types`: chỉ mang các loại lính này (mọi lính của loại đó); nil = kéo 2/3 lính mọi loại.
+    /// Đổi thế trận. Tấn công: kéo 100% lính đánh `target` (nil = nước gần nhất). Phòng thủ: thủ thành mạnh hơn 25%.
+    /// `types`: chỉ mang các loại lính này (mọi lính của loại đó); nil = kéo 100% lính mọi loại.
     public func setStance(_ code: String, _ s: Stance, target: String? = nil, types: Set<SoldierType>? = nil, building: Int? = nil) {
         stances[code] = s
         attackBuilding[code] = s == .attack && target != nil ? building : nil
@@ -583,16 +583,15 @@ public final class MatchFlow {
             strikeId = bid
         }
         else if forced == nil, attacker != setup.viewer, (towns[defender]?.storedTotal.total ?? 0) > 500, rand.next() < 0.35 { kind = .raid }
-        // Quân mang theo: các loại người chơi chọn (mọi lính loại đó), không chọn thì 2/3 lính mọi loại.
+        // Quân mang theo: các loại người chơi chọn (mọi lính loại đó), không chọn thì 100% lính mọi loại.
         let e = economy[attacker] ?? Economy()
-        let share = homeShare(attacker)
+        let share = (stance(attacker) == .attack || stance(attacker) == .raid) ? 1.0 : homeShare(attacker)
         var force: [SoldierType: Double] = [:]
         for t in SoldierType.allCases {
             let have = Double(e.count(t)) * share
             if let only = attackTypes[attacker] { force[t] = only.contains(t) ? have.rounded(.down) : 0 }
-            // Máy tự đánh (không bật thế Tấn công) thì dốc toàn quân; thế Tấn công thì kéo 2/3.
-            else if forced == nil { force[t] = have.rounded(.down) }
-            else { force[t] = (have * 2 / 3).rounded() }
+            // Tấn công/Cướp: kéo 100% lính (hoặc các loại đã chọn).
+            else { force[t] = have.rounded(.down) }
         }
         let start = force.values.reduce(0, +)
         // Không có lính để đi đánh: thôi, đợi lượt sau.
@@ -721,13 +720,10 @@ public final class MatchFlow {
             // Lính thủ vẫn đánh trả trong lúc bị cướp.
             if troopsLeft { _ = kill(b.defender, pa * Config.killRate * dt * boost * 0.5 / defHeal, from: home.mapValues { Double($0) }) }
         } else if b.kind == .strike {
-            // Đánh một nhà: lính thủ và Vua bên kia ra đánh trước, rồi đánh sập đúng nhà được nhắm.
+            // Đánh một nhà: lính thủ bên kia ra chặn ngay tại nhà được nhắm, rồi đánh sập đúng nhà đó (không cần hạ Vua).
             if troopsLeft {
                 b.stage = .troops
                 _ = kill(b.defender, pa * Config.killRate * dt * boost / defHeal, from: home.mapValues { Double($0) })
-            } else if b.kingHP > 0 {
-                b.stage = .king
-                b.kingHP = max(0, b.kingHP - hit)
             } else if let id = b.targetId, let tb = towns[b.defender]?.buildings.first(where: { $0.id == id }) {
                 if b.stage != .building(id) {
                     b.stage = .building(id)
@@ -839,7 +835,7 @@ public final class MatchFlow {
         b.stage = .march
     }
 
-    /// Sức hai bên trong trận: bên Tấn công chỉ mang 2/3 lính; bên thủ Phòng thủ mạnh hơn 25%,
+    /// Sức hai bên trong trận: bên Tấn công mang 100% lính; bên thủ Phòng thủ mạnh hơn 25%,
     /// cộng 1/3 sức của các nước đang gửi lính sang bảo vệ (không tính bên đánh).
     public func battleStrength(_ b: Battle) -> (attack: Double, defend: Double) {
         let p = powers(b)

@@ -2077,6 +2077,10 @@ final class LocalView {
     func battleFocus(_ battle: Battle) -> Pt {
         let home = castlePos
         var p = CGPoint(x: home.x, y: home.y + 190)
+        // Đánh một nhà: cả quân bên đánh lẫn lính thủ đều tập trung quanh nhà được nhắm.
+        if battle.kind == .strike, let id = battle.targetId, let q = buildingPoint(id) {
+            return Pt(Double(q.x) / 64, Double(q.y + 60) / 64)
+        }
         switch battle.stage {
         case .king: p = CGPoint(x: home.x, y: home.y + 110)
         case .castle: p = CGPoint(x: home.x, y: home.y + 120)
