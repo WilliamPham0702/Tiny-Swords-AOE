@@ -615,7 +615,7 @@ struct MiniMapView: View {
 
 /// Hàng chọn quân gọn (mở bằng nút kiếm ở thanh dưới): Vua, Dân làng, Kiếm sĩ, Cung thủ, Kỵ thương, Tất cả lính.
 /// Mỗi ô vuông nhỏ có số ở góc. Đang chọn thì chạm bản đồ để cắm cờ, quân đi tới đó.
-/// Bảng thế trận (nút ⚔️), xếp dọc: Tấn công kéo 2/3 lính đi đánh, Tuần tra canh lãnh thổ, Phòng thủ giữ quanh thành.
+/// Bảng thế trận (nút ⚔️), xếp dọc: Tấn công kéo 100% lính đi đánh, Tuần tra canh lãnh thổ, Phòng thủ giữ quanh thành.
 struct StancePicker: View {
     @ObservedObject var model: GameModel
 
@@ -661,16 +661,16 @@ struct StancePicker: View {
 
     private func note(_ s: Stance, _ h: HUDSnapshot) -> String {
         switch s {
-        case .attack: return "Vua dẫn 2/3 lính đánh \(h.attackName.isEmpty ? "nước gần nhất" : h.attackName): giết Vua, phá nhà chính"
-        case .raid: return "Vua dẫn 2/3 lính phá nhà kho \(h.attackName.isEmpty ? "nước gần nhất" : h.attackName), mang tài nguyên về"
+        case .attack: return "Vua dẫn toàn bộ lính đánh \(h.attackName.isEmpty ? "nước gần nhất" : h.attackName): giết Vua, phá nhà chính"
+        case .raid: return "Vua dẫn toàn bộ lính phá nhà kho \(h.attackName.isEmpty ? "nước gần nhất" : h.attackName), mang tài nguyên về"
         case .patrol: return "Lính đi khắp đất nước"
         case .defend: return "Lính đứng nhiều vòng quanh nhà chính, thủ mạnh hơn 25%"
-        case .auto: return "Nước yếu thì phòng thủ, nước mạnh thì tự đi đánh chiếm nước khác"
+        case .auto: return "Khi bật Chiến tranh (nút ⚔️ trên thanh), nước này đánh phá nước khác từ ngoài vào trong"
         }
     }
 }
 
-/// Bảng khi chạm nhà chính nước khác: Tấn công (kéo 2/3 lính sang đánh) hoặc Bảo vệ (gửi 1/3 lính sang giữ).
+/// Bảng khi chạm nhà chính nước khác: Tấn công (kéo toàn bộ lính sang đánh) hoặc Bảo vệ (gửi 1/3 lính sang giữ).
 struct ForeignPanel: View {
     @ObservedObject var model: GameModel
     let target: ForeignTarget
@@ -681,7 +681,7 @@ struct ForeignPanel: View {
         GamePanel(title: target.name, team: h.myTeam, onClose: onClose) {
             VStack(spacing: 8) {
                 let picked = h.pick != nil && h.pick != .king && h.pick != .villagers
-                let who = picked ? "lính đang chọn" : "2/3 lính"
+                let who = picked ? "lính đang chọn" : "toàn bộ lính"
                 HStack(spacing: 8) {
                     Button {
                         model.setStance(.attack, target: target.code, useSelected: picked, building: target.strike ? target.building : nil)

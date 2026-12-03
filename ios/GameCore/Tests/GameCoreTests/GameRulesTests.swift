@@ -38,6 +38,7 @@ final class GameRulesTests: XCTestCase {
         }
         // Luật trận đã khác bản web (xây dựng, ra lính theo công trình): chỉ kiểm trận kết thúc đúng cách.
         let flow = MatchFlow(setup: match, travelTiles: path, rand: Mulberry32(seed: match.seed ^ 0x5EED))
+        flow.setWar(true)  // Chiến tranh bật: nước máy đánh nhau như cũ.
         var ends = 0
         var i = 0
         var logged = 0
@@ -138,10 +139,10 @@ final class GameRulesTests: XCTestCase {
         XCTAssertEqual(started?.attacker, me)
         XCTAssertEqual(started?.defender, near)
         XCTAssertEqual(flow.stance(me), .attack)
-        // Đi đánh: Vua dẫn đầu, kéo 2/3 lính (6 trên 9), ở nhà còn 3.
+        // Đi đánh: Vua dẫn đầu, kéo 100% lính (9 trên 9), ở nhà không còn ai.
         XCTAssertTrue(flow.kingAway(me))
-        XCTAssertEqual(started?.force[.warrior], 6)
-        XCTAssertEqual(flow.homeArmy(me)[.warrior], 3)
+        XCTAssertEqual(started?.force[.warrior], 9)
+        XCTAssertEqual(flow.homeArmy(me)[.warrior], 0)
     }
 
     func testStanceTargetAndGuards() {
@@ -198,9 +199,9 @@ final class GameRulesTests: XCTestCase {
         XCTAssertTrue(sawKing)
         XCTAssertTrue(sawCastle)
         XCTAssertFalse(flow.alive.contains(foe))
-        // Bên đánh cũng bị bắn hạ bớt (Vua dẫn 2/3 lính = 20).
-        XCTAssertEqual(last?.forceStart, 20)
-        XCTAssertLessThan(last?.forceLeft ?? 99, 20)
+        // Bên đánh cũng bị bắn hạ bớt (kéo 100% 30 lính).
+        XCTAssertEqual(last?.forceStart, 30)
+        XCTAssertLessThan(last?.forceLeft ?? 99, 30)
 
         // Đánh nước mạnh hơn nhiều: bị đánh lui, hai nước vẫn còn.
         let match2 = createMatch(seed: 7, playable: playableCountries.map(\.code))
@@ -252,6 +253,7 @@ final class GameRulesTests: XCTestCase {
     func testAutoStanceFollowsStrength() {
         let match = createMatch(seed: 7, playable: playableCountries.map(\.code))
         let flow = MatchFlow(setup: match, travelTiles: { _, _ in 400 }, rand: Mulberry32(1))
+        flow.setWar(true)  // Chiến tranh bật: nước máy đánh nhau như cũ.
         let rivals = flow.rivals.filter { $0 != match.viewer }
         guard rivals.count >= 2 else { return }
         let strong = rivals[0], weak = rivals[1]
@@ -301,6 +303,7 @@ final class GameRulesTests: XCTestCase {
         let match = createMatch(seed: 7, playable: playableCountries.map(\.code))
         let g = match.goblin!
         let flow = MatchFlow(setup: match, travelTiles: { _, _ in 400 }, rand: Mulberry32(1))
+        flow.setWar(true)  // Chiến tranh bật: nước máy đánh nhau như cũ.
         flow.economy[g]!.warriors = 12
         for c in flow.rivals { flow.economy[c]!.warriors = 2 }
         var started: GoblinBand?
@@ -359,13 +362,16 @@ final class GameRulesTests: XCTestCase {
         let loot = flow.towns[foe]!.stored(store.id).total
         let myBefore = flow.economy[me]!
         let foeBefore = flow.economy[foe]!
+        // Đoàn cướp có thể phá nhiều kho liên tiếp: chặn trên là tổng sức chứa mọi kho của nước kia.
+        let cap = flow.towns[foe]!.buildings.filter { $0.kind == .storage }
+            .reduce(0.0) { $0 + flow.towns[foe]!.storeCapacity($1.id) }
         flow.setStance(me, .raid, target: foe)
         var result: BattleResult?
         for _ in 0..<4000 where result == nil { for e in flow.advance(0.25) { if case let .battleEnd(_, r) = e { result = r } } }
         guard case let .raided(got)? = result else { return XCTFail("không cướp được: \(String(describing: result))") }
         // Cướp được phần đang nằm trong kho (nước kia vẫn tiêu dần trong lúc quân hành quân).
         XCTAssertGreaterThan(got.total, 0)
-        XCTAssertLessThanOrEqual(got.total, loot + 2000)
+        XCTAssertLessThanOrEqual(got.total, cap + 0.01)
         XCTAssertNil(flow.towns[foe]!.buildings.first { $0.id == store.id })
         XCTAssertTrue(flow.alive.contains(foe))
         let myGain = (flow.economy[me]!.wood + flow.economy[me]!.meat + flow.economy[me]!.gold + flow.economy[me]!.stone)

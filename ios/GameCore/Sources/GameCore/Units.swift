@@ -244,12 +244,38 @@ public final class LocalSim {
     private var ownCells: [(c: Int, r: Int)] = []
     private let grid: SimGrid
     private let rand: Mulberry32
+    /// Vòng duyệt binh và quãng đường dọc vòng giữa hai điểm liền nhau.
+    private var paradeRing: [Pt] = []
+    private var paradeArc = 1.0
+    /// Quãng đường mà đoàn duyệt binh đã đi (ô).
+    private var paradeT = 0.0
 
     public init(grid: SimGrid, castle: (col: Int, row: Int), rand: Mulberry32) {
         self.grid = grid
         self.castle = castle
         self.rand = rand
         for r in 0..<grid.rows { for c in 0..<grid.cols where grid.own(c, r) { ownCells.append((c, r)) } }
+        paradeRing = buildParadeRing()
+    }
+
+    /// Vòng duyệt binh quanh thành (toàn bộ nằm trong đất nước). Không đủ chỗ thì nil: lính tuần tra kiểu cũ.
+    private func buildParadeRing() -> [Pt] {
+        for R in [5.0, 4.0, 6.0, 3.0, 7.0] {
+            let n = Int(2 * Double.pi * R * 2)
+            var pts: [Pt] = []
+            var ok = true
+            for k in 0..<n {
+                let a = Double(k) / Double(n) * 2 * Double.pi
+                let p = Pt(Double(castle.col) + 0.5 + R * cos(a), Double(castle.row) + 0.5 + R * sin(a))
+                if p.x < 0 || p.y < 0 || !grid.own(cell(p.x), cell(p.y)) { ok = false; break }
+                pts.append(p)
+            }
+            if ok {
+                paradeArc = 2 * Double.pi * R / Double(n)
+                return pts
+            }
+        }
+        return []
     }
 
     public var soldiers: [SimUnit] { units.filter { $0.kind == .soldier } }
@@ -567,6 +593,7 @@ public final class LocalSim {
     /// Bước mô phỏng. `war`: nước này đang trong một lượt đánh (tập hợp trước thành).
     public func step(_ dt: Double, war: Bool) {
         clock += dt
+        paradeT += SIM.soldierSpeed * dt * 0.8
         defendOrder = nil
         for u in units {
             u.swing = max(0, u.swing - dt)
@@ -954,7 +981,8 @@ public final class LocalSim {
         if u.state == .patrol {
             if followPath(u, SIM.soldierSpeed, dt) {
                 u.state = .rest
-                u.wait = 0.5 + rand.next() * 1.5
+                // Duyệt binh: đến điểm nào thì nhận ngay điểm kế tiếp trên vòng để cả hàng liền nhau.
+                u.wait = paradeRing.isEmpty ? 0.5 + rand.next() * 1.5 : 0
             }
             return
         }
@@ -967,6 +995,17 @@ public final class LocalSim {
            let prey = nearest(u, .goblin, leash), dist(prey.pos, castlePt) <= leash {
             u.target = prey.id
             u.charge = 0
+            return
+        }
+        // Tuần tra xếp hàng: lính tuần tra đi thành một hàng vòng quanh thành, cách nhau một khoảng.
+        if !paradeRing.isEmpty, mode == .patrol, !defend {
+            let k = Double(units.filter { $0.kind == .soldier && $0.state != .dead && $0.leaving == nil && $0.id < u.id && self.mode($0.type) == .patrol }.count)
+            let n = paradeRing.count
+            var i = Int(((paradeT - k * 1.1) / paradeArc).rounded(.down)) % n
+            if i < 0 { i += n }
+            u.path = [paradeRing[i]]
+            u.state = .patrol
+            u.wait = 0
             return
         }
         for _ in 0..<6 {

@@ -28,6 +28,8 @@ final class LocalView {
     let color: TeamColor
     let viewer: Bool
     let map: LocalMap
+    /// Sương mù Thám hiểm của nước này.
+    let fog: FogLayer
     let root = SKNode()
     let sim: LocalSim
     /// Chân thành chính (toạ độ kiểu web).
@@ -78,6 +80,8 @@ final class LocalView {
     private var doorTurn = 0
     private var liftBase = CGPoint.zero
     private var buildingNodes: [Int: (node: SKNode, level: Int)] = [:]
+    /// Nhà đang hiện hư hại (để xoá khi trận kết thúc).
+    private var damagedIds: Set<Int> = []
     private var castleLevel = 1
     private let marker = SKNode()
     /// Chỗ (ô) của từng công trình đã xây, loại và cấp của nó; chỗ còn để dành cho công trình sắp xây.
@@ -100,6 +104,7 @@ final class LocalView {
         self.color = color
         self.viewer = viewer
         map = m
+        fog = FogLayer(cols: m.cols, rows: m.rows, cellW: LocalView.tile, cellH: LocalView.tile)
         let seed = codeSeed(code)
         sim = LocalSim(
             grid: SimGrid(cols: m.cols, rows: m.rows,
@@ -123,7 +128,12 @@ final class LocalView {
         aura.zPosition = -80
         root.addChild(aura)
         setSoldiers(Economy())
+        root.addChild(fog.node)
+        fog.node.position = .zero
     }
+
+    /// Chế độ Thám hiểm (sương mù trên bản đồ nước và bản đồ thế giới). Bật mặc định.
+    static var exploring = UserDefaults.standard.object(forKey: "explore") as? Bool ?? true
 
     var width: CGFloat { CGFloat(map.cols) * LocalView.tile }
     var height: CGFloat { CGFloat(map.rows) * LocalView.tile }
@@ -304,6 +314,18 @@ final class LocalView {
         castle = still(path(LocalView.buildingImage(.castle, 1, color)), p.x, p.y, origin: CGPoint(x: 0.5, y: 0.9),
                        scale: LocalView.castleScale * goblinCastleK, in: castleNode)
         castleTorches(p)
+        // Cờ đội vẫy ở góc phải mái thành chính: nhận ra nước nào ngay trên bản đồ.
+        let frames = Art.flag(color)
+        let flag = SKSpriteNode(texture: frames.first)
+        flag.name = "castle-flag"
+        flag.anchorPoint = CGPoint(x: 1.0 / 12, y: 0)
+        flag.setScale(2.2)
+        let sc = LocalView.castleScale * goblinCastleK
+        let roofY = p.y - LocalView.visible["Castle"]!.1 * LocalView.castleScale * goblinCastleK
+        flag.position = CGPoint(x: p.x + LocalView.visible["Castle"]!.0 * sc * 0.3, y: roofY)
+        flag.zPosition = (p.y - 1) / 10
+        castleNode.addChild(flag)
+        flag.run(.repeatForever(.animate(with: frames, timePerFrame: 0.3)))
         castleStars.zPosition = 1885
         root.addChild(castleStars)
         // Chỗ cho công trình mới chọn lúc xây (không giữ chỗ sẵn), nên dời nhà đặt được khắp đất trống.
@@ -1498,6 +1520,16 @@ final class LocalView {
     func update(_ dt: Double, war: Bool, visible: Bool, now: Double, selected: ((SoldierType) -> Bool)? = nil) {
         onScreen = visible
         sim.step(dt, war: war)
+        // Thám hiểm: quân và dân tới đâu thì ô đó sáng và giữ luôn; vùng quanh thành luôn sáng.
+        if LocalView.exploring {
+            for u in sim.units where !u.inside && u.state != .dead && u.leaving == nil {
+                fog.reveal(Int(u.x), Int(u.y), radius: u.kind == .king ? 4 : 3)
+            }
+            fog.reveal(map.capital.col, map.capital.row, radius: 5)
+        } else {
+            fog.revealAll()
+        }
+        fog.update(dt)
         clock = now
         var alive = Set<Int>()
         for u in sim.units {
@@ -1599,14 +1631,26 @@ final class LocalView {
         n.load.position = CGPoint(x: 0, y: u.kind == .soldier ? 40 : 34)
         // Pháp sư: ngọn lửa cháy trên đầu (để khác Tu sĩ). Quái đang bị băng: phủ màu xanh băng.
         if u.type == .mage, u.kind == .soldier, n.node.childNode(withName: "fx-fire") == nil {
+            // Ngọn lửa ngay dưới hàng ngôi sao, trên đầu.
             let fire = Art.strip("free/Particle_FX/Fire_01.png", size: 64)
             let flame = SKSpriteNode(texture: fire[0])
             flame.name = "fx-fire"
-            flame.position = CGPoint(x: 0, y: 92)
-            flame.setScale(0.7)
+            flame.position = CGPoint(x: 0, y: 34)
+            flame.setScale(0.5)
             flame.zPosition = 5
             n.node.addChild(flame)
             flame.run(.repeatForever(.animate(with: fire, timePerFrame: 0.08)))
+        }
+        if u.type == .witch, u.kind == .soldier, n.node.childNode(withName: "fx-snow") == nil {
+            // Bông tuyết xoay nhẹ trên đầu Phù thuỷ.
+            let flake = SKLabelNode(text: "❄️")
+            flake.name = "fx-snow"
+            flake.fontSize = 20
+            flake.verticalAlignmentMode = .center
+            flake.position = CGPoint(x: 0, y: 62)
+            flake.zPosition = 5
+            n.node.addChild(flake)
+            flake.run(.repeatForever(.sequence([.rotate(byAngle: .pi / 6, duration: 0.6), .rotate(byAngle: -.pi / 6, duration: 0.6)])))
         }
         n.sprite.color = SKColor(red: 0.55, green: 0.9, blue: 1, alpha: 1)
         n.sprite.colorBlendFactor = u.frozen > 0 ? 0.55 : 0
@@ -2077,6 +2121,10 @@ final class LocalView {
     func battleFocus(_ battle: Battle) -> Pt {
         let home = castlePos
         var p = CGPoint(x: home.x, y: home.y + 190)
+        // Đánh một nhà: cả quân bên đánh lẫn lính thủ đều tập trung quanh nhà được nhắm.
+        if battle.kind == .strike, let id = battle.targetId, let q = buildingPoint(id) {
+            return Pt(Double(q.x) / 64, Double(q.y + 60) / 64)
+        }
         switch battle.stage {
         case .king: p = CGPoint(x: home.x, y: home.y + 110)
         case .castle: p = CGPoint(x: home.x, y: home.y + 120)
@@ -2087,6 +2135,65 @@ final class LocalView {
             if battle.kind == .strike, let id = battle.targetId, let q = buildingPoint(id) { p = CGPoint(x: q.x, y: q.y + 60) }
         }
         return Pt(Double(p.x) / 64, Double(p.y) / 64)
+    }
+
+    /// Nhà đang bị đánh: tối đi, có khói và lửa, vết nứt lan dần theo mức máu đã mất (trước khi sập hẳn).
+    func showDamage(_ id: Int, hp: Double) {
+        guard let n = buildingNodes[id]?.node else { return }
+        let d = CGFloat(1 - max(0, min(1, hp)))
+        damagedIds.insert(id)
+        for c in n.children where c.name == nil {
+            if let sp = c as? SKSpriteNode {
+                sp.color = SKColor(red: 0.12, green: 0.05, blue: 0.02, alpha: 1)
+                sp.colorBlendFactor = 0.5 * d
+            }
+        }
+        if n.childNode(withName: "dmg") == nil {
+            let fx = SKNode()
+            fx.name = "dmg"
+            fx.zPosition = 6
+            let fire = Art.strip("free/Particle_FX/Fire_01.png", size: 64)
+            let flame = SKSpriteNode(texture: fire[0])
+            flame.name = "dmg-fire"
+            flame.position = CGPoint(x: -14, y: 40)
+            flame.setScale(0.7)
+            flame.run(.repeatForever(.animate(with: fire, timePerFrame: 0.08)))
+            fx.addChild(flame)
+            let smoke = SKShapeNode(circleOfRadius: 14)
+            smoke.name = "dmg-smoke"
+            smoke.fillColor = SKColor(white: 0.25, alpha: 0.6)
+            smoke.strokeColor = .clear
+            smoke.position = CGPoint(x: 10, y: 60)
+            smoke.run(.repeatForever(.sequence([.group([.moveBy(x: 4, y: 40, duration: 1.6), .fadeOut(withDuration: 1.6), .scale(to: 2.2, duration: 1.6)]), .run { [weak smoke] in smoke?.position = CGPoint(x: 10, y: 60); smoke?.alpha = 1; smoke?.setScale(1) }])))
+            fx.addChild(smoke)
+            let crack = SKShapeNode()
+            let path = CGMutablePath()
+            path.move(to: CGPoint(x: -18, y: 6))
+            path.addLine(to: CGPoint(x: -4, y: 18))
+            path.addLine(to: CGPoint(x: -10, y: 30))
+            path.addLine(to: CGPoint(x: 6, y: 44))
+            crack.path = path
+            crack.strokeColor = SKColor(red: 0.08, green: 0.04, blue: 0.02, alpha: 0.9)
+            crack.lineWidth = 2.5
+            crack.name = "dmg-crack"
+            fx.addChild(crack)
+            n.addChild(fx)
+        }
+        if let fx = n.childNode(withName: "dmg") {
+            fx.alpha = min(1, 0.25 + d)
+            fx.childNode(withName: "dmg-crack")?.alpha = d
+            fx.childNode(withName: "dmg-fire")?.alpha = min(1, 0.2 + d)
+        }
+    }
+
+    /// Hết trận: nhà còn lại trở về nguyên trạng.
+    func clearDamage() {
+        for id in damagedIds {
+            guard let n = buildingNodes[id]?.node else { continue }
+            n.childNode(withName: "dmg")?.removeFromParent()
+            for c in n.children { (c as? SKSpriteNode)?.colorBlendFactor = 0 }
+        }
+        damagedIds.removeAll()
     }
 
     /// Vị trí (toạ độ kiểu web) của một công trình theo id.
@@ -2126,7 +2233,9 @@ final class LocalView {
             if let p = buildingPoint(id) {
                 target = CGPoint(x: p.x, y: p.y + 10)
                 radius = 90
-                hp = battle.storeHP / max(1, battle.storeMax)
+                let frac = battle.storeHP / max(1, battle.storeMax)
+                hp = frac
+                showDamage(id, hp: frac)
             }
         default: break
         }

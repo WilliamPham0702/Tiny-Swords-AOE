@@ -63,6 +63,7 @@ struct SettingsView: View {
     var onNewMatch: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @State private var soundOn = Sound.shared.enabled
+    @State private var exploreOn = LocalView.exploring
 
     var body: some View {
         NavigationStack {
@@ -76,6 +77,13 @@ struct SettingsView: View {
                             Label("Bắt đầu ván mới", systemImage: "arrow.counterclockwise")
                         }
                     }
+                }
+                Section("Chơi") {
+                    Toggle(isOn: $exploreOn) { Label("Thám hiểm (bản đồ tối, sáng dần khi quân đi qua)", systemImage: "map") }
+                        .onChange(of: exploreOn) { _, v in
+                            LocalView.exploring = v
+                            UserDefaults.standard.set(v, forKey: "explore")
+                        }
                 }
                 Section("Âm thanh") {
                     Toggle(isOn: $soundOn) { Label("Âm thanh (nền và chiến đấu)", systemImage: "speaker.wave.2") }

@@ -266,6 +266,8 @@ final class GameScene: SKScene {
         }
         layoutLocals(m)
         overview.applyMatch(m)
+        overview.resetFog()
+        overview.exploreCountry(m.viewer)
         eliminatedCodes = Set(f.eliminated)
         for c in f.eliminated {
             overview.eliminate(c)
@@ -385,6 +387,7 @@ final class GameScene: SKScene {
         guard let flow else { return }
         for e in flow.advance(dt * fast) { handle(e) }
         updateArmy()
+        overview.tickFog(dt)
         // Quái Goblin đang cướp phá: số quái trên bản đồ theo số quái còn lại.
         for band in flow.bands { locals[band.target]?.sim.trimRaiders(to: Int(band.count.rounded(.up))) }
         checkHold()
@@ -392,7 +395,7 @@ final class GameScene: SKScene {
         let viewRect = CGRect(x: cam.position.x - size.width * cam.xScale / 2, y: cam.position.y - size.height * cam.yScale / 2,
                               width: size.width * cam.xScale, height: size.height * cam.yScale)
         for (code, lv) in locals {
-            // Lính đi đánh (2/3) hay đi bảo vệ nước khác (1/3) thì không ở nhà.
+            // Lính đi đánh (100%) hay đi bảo vệ nước khác (1/3) thì không ở nhà.
             // Lính đang đi đánh (bên tấn công) hay 1/3 đi bảo vệ nước khác thì không ở nhà.
             var home = flow.economy[code] ?? Economy()
             let army = flow.homeArmy(code)
@@ -462,6 +465,7 @@ final class GameScene: SKScene {
         case let .battleEnd(b, result):
             overview.endMarch()
             locals[b.defender]?.endBattle(result)
+            locals[b.defender]?.clearDamage()
             // Lính đi đánh còn sống quay về nhà, đi bộ vào từ mép bản đồ phía nước địch.
             if let dir = marchDir(b), let home = flow?.homeArmy(b.attacker) {
                 locals[b.attacker]?.recallArmy(home: home, toward: dir)
@@ -836,18 +840,18 @@ final class GameScene: SKScene {
     }
 
     /// Đổi thế trận nước bạn (nút ⚔️). `target`: nước bị chọn để tấn công.
-    /// `useSelected`: chỉ mang các loại lính đang chọn (không chọn thì kéo 2/3 lính).
+    /// `useSelected`: chỉ mang các loại lính đang chọn (không chọn thì kéo 100% lính).
     func setStance(_ st: Stance, target: String? = nil, useSelected: Bool = false, building: Int? = nil) -> String? {
         guard let m = match, let flow, flow.alive.contains(m.viewer), flow.phase != .over else { return nil }
         let types = useSelected ? pickedTypes : nil
         flow.setStance(m.viewer, st, target: target, types: types, building: building)
         pushHUD()
-        let who = types.map { t in t.count == 3 ? "toàn bộ lính" : t.map(\.title).sorted().joined(separator: ", ") } ?? "2/3 lính"
+        let who = types.map { t in t.count == 3 ? "toàn bộ lính" : t.map(\.title).sorted().joined(separator: ", ") } ?? "toàn bộ lính"
         if st == .attack, let building, let target, let k = flow.towns[target]?.buildings.first(where: { $0.id == building })?.kind {
             return "⚔️ Vua dẫn \(who) đánh sập \(k.title) của \(countryName(target)) rồi kéo quân về"
         }
         switch st {
-        case .auto: return "🤖 Tự động · nước yếu thì phòng thủ, nước mạnh thì đi đánh chiếm"
+        case .auto: return "🤖 Chiến tranh · khi bật chiến tranh thì đánh phá nước khác, từ ngoài vào trong"
         case .attack: return "⚔️ Vua dẫn \(who) đánh \(target.map(countryName) ?? "nước gần nhất") · giết Vua, phá nhà chính"
         case .raid: return "💰 Vua dẫn \(who) đi cướp \(target.map(countryName) ?? "nước gần nhất") · phá nhà kho, mang tài nguyên về"
         case .patrol: return "🚩 Tuần tra · lính đi khắp đất nước"
@@ -875,10 +879,10 @@ final class GameScene: SKScene {
     /// Bật / tắt chế độ chiến tranh của nước bạn.
     func toggleWar() -> String? {
         guard let m = match, let flow, flow.alive.contains(m.viewer), flow.phase != .over else { return nil }
-        let on = !flow.warMode.contains(m.viewer)
-        flow.setWarMode(m.viewer, on)
+        let on = !flow.warOn
+        flow.setWar(on)
         pushHUD()
-        return on ? "⚔️ Chế độ chiến tranh: sắp đánh nước gần nhất" : "Tắt chế độ chiến tranh"
+        return on ? "⚔️ Chiến tranh bật: các nước Chiến tranh đánh phá nhau, từ ngoài vào trong" : "Tắt chiến tranh: không đánh nhau mới nữa"
     }
 
     /// Về nước mình (camera về bản đồ nước bạn).
@@ -1252,7 +1256,7 @@ final class GameScene: SKScene {
             let jobs = e.jobs()
             h.jobs = Job.allCases.map { jobs[$0] ?? 0 }
             h.jobsAuto = e.jobPlan == nil
-            h.warOn = flow.warMode.contains(me)
+            h.warOn = flow.warOn
             h.stance = flow.stance(me)
             h.guarding = flow.guards[me]
             h.guardingName = flow.guards[me].map(countryName) ?? ""
