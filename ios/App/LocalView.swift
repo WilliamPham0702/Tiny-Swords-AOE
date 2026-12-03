@@ -1629,17 +1629,16 @@ final class LocalView {
             n.load.isHidden = load == nil
         }
         n.load.position = CGPoint(x: 0, y: u.kind == .soldier ? 40 : 34)
-        // Pháp sư: ngọn lửa cháy trên đầu (để khác Tu sĩ). Quái đang bị băng: phủ màu xanh băng.
+        // Pháp sư: biểu tượng 🔥 trên đầu (để khác Tu sĩ), đặt cùng chỗ với ❄️ của Phù thuỷ. Quái đang bị băng: phủ màu xanh băng.
         if u.type == .mage, u.kind == .soldier, n.node.childNode(withName: "fx-fire") == nil {
-            // Ngọn lửa ngay dưới hàng ngôi sao, trên đầu.
-            let fire = Art.strip("free/Particle_FX/Fire_01.png", size: 64)
-            let flame = SKSpriteNode(texture: fire[0])
+            let flame = SKLabelNode(text: "🔥")
             flame.name = "fx-fire"
-            flame.position = CGPoint(x: 0, y: 34)
-            flame.setScale(0.5)
+            flame.fontSize = 20
+            flame.verticalAlignmentMode = .center
+            flame.position = CGPoint(x: 0, y: 62)
             flame.zPosition = 5
             n.node.addChild(flame)
-            flame.run(.repeatForever(.animate(with: fire, timePerFrame: 0.08)))
+            flame.run(.repeatForever(.sequence([.scale(to: 1.15, duration: 0.4), .scale(to: 0.9, duration: 0.4)])))
         }
         if u.type == .witch, u.kind == .soldier, n.node.childNode(withName: "fx-snow") == nil {
             // Bông tuyết xoay nhẹ trên đầu Phù thuỷ.

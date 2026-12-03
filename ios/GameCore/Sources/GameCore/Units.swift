@@ -244,9 +244,8 @@ public final class LocalSim {
     private var ownCells: [(c: Int, r: Int)] = []
     private let grid: SimGrid
     private let rand: Mulberry32
-    /// Vòng duyệt binh và quãng đường dọc vòng giữa hai điểm liền nhau.
-    private var paradeRing: [Pt] = []
-    private var paradeArc = 1.0
+    /// Tuyến duyệt binh: vòng qua cả nước, các điểm cách nhau 0,25 ô. Rỗng thì tuần tra kiểu cũ.
+    private var paradeRoute: [Pt] = []
     /// Quãng đường mà đoàn duyệt binh đã đi (ô).
     private var paradeT = 0.0
 
@@ -255,27 +254,45 @@ public final class LocalSim {
         self.castle = castle
         self.rand = rand
         for r in 0..<grid.rows { for c in 0..<grid.cols where grid.own(c, r) { ownCells.append((c, r)) } }
-        paradeRing = buildParadeRing()
+        paradeRoute = buildParadeRoute()
     }
 
-    /// Vòng duyệt binh quanh thành (toàn bộ nằm trong đất nước). Không đủ chỗ thì nil: lính tuần tra kiểu cũ.
-    private func buildParadeRing() -> [Pt] {
-        for R in [5.0, 4.0, 6.0, 3.0, 7.0] {
-            let n = Int(2 * Double.pi * R * 2)
-            var pts: [Pt] = []
-            var ok = true
-            for k in 0..<n {
-                let a = Double(k) / Double(n) * 2 * Double.pi
-                let p = Pt(Double(castle.col) + 0.5 + R * cos(a), Double(castle.row) + 0.5 + R * sin(a))
-                if p.x < 0 || p.y < 0 || !grid.own(cell(p.x), cell(p.y)) { ok = false; break }
-                pts.append(p)
+    /// Tuyến duyệt binh: nối 8 điểm xa nhất của đất nước theo 8 hướng từ thành bằng đường trong nước.
+    /// Không đủ đường thì rỗng: lính tuần tra kiểu cũ.
+    private func buildParadeRoute() -> [Pt] {
+        let cx = Double(castle.col) + 0.5, cy = Double(castle.row) + 0.5
+        var wps: [(c: Int, r: Int)] = []
+        for k in 0..<8 {
+            let a = Double(k) / 8 * 2 * Double.pi
+            var last: (c: Int, r: Int)? = nil
+            var rad = 1.0
+            while rad <= 12 {
+                let c = cell(cx + rad * cos(a)), r = cell(cy + rad * sin(a))
+                guard c >= 0, r >= 0, c < grid.cols, r < grid.rows, grid.own(c, r) else { break }
+                last = (c, r)
+                rad += 0.5
             }
-            if ok {
-                paradeArc = 2 * Double.pi * R / Double(n)
-                return pts
+            if let l = last, hypot(Double(l.c) - cx, Double(l.r) - cy) >= 3 { wps.append(l) }
+        }
+        guard wps.count >= 3 else { return [] }
+        var corners: [Pt] = []
+        for i in 0..<wps.count {
+            let a = wps[i], b = wps[(i + 1) % wps.count]
+            let seg = findPath(from: Pt(Double(a.c) + 0.5, Double(a.r) + 0.5), to: b)
+            guard !seg.isEmpty else { return [] }
+            corners += seg
+        }
+        // Rải đều điểm: mỗi 0,25 ô một điểm, để hàng duyệt binh giữ khoảng cách.
+        var pts: [Pt] = []
+        for i in 0..<corners.count {
+            let p = corners[i], q = corners[(i + 1) % corners.count]
+            let steps = max(1, Int(hypot(q.x - p.x, q.y - p.y) / 0.25))
+            for s in 0..<steps {
+                let t = Double(s) / Double(steps)
+                pts.append(Pt(p.x + (q.x - p.x) * t, p.y + (q.y - p.y) * t))
             }
         }
-        return []
+        return pts
     }
 
     public var soldiers: [SimUnit] { units.filter { $0.kind == .soldier } }
@@ -982,7 +999,7 @@ public final class LocalSim {
             if followPath(u, SIM.soldierSpeed, dt) {
                 u.state = .rest
                 // Duyệt binh: đến điểm nào thì nhận ngay điểm kế tiếp trên vòng để cả hàng liền nhau.
-                u.wait = paradeRing.isEmpty ? 0.5 + rand.next() * 1.5 : 0
+                u.wait = paradeRoute.isEmpty ? 0.5 + rand.next() * 1.5 : 0
             }
             return
         }
@@ -997,16 +1014,37 @@ public final class LocalSim {
             u.charge = 0
             return
         }
-        // Tuần tra xếp hàng: lính tuần tra đi thành một hàng vòng quanh thành, cách nhau một khoảng.
-        if !paradeRing.isEmpty, mode == .patrol, !defend {
-            let k = Double(units.filter { $0.kind == .soldier && $0.state != .dead && $0.leaving == nil && $0.id < u.id && self.mode($0.type) == .patrol }.count)
-            let n = paradeRing.count
-            var i = Int(((paradeT - k * 1.1) / paradeArc).rounded(.down)) % n
-            if i < 0 { i += n }
-            u.path = [paradeRing[i]]
-            u.state = .patrol
-            u.wait = 0
-            return
+        // Tuần tra: đội bảo vệ đứng quanh nhà chính; phần còn lại duyệt binh thành một hàng dọc theo tuyến.
+        if mode == .patrol, !defend {
+            let cx = Double(castle.col) + 0.5, cy = Double(castle.row) + 0.5
+            let group = units.filter { $0.kind == .soldier && $0.state != .dead && $0.leaving == nil && self.mode($0.type) == .patrol }
+                .sorted { $0.id < $1.id }
+            let guards = min(4, group.count / 3)
+            if let rank = group.firstIndex(where: { $0.id == u.id }) {
+                if rank < guards {
+                    let a = Double(rank) / Double(guards) * 2 * Double.pi
+                    var p = Pt(cx + 2.5 * cos(a), cy + 2.5 * sin(a))
+                    if !grid.own(cell(p.x), cell(p.y)) { p = Pt(cx, cy) }
+                    if hypot(u.x - p.x, u.y - p.y) < 0.2 {
+                        u.wait = 0.8 + rand.next() * 0.8
+                        return
+                    }
+                    u.path = [p]
+                    u.state = .patrol
+                    u.wait = 0
+                    return
+                }
+                if !paradeRoute.isEmpty {
+                    let k = Double(rank - guards)
+                    let n = paradeRoute.count
+                    var i = Int(((paradeT - k * 0.9) / 0.25).rounded(.down)) % n
+                    if i < 0 { i += n }
+                    u.path = [paradeRoute[i]]
+                    u.state = .patrol
+                    u.wait = 0
+                    return
+                }
+            }
         }
         for _ in 0..<6 {
             guard let goal = patrolGoal(u) else { break }

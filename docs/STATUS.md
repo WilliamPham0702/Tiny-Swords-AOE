@@ -117,7 +117,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 - Kiếm sĩ, Cung thủ, Kỵ thương, **Tu sĩ, Pháp sư, Phù thuỷ** (v0.12.0, Phù thuỷ v0.14.0). Không giới hạn số lính.
 - **Tu viện** luyện Tu sĩ; từ Tu viện cấp 2 luyện thêm Pháp sư và Phù thuỷ. Tu viện vẫn cộng sức mạnh như cũ.
   - **Tu sĩ:** không đánh. Thấy quân mình (lính, Vua, dân) bị thương gần đó thì tới gần, mỗi 1,8 giây hồi 22% máu cho mọi quân mình trong bán kính 2,6 ô (có vòng sáng xanh và hiệu ứng hồi máu). Trong trận đánh nước: mỗi Tu sĩ làm quân bên mình chết chậm đi 8% (tối đa gấp đôi).
-  - **Pháp sư:** dùng đúng hình Tu sĩ gốc (không nhuộm màu) và có ngọn lửa cháy ngay dưới hàng ngôi sao trên đầu để khác Tu sĩ. Đứng xa 3,2 ô, mỗi 2,4 giây gọi lửa từ trời rơi xuống, nổ và cháy, trúng mọi quái trong bán kính 1,6 ô. Trong trận đánh nước: sức đánh 1,6 lính chuẩn.
+  - **Pháp sư:** dùng đúng hình Tu sĩ gốc (không nhuộm màu) và có biểu tượng 🔥 trên đầu (cùng chỗ với ❄️ của Phù thuỷ) để khác Tu sĩ. Đứng xa 3,2 ô, mỗi 2,4 giây gọi lửa từ trời rơi xuống, nổ và cháy, trúng mọi quái trong bán kính 1,6 ô. Trong trận đánh nước: sức đánh 1,6 lính chuẩn.
   - **Phù thuỷ:** dùng đúng hình Tu sĩ gốc, có bông ❄️ trên đầu. Đứng xa 3,2 ô, mỗi 3 giây gọi tuyết rơi xuống chỗ quái, mọi quái trong bán kính 1,8 ô bị **đóng băng 4 giây**: đứng yên, không đánh. Hết băng, quái mất 30% máu tối đa (có thể chết và tính là hạ quái). Phù thuỷ không gây sát thương trực tiếp. Trong trận đánh nước: sức đánh 1,2 lính chuẩn; mỗi phù thuỷ làm sức đánh của bên địch giảm theo tỉ lệ số quái (tối đa giảm 60%), và lính địch đứng trong tầm tuyết mất máu dần.
   - Giá: Tu sĩ 60 gỗ, 80 thịt; Pháp sư 90 gỗ, 70 thịt; Phù thuỷ 80 gỗ, 90 thịt. Nâng cấp bằng vàng, đá như các loại khác.
   - Thanh chọn quân chỉ hiện ô Tu sĩ, Pháp sư, Phù thuỷ khi đã có.
@@ -149,7 +149,10 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
   - Nước yếu (sức mạnh dưới 95% trung bình các nước thường còn sống) thì Phòng thủ; nước mạnh thì đi đánh chiếm nước khác.
 - **Cướp:** phá nhà kho nước kia, mang toàn bộ tài nguyên trong kho về.
 - **Phòng thủ:** lính đứng nhiều vòng quanh thành, thủ +25%.
-- **Tuần tra (v0.15.0):** lính tuần tra xếp thành một hàng duyệt binh vòng quanh thành chính, cách đều nhau, rồi đi theo vòng để giữ đất nước. Nếu không đủ chỗ vòng trong đất mình thì quay về kiểu tuần tra ngẫu nhiên cũ.
+- **Tuần tra (v0.15.0, sửa v0.15.1):** lính tuần tra chia hai nhóm.
+  - **Đội bảo vệ nhà chính:** 1/3 lính tuần tra (tối đa 4) đứng quanh thành chính, không đi đâu.
+  - **Đội duyệt binh:** phần còn lại đi thành một hàng dọc, cách nhau khoảng 0,9 ô, theo một tuyến vòng qua các điểm xa nhất của đất nước (8 hướng từ thành). Không phải vòng tròn quanh thành.
+  - Không đủ đường để nối tuyến thì quay về kiểu tuần tra ngẫu nhiên cũ.
 - **Hư hại công trình (v0.15.0):** nhà đang bị đánh tối dần, có khói, lửa và vết nứt tăng dần, rồi mới sập. Hết trận thì các dấu hiệu được gỡ bỏ.
 - **Cờ và công trình (v0.15.0):** mỗi thành chính có cờ đội vẫy trên mái để nhận ra nước trên bản đồ.
 - Chạm nhà chính nước khác để chọn Tấn công / Cướp / Bảo vệ (gửi 1/3 lính sang).
