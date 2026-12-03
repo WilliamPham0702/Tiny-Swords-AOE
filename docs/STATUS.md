@@ -91,7 +91,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 | 0.14.0 | AOE | Pháp sư đổi về hình Tu sĩ gốc, có lửa trên đầu; thêm Phù thuỷ (gọi tuyết đóng băng quái, hết băng quái mất máu) |
 | 0.15.0 | AOE | Tấn công/cướp kéo 100% lính; sửa đánh 1 nhà đi nhầm vào nhà chính; nhà bị đánh hiện hư hại (tối, khói, lửa, nứt) rồi mới sập; tuần tra xếp hàng vòng quanh thành; Phù thuỷ đóng băng cả lính nước địch khi đánh; Pháp sư lửa thấp hơn; cờ trên thành chính; chế độ Thám hiểm; đổi tên Tự động thành Chiến tranh (công tắc bật/tắt) |
 | 0.15.1 | AOE | Pháp sư có 🔥 trên đầu; tuần tra chia đội bảo vệ nhà chính và đội duyệt binh đi hàng dọc theo tuyến quanh nước |
-| 0.15.2 | AOE | Đang có trận thì không tua (x1); quân chỉ đi trên đất hai nước đánh nhau; nhà sập thành phế tích; nút 🏠 mở danh sách nhà luyện lính |
+| 0.15.2 | AOE | Đang có trận thì không tua (x1); quân chỉ đi trên đất hai nước đánh nhau; nhà sập thành phế tích; nút 🏡 mở danh sách nhà luyện lính, 🏠 về nước mình |
 
 ## 6. Luật game đã chốt
 
@@ -189,7 +189,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 - Ván đã kết thúc thì xoá file lưu. File: `Application Support/tiny-swords-aoe-save.json`.
 
 **Giao diện**
-- Nút 🗡️ mở menu lính (chọn, ra lệnh, thế trận). Nút 🏠 (v0.15.2) mở danh sách nhà đã xây có luyện lính (doanh trại, trường bắn, tu viện) để mua lính tiếp, kèm dòng về nhà chính.
+- Nút 🗡️ mở menu lính (chọn, ra lệnh, thế trận). Nút 🏡 (v0.15.2) mở danh sách nhà đã xây có luyện lính (doanh trại, trường bắn, tu viện) để mua lính tiếp. Nút 🏠 về nước mình.
 - Camera không tự chuyển nước. HUD gọn, kiểu game pixel (dùng ảnh UI Tiny Swords, không dùng bảng hệ thống).
 - Đồng hồ đếm lên. Nút quà để thử (cộng tài nguyên).
 

@@ -426,7 +426,11 @@ struct GameView: View {
             }
             Spacer(minLength: 0)
             IconButton(size: 34, action: { showBuild = false; showArmy = false; showTrainHouses.toggle() }) {
-                Image(systemName: "house.fill").font(.system(size: 15, weight: .bold)).outlined()
+                Text("🏡").font(.system(size: 16))
+            }
+            .accessibilityLabel("Nhà đã xây")
+            IconButton(size: 34, action: { showBuild = false; showArmy = false; showTrainHouses = false; model.goHome() }) {
+                Text("🏠").font(.system(size: 16))
             }
             .accessibilityLabel("Về nước mình")
             IconButton(size: 34, action: { model.gift() }) {
