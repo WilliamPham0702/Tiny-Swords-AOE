@@ -914,18 +914,23 @@ struct TrainHousesPanel: View {
                             .foregroundStyle(Ink.dark)
                     }
                 } else {
-                    ForEach(rows) { row in
-                        Button {
-                            if case let .upgrade(id) = row.action { model.upgrade = UpgradeTarget(id: id) }
-                            onClose()
-                        } label: {
-                            HStack {
-                                Text(row.name).font(.system(size: 14, weight: .heavy, design: .rounded))
-                                Spacer(minLength: 4)
-                                Text("Luyện lính ›").font(.system(size: 13, weight: .bold, design: .rounded))
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 62), spacing: 6)], spacing: 6) {
+                        ForEach(rows) { row in
+                            Button {
+                                if case let .upgrade(id) = row.action { model.upgrade = UpgradeTarget(id: id) }
+                                onClose()
+                            } label: {
+                                Image(uiImage: Art.image(row.image))
+                                    .interpolation(.none)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .padding(6)
+                                    .frame(width: 54, height: 54)
+                                    .background(SkinView(skin: .paper, px: 0.16))
                             }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(row.name)
                         }
-                        .buttonStyle(GameButtonStyle())
                     }
                 }
             }
