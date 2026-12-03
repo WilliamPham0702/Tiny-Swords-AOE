@@ -28,6 +28,8 @@ final class LocalView {
     let color: TeamColor
     let viewer: Bool
     let map: LocalMap
+    /// Sương mù Thám hiểm của nước này.
+    let fog: FogLayer
     let root = SKNode()
     let sim: LocalSim
     /// Chân thành chính (toạ độ kiểu web).
@@ -102,6 +104,7 @@ final class LocalView {
         self.color = color
         self.viewer = viewer
         map = m
+        fog = FogLayer(cols: m.cols, rows: m.rows, cellW: LocalView.tile, cellH: LocalView.tile)
         let seed = codeSeed(code)
         sim = LocalSim(
             grid: SimGrid(cols: m.cols, rows: m.rows,
@@ -125,7 +128,12 @@ final class LocalView {
         aura.zPosition = -80
         root.addChild(aura)
         setSoldiers(Economy())
+        root.addChild(fog.node)
+        fog.node.position = .zero
     }
+
+    /// Chế độ Thám hiểm (sương mù trên bản đồ nước và bản đồ thế giới). Bật mặc định.
+    static var exploring = true
 
     var width: CGFloat { CGFloat(map.cols) * LocalView.tile }
     var height: CGFloat { CGFloat(map.rows) * LocalView.tile }
@@ -1500,6 +1508,16 @@ final class LocalView {
     func update(_ dt: Double, war: Bool, visible: Bool, now: Double, selected: ((SoldierType) -> Bool)? = nil) {
         onScreen = visible
         sim.step(dt, war: war)
+        // Thám hiểm: quân và dân tới đâu thì ô đó sáng và giữ luôn; vùng quanh thành luôn sáng.
+        if LocalView.exploring {
+            for u in sim.units where !u.inside && u.state != .dead && u.leaving == nil {
+                fog.reveal(Int(u.x), Int(u.y), radius: u.kind == .king ? 4 : 3)
+            }
+            fog.reveal(map.capital.col, map.capital.row, radius: 5)
+        } else {
+            fog.revealAll()
+        }
+        fog.update(dt)
         clock = now
         var alive = Set<Int>()
         for u in sim.units {

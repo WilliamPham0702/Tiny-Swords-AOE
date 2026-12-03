@@ -266,6 +266,8 @@ final class GameScene: SKScene {
         }
         layoutLocals(m)
         overview.applyMatch(m)
+        overview.resetFog()
+        overview.exploreCountry(m.viewer)
         eliminatedCodes = Set(f.eliminated)
         for c in f.eliminated {
             overview.eliminate(c)
@@ -385,6 +387,7 @@ final class GameScene: SKScene {
         guard let flow else { return }
         for e in flow.advance(dt * fast) { handle(e) }
         updateArmy()
+        overview.tickFog(dt)
         // Quái Goblin đang cướp phá: số quái trên bản đồ theo số quái còn lại.
         for band in flow.bands { locals[band.target]?.sim.trimRaiders(to: Int(band.count.rounded(.up))) }
         checkHold()

@@ -67,6 +67,8 @@ final class OverviewView {
     static let px: CGFloat = 16
     let map: EuropeMap
     let root = SKNode()
+    /// Sương mù Thám hiểm trên bản đồ thế giới.
+    let fog: FogLayer
     private let tint = SKSpriteNode()
     private var matchNodes: [SKNode] = []
     private var castles: [String: SKSpriteNode] = [:]
@@ -83,6 +85,7 @@ final class OverviewView {
 
     init(map: EuropeMap) {
         self.map = map
+        fog = FogLayer(cols: map.cols, rows: map.rows, cellW: OverviewView.px, cellH: OverviewView.px)
         detail = WorldDetail(map: map, px: OverviewView.px)
         // Mỗi ô vẽ 4x4 điểm ảnh, viền tối giữa hai nước khác nhau.
         let k = 4
@@ -105,6 +108,8 @@ final class OverviewView {
         base.size = CGSize(width: CGFloat(map.cols) * OverviewView.px, height: CGFloat(map.rows) * OverviewView.px)
         base.zPosition = -100
         root.addChild(base)
+        fog.node.position = .zero
+        root.addChild(fog.node)
         detail.root.zPosition = -95
         root.addChild(detail.root)
         tint.anchorPoint = CGPoint(x: 0, y: 1)
@@ -268,7 +273,28 @@ final class OverviewView {
     }
 
     /// `lead`: ô đầu đoàn quân trên đường đi.
+    /// Ván mới: sương phủ lại hết.
+    func resetFog() { fog.reset() }
+
+    /// Mở sương quanh mọi ô của một nước (lãnh thổ của mình luôn thấy).
+    func exploreCountry(_ code: String) {
+        for r in 0..<map.rows {
+            for c in 0..<map.cols where map.countryAt(c, r) == code { fog.reveal(c, r, radius: 0) }
+        }
+    }
+
+    /// Mỗi khung hình: dựng lại sương nếu có ô mới; tắt Thám hiểm thì mở hết.
+    func tickFog(_ dt: Double) {
+        if !LocalView.exploring { fog.revealAll() }
+        fog.update(dt)
+    }
+
     func updateMarch(lead: Double, marching: Bool) {
+        // Đoàn quân đi tới đâu thì ô đó sáng.
+        if marching, !path.isEmpty {
+            let i = min(path.count - 1, max(0, Int(lead.rounded())))
+            fog.reveal(path[i].col, path[i].row, radius: 2)
+        }
         for (i, s) in marchers.enumerated() {
             s.isHidden = !marching
             guard marching else { continue }
