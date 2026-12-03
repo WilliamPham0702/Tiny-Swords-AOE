@@ -89,6 +89,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 | 0.12.0 | #27 | Tu sĩ (hồi máu) và Pháp sư (lửa trời diện rộng) luyện ở Tu viện |
 | 0.13.0 | #27 | Đánh đúng 1 nhà rồi về; thế Tự động (yếu thủ, mạnh đánh); phá từ ngoài vào trong; cả nước dồn về chỗ bị đánh; âm thanh |
 | 0.14.0 | AOE | Pháp sư đổi về hình Tu sĩ gốc, có lửa trên đầu; thêm Phù thuỷ (gọi tuyết đóng băng quái, hết băng quái mất máu) |
+| 0.15.0 | AOE | Tấn công/cướp kéo 100% lính; sửa đánh 1 nhà đi nhầm vào nhà chính; nhà bị đánh hiện hư hại (tối, khói, lửa, nứt) rồi mới sập; tuần tra xếp hàng vòng quanh thành; Phù thuỷ đóng băng cả lính nước địch khi đánh; Pháp sư lửa thấp hơn; cờ trên thành chính; chế độ Thám hiểm; đổi tên Tự động thành Chiến tranh (công tắc bật/tắt) |
 
 ## 6. Luật game đã chốt
 
@@ -116,8 +117,8 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 - Kiếm sĩ, Cung thủ, Kỵ thương, **Tu sĩ, Pháp sư, Phù thuỷ** (v0.12.0, Phù thuỷ v0.14.0). Không giới hạn số lính.
 - **Tu viện** luyện Tu sĩ; từ Tu viện cấp 2 luyện thêm Pháp sư và Phù thuỷ. Tu viện vẫn cộng sức mạnh như cũ.
   - **Tu sĩ:** không đánh. Thấy quân mình (lính, Vua, dân) bị thương gần đó thì tới gần, mỗi 1,8 giây hồi 22% máu cho mọi quân mình trong bán kính 2,6 ô (có vòng sáng xanh và hiệu ứng hồi máu). Trong trận đánh nước: mỗi Tu sĩ làm quân bên mình chết chậm đi 8% (tối đa gấp đôi).
-  - **Pháp sư:** dùng đúng hình Tu sĩ gốc (không nhuộm màu) và có ngọn lửa cháy trên đầu để khác Tu sĩ. Đứng xa 3,2 ô, mỗi 2,4 giây gọi lửa từ trời rơi xuống, nổ và cháy, trúng mọi quái trong bán kính 1,6 ô. Trong trận đánh nước: sức đánh 1,6 lính chuẩn.
-  - **Phù thuỷ:** dùng đúng hình Tu sĩ gốc. Đứng xa 3,2 ô, mỗi 3 giây gọi tuyết rơi xuống chỗ quái, mọi quái trong bán kính 1,8 ô bị **đóng băng 4 giây**: đứng yên, không đánh. Hết băng, quái mất 30% máu tối đa (có thể chết và tính là hạ quái). Phù thuỷ không gây sát thương trực tiếp. Trong trận đánh nước: sức đánh 1,2 lính chuẩn; băng chỉ áp dụng cho quái trên bản đồ của mình, chưa đóng băng lính nước địch.
+  - **Pháp sư:** dùng đúng hình Tu sĩ gốc (không nhuộm màu) và có ngọn lửa cháy ngay dưới hàng ngôi sao trên đầu để khác Tu sĩ. Đứng xa 3,2 ô, mỗi 2,4 giây gọi lửa từ trời rơi xuống, nổ và cháy, trúng mọi quái trong bán kính 1,6 ô. Trong trận đánh nước: sức đánh 1,6 lính chuẩn.
+  - **Phù thuỷ:** dùng đúng hình Tu sĩ gốc, có bông ❄️ trên đầu. Đứng xa 3,2 ô, mỗi 3 giây gọi tuyết rơi xuống chỗ quái, mọi quái trong bán kính 1,8 ô bị **đóng băng 4 giây**: đứng yên, không đánh. Hết băng, quái mất 30% máu tối đa (có thể chết và tính là hạ quái). Phù thuỷ không gây sát thương trực tiếp. Trong trận đánh nước: sức đánh 1,2 lính chuẩn; mỗi phù thuỷ làm sức đánh của bên địch giảm theo tỉ lệ số quái (tối đa giảm 60%), và lính địch đứng trong tầm tuyết mất máu dần.
   - Giá: Tu sĩ 60 gỗ, 80 thịt; Pháp sư 90 gỗ, 70 thịt; Phù thuỷ 80 gỗ, 90 thịt. Nâng cấp bằng vàng, đá như các loại khác.
   - Thanh chọn quân chỉ hiện ô Tu sĩ, Pháp sư, Phù thuỷ khi đã có.
 - **Kỵ binh cưỡi quái Goblin:** đã ghép thử hình, người dùng chọn **bỏ** (02/12/2026).
@@ -135,17 +136,22 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 - **Nước Goblin không áp luật này:** vẫn bị đánh bại theo luật Goblin ở dưới.
 - **Hành quân:** lính đi đánh rời nước đi bộ ra mép bản đồ phía nước địch. Lính sống sót sau trận đi bộ về nhà. Bản đồ thế giới vẽ đúng số lính thật (tối đa 30 hình).
 - **Tấn công:** Vua dẫn quân.
-  - Không chọn lính thì kéo 2/3 lính.
-  - Chọn lính rồi chạm nhà nước khác thì đánh (hoặc cướp) với đúng các loại lính đó.
-  - **Đánh 1 nhà (v0.13.0):** chạm một nhà **không phải nhà chính** của nước khác → "Đánh nhà này": quân đánh lính thủ, Vua, rồi chỉ đánh sập **đúng nhà đó**, xong kéo quân về và trở lại Tuần tra. Nước kia không bị loại. Giới hạn 150 giây như cướp.
+  - Không chọn lính thì kéo 100% lính.
+  - Chọn lính rồi chạm nhà nước khác thì đánh (hoặc cướp) với 100% các loại lính đó.
+  - **Đánh 1 nhà (v0.13.0, sửa v0.15.0):** chạm một nhà **không phải nhà chính** của nước khác → "Đánh nhà này": quân đánh lính thủ rồi chỉ đánh sập **đúng nhà đó** (không đi tới Vua hay thành chính), xong kéo quân về và trở lại Tuần tra. Nước kia không bị loại. Giới hạn 150 giây như cướp.
   - **Chỉ khi chạm nhà chính** và chọn Tấn công mới là đánh chiếm cả nước (luật bị loại ở trên).
   - Quân đi theo đường đi thật trên bản đồ (né nước, nhà), không đi xuyên.
 - **Đánh từ ngoài vào trong (v0.13.0):** khi chiếm cả nước, nhà xa thành chính nhất sập trước, thành chính cuối cùng (thay cho thứ tự "nhà bắn ra trước").
 - **Bị tấn công thì cả nước dồn về (v0.13.0):** mọi lính ở nhà và Vua của nước bị đánh kéo tới chỗ đang bị đánh, đánh tới chết hoặc tới khi đuổi được giặc. Không còn hình lính thủ giả.
-- **Thế Tự động (v0.13.0):** mặc định của mọi nước máy. Nước yếu (sức mạnh dưới 95% trung bình các nước thường còn sống) thì Phòng thủ; nước mạnh thì đi đánh chiếm nước khác. Người chơi chọn được Tự động (🤖) trong nút thế trận; mặc định người chơi vẫn là Tuần tra.
+- **Chiến tranh (đổi tên từ Tự động, v0.15.0):** mặc định của mọi nước máy. Người chơi chọn được Chiến tranh (🤖) trong nút thế trận; mặc định người chơi vẫn là Tuần tra.
+  - **Công tắc Chiến tranh toàn ván** (nút ⚔️ trên thanh): tắt thì không nước nào đánh nhau mới; bật thì các nước ở thế Chiến tranh đánh phá lẫn nhau.
+  - Khi bật: đánh từ **ngoài vào trong**, phá các công trình gần biên giới trước rồi mới đến nhà trung tâm.
+  - Nước yếu (sức mạnh dưới 95% trung bình các nước thường còn sống) thì Phòng thủ; nước mạnh thì đi đánh chiếm nước khác.
 - **Cướp:** phá nhà kho nước kia, mang toàn bộ tài nguyên trong kho về.
 - **Phòng thủ:** lính đứng nhiều vòng quanh thành, thủ +25%.
-- **Tuần tra:** lính đi khắp đất nước.
+- **Tuần tra (v0.15.0):** lính tuần tra xếp thành một hàng duyệt binh vòng quanh thành chính, cách đều nhau, rồi đi theo vòng để giữ đất nước. Nếu không đủ chỗ vòng trong đất mình thì quay về kiểu tuần tra ngẫu nhiên cũ.
+- **Hư hại công trình (v0.15.0):** nhà đang bị đánh tối dần, có khói, lửa và vết nứt tăng dần, rồi mới sập. Hết trận thì các dấu hiệu được gỡ bỏ.
+- **Cờ và công trình (v0.15.0):** mỗi thành chính có cờ đội vẫy trên mái để nhận ra nước trên bản đồ.
 - Chạm nhà chính nước khác để chọn Tấn công / Cướp / Bảo vệ (gửi 1/3 lính sang).
 
 **Nước Goblin (v0.9.0)**
@@ -165,6 +171,11 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 - Nhạc nền môi trường (gió, chim) lặp lại; tiếng kiếm, tên bắn, lửa rơi, nổ, hồi máu, nhà sập, xây nhà, lên cấp, tù và khi chiến tranh/bị đánh, thắng/thua.
 - Âm tự tạo bằng `ios/scripts/make-sounds.py` → `ios/Sounds/*.wav` (không dùng gói ngoài). Chỉ phát tiếng ở nước đang xem. Bật/tắt trong Cài đặt → "Âm thanh". Không chặn nhạc của máy (chế độ ambient).
 
+**Thám hiểm (v0.15.0)**
+- Bản đồ nước và bản đồ thế giới mặc định bị phủ tối nhẹ. Lính hoặc dân đi tới đâu thì vùng đó sáng lên và giữ sáng.
+- Nước của người chơi sáng sẵn. Bật/tắt trong Cài đặt → "Thám hiểm" (mặc định bật). Tắt thì sáng hết.
+- Hiện chỉ lưu trong ván đang chơi; chưa lưu vào file lưu.
+
 **Lưu ván**
 - Chỉ lưu khi thoát app (chuyển ra nền hoặc tắt). Mở lại thì chạy tiếp đúng chỗ đang dừng (kể cả trận đang đánh).
 - Ván đã kết thúc thì xoá file lưu. File: `Application Support/tiny-swords-aoe-save.json`.
@@ -175,7 +186,14 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 
 ## 7. Việc còn mở / đang chờ
 
-0. **Chờ người dùng xác nhận trên máy thật (v0.10.0 + v0.11.0):**
+0. **Chờ người dùng xác nhận trên máy thật (v0.15.0):**
+   - Vị trí ngọn lửa Pháp sư và bông ❄️ Phù thuỷ trên đầu có đẹp không.
+   - Hư hại nhà (tối, khói, lửa, nứt) có đủ rõ và đúng nhà đang bị đánh không.
+   - Lính tuần tra có xếp hàng vòng quanh thành không.
+   - Sương Thám hiểm có khớp với bản đồ không, và có muốn tăng/giảm cỡ vùng sáng.
+   - Chế độ Chiến tranh toàn ván có cân bằng không.
+   - Cảm giác "quốc gia" (biên giới, cờ, dân và lính) đã đủ chưa; nếu chưa, nói cụ thể muốn thêm gì.
+0b. **Chờ người dùng xác nhận trên máy thật (v0.10.0 + v0.11.0):**
    - Nhà sập có hiệu ứng đổ, nổ, cháy đủ rõ chưa.
    - Lính có đi bộ ra/vào mép bản đồ thay vì biến mất không.
    - Lính quanh Vua còn giật không.

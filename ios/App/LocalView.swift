@@ -314,6 +314,18 @@ final class LocalView {
         castle = still(path(LocalView.buildingImage(.castle, 1, color)), p.x, p.y, origin: CGPoint(x: 0.5, y: 0.9),
                        scale: LocalView.castleScale * goblinCastleK, in: castleNode)
         castleTorches(p)
+        // Cờ đội vẫy ở góc phải mái thành chính: nhận ra nước nào ngay trên bản đồ.
+        let frames = Art.flag(color)
+        let flag = SKSpriteNode(texture: frames.first)
+        flag.name = "castle-flag"
+        flag.anchorPoint = CGPoint(x: 1.0 / 12, y: 0)
+        flag.setScale(2.2)
+        let sc = LocalView.castleScale * goblinCastleK
+        let roofY = p.y - LocalView.visible["Castle"]!.1 * LocalView.castleScale * goblinCastleK
+        flag.position = CGPoint(x: p.x + LocalView.visible["Castle"]!.0 * sc * 0.3, y: roofY)
+        flag.zPosition = (p.y - 1) / 10
+        castleNode.addChild(flag)
+        flag.run(.repeatForever(.animate(with: frames, timePerFrame: 0.3)))
         castleStars.zPosition = 1885
         root.addChild(castleStars)
         // Chỗ cho công trình mới chọn lúc xây (không giữ chỗ sẵn), nên dời nhà đặt được khắp đất trống.
