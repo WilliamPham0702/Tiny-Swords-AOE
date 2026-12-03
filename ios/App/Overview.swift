@@ -278,8 +278,9 @@ final class OverviewView {
 
     /// Mở sương quanh mọi ô của một nước (lãnh thổ của mình luôn thấy).
     func exploreCountry(_ code: String) {
+        guard let idx = map.info(code)?.index else { return }
         for r in 0..<map.rows {
-            for c in 0..<map.cols where map.countryAt(c, r) == code { fog.reveal(c, r, radius: 0) }
+            for c in 0..<map.cols where map.countryAt(c, r) == idx { fog.reveal(c, r, radius: 0) }
         }
     }
 
