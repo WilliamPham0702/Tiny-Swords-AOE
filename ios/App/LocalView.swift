@@ -133,7 +133,7 @@ final class LocalView {
     }
 
     /// Chế độ Thám hiểm (sương mù trên bản đồ nước và bản đồ thế giới). Bật mặc định.
-    static var exploring = true
+    static var exploring = UserDefaults.standard.object(forKey: "explore") as? Bool ?? true
 
     var width: CGFloat { CGFloat(map.cols) * LocalView.tile }
     var height: CGFloat { CGFloat(map.rows) * LocalView.tile }
