@@ -44,6 +44,9 @@ public enum Config {
     public static let fightSeconds = 150.0
     /// Mỗi giây, một lính chuẩn hạ được bấy nhiêu lính địch.
     public static let killRate = 0.05
+    /// Phù thuỷ trong trận: mỗi Phù thuỷ băng tối đa 6 lính đối phương; lính bị băng chết dần `witchChillRate` lính/giây.
+    public static let witchTargets = 6.0
+    public static let witchChillRate = 0.6
     /// Mỗi giây, một lính chuẩn gây bấy nhiêu máu cho Vua, nhà chính, nhà kho.
     public static let siegeDamage = 1.0
     public static let kingHP = 20.0

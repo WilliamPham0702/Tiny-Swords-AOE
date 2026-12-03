@@ -1599,14 +1599,26 @@ final class LocalView {
         n.load.position = CGPoint(x: 0, y: u.kind == .soldier ? 40 : 34)
         // Pháp sư: ngọn lửa cháy trên đầu (để khác Tu sĩ). Quái đang bị băng: phủ màu xanh băng.
         if u.type == .mage, u.kind == .soldier, n.node.childNode(withName: "fx-fire") == nil {
+            // Ngọn lửa ngay dưới hàng ngôi sao, trên đầu.
             let fire = Art.strip("free/Particle_FX/Fire_01.png", size: 64)
             let flame = SKSpriteNode(texture: fire[0])
             flame.name = "fx-fire"
-            flame.position = CGPoint(x: 0, y: 92)
-            flame.setScale(0.7)
+            flame.position = CGPoint(x: 0, y: 34)
+            flame.setScale(0.5)
             flame.zPosition = 5
             n.node.addChild(flame)
             flame.run(.repeatForever(.animate(with: fire, timePerFrame: 0.08)))
+        }
+        if u.type == .witch, u.kind == .soldier, n.node.childNode(withName: "fx-snow") == nil {
+            // Bông tuyết xoay nhẹ trên đầu Phù thuỷ.
+            let flake = SKLabelNode(text: "❄️")
+            flake.name = "fx-snow"
+            flake.fontSize = 20
+            flake.verticalAlignmentMode = .center
+            flake.position = CGPoint(x: 0, y: 62)
+            flake.zPosition = 5
+            n.node.addChild(flake)
+            flake.run(.repeatForever(.sequence([.rotate(byAngle: .pi / 6, duration: 0.6), .rotate(byAngle: -.pi / 6, duration: 0.6)])))
         }
         n.sprite.color = SKColor(red: 0.55, green: 0.9, blue: 1, alpha: 1)
         n.sprite.colorBlendFactor = u.frozen > 0 ? 0.55 : 0

@@ -690,7 +690,15 @@ public final class MatchFlow {
         }
         // Quá giờ: bên đánh mạnh dần lên (mỗi 5 phút game thêm 1 lần sức) để ván chắc chắn kết thúc.
         let boost = 1 + max(0, time - Config.matchSeconds) / 300
-        let (pa, pd) = powers(b)
+        var (pa, pd) = powers(b)
+        // Phù thuỷ đóng băng lính địch: mỗi Phù thuỷ băng tối đa `witchTargets` lính đối phương (sức đánh của phe bị băng giảm, tối đa 60%).
+        let atkWitch = b.force[.witch] ?? 0
+        let defHomeNow = homeArmy(b.defender)
+        let defWitch = Double(defHomeNow[.witch] ?? 0)
+        let atkCount = b.force.values.reduce(0, +)
+        let defCount = Double(defHomeNow.values.reduce(0, +))
+        pd *= 1 - min(0.6, atkWitch * Config.witchTargets / max(1, defCount))
+        pa *= 1 - min(0.6, defWitch * Config.witchTargets / max(1, atkCount))
         // Bên thủ bắn hạ quân đánh.
         // Quá giờ thì bên thủ cũng hạ quân đánh chậm dần (chia cho `boost`): tháp, đồn không thể giữ ván mãi không hết.
         // Tu sĩ hồi máu: mỗi Tu sĩ làm quân bên mình chết chậm đi.
@@ -701,6 +709,9 @@ public final class MatchFlow {
         let defHeal = healFactor(Double(home[.monk] ?? 0))
         // Còn dưới nửa lính thủ thì coi như hết người giữ thành.
         let troopsLeft = defenders >= 1
+        // Băng làm lính bị băng chết dần (cả hai phía).
+        if atkWitch > 0 { _ = kill(b.defender, atkWitch * Config.witchChillRate * dt, from: home.mapValues { Double($0) }) }
+        if defWitch > 0 { for (t, n) in kill(b.attacker, defWitch * Config.witchChillRate * dt, from: b.force) { b.force[t] = max(0, (b.force[t] ?? 0) - n) } }
         let hit = pa * Config.siegeDamage * dt * boost
         if b.kind == .raid {
             // Cướp: bỏ qua lính thủ, lao thẳng vào nhà kho đầy nhất.
