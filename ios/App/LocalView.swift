@@ -300,7 +300,7 @@ final class LocalView {
     private func drawTown(_ rand: Mulberry32) {
         let cap = map.capital
         castleSpot = (cap.col, cap.row)
-        claim(cap.col, cap.row, 3, 2, pad: 1)
+        claim(cap.col, cap.row, 3, 2, pad: 2)
         claimYard(castleSpot, true)
         let p = at(cap.col, cap.row)
         castlePos = p
@@ -440,7 +440,7 @@ final class LocalView {
             buildingNodes[id] = nil
             if let sp = spotOf.removeValue(forKey: id), let b = built.removeValue(forKey: id) {
                 let fp = LocalView.footprint[LocalView.footKey(b.kind)]!
-                unclaim(sp.col, sp.row, fp.0, fp.1, pad: 1)
+                unclaim(sp.col, sp.row, fp.0, fp.1, pad: 2)
             }
             if lifted?.id == id { lifted = nil }
         }
@@ -458,7 +458,7 @@ final class LocalView {
                 spot = sp
             } else {
                 guard let sp = findSpot(fp.0, fp.1, slotRand) else { continue }
-                claim(sp.col, sp.row, fp.0, fp.1, pad: 1)
+                claim(sp.col, sp.row, fp.0, fp.1, pad: 2)
                 spot = sp
                 spotOf[b.id] = spot
             }
@@ -512,7 +512,7 @@ final class LocalView {
         let isCastle = b.kind == .castle
         guard inMap(spot.col, spot.row, fp.0, fp.1), ownLand(spot.col, spot.row, fp.0, fp.1) else { return false }
         if isCastle && (spot.row + 4 >= map.rows || spot.col - 4 < 0 || spot.col + 4 >= map.cols) { return false }
-        unclaim(from.col, from.row, fp.0, fp.1, pad: 1)
+        unclaim(from.col, from.row, fp.0, fp.1, pad: 2)
         if isCastle { claimYard(from, false) }
         var ok = fits(spot.col, spot.row, fp.0, fp.1)
         if ok && isCastle {
@@ -523,7 +523,7 @@ final class LocalView {
                 }
             }
         }
-        claim(from.col, from.row, fp.0, fp.1, pad: 1)
+        claim(from.col, from.row, fp.0, fp.1, pad: 2)
         if isCastle { claimYard(from, true) }
         return ok
     }
@@ -653,8 +653,8 @@ final class LocalView {
             return true
         }
         let fp = LocalView.footprint[LocalView.footKey(b.kind)]!
-        unclaim(from.col, from.row, fp.0, fp.1, pad: 1)
-        claim(l.spot.col, l.spot.row, fp.0, fp.1, pad: 1)
+        unclaim(from.col, from.row, fp.0, fp.1, pad: 2)
+        claim(l.spot.col, l.spot.row, fp.0, fp.1, pad: 2)
         spotOf[id] = l.spot
         redraw(b, at: l.spot)
         dust(at(l.spot.col, l.spot.row))
@@ -687,9 +687,9 @@ final class LocalView {
     /// Dời thành chính: lính, Vua, dân lấy cổng mới làm nhà.
     private func moveCastle(to spot: (col: Int, row: Int)) {
         let from = castleSpot
-        unclaim(from.col, from.row, 3, 2, pad: 1)
+        unclaim(from.col, from.row, 3, 2, pad: 2)
         claimYard(from, false)
-        claim(spot.col, spot.row, 3, 2, pad: 1)
+        claim(spot.col, spot.row, 3, 2, pad: 2)
         claimYard(spot, true)
         castleSpot = spot
         spotOf[castleId] = spot
@@ -2467,7 +2467,7 @@ final class LocalView {
             have.node.removeFromParent()
             if let sp = spotOf.removeValue(forKey: id), let b = built.removeValue(forKey: id) {
                 let fp = LocalView.footprint[LocalView.footKey(b.kind)]!
-                unclaim(sp.col, sp.row, fp.0, fp.1, pad: 1)
+                unclaim(sp.col, sp.row, fp.0, fp.1, pad: 2)
             }
         }
         buildingNodes = [:]
