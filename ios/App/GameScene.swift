@@ -462,6 +462,7 @@ final class GameScene: SKScene {
         case let .battleEnd(b, result):
             overview.endMarch()
             locals[b.defender]?.endBattle(result)
+            locals[b.defender]?.clearDamage()
             // Lính đi đánh còn sống quay về nhà, đi bộ vào từ mép bản đồ phía nước địch.
             if let dir = marchDir(b), let home = flow?.homeArmy(b.attacker) {
                 locals[b.attacker]?.recallArmy(home: home, toward: dir)

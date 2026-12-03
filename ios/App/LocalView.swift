@@ -78,6 +78,8 @@ final class LocalView {
     private var doorTurn = 0
     private var liftBase = CGPoint.zero
     private var buildingNodes: [Int: (node: SKNode, level: Int)] = [:]
+    /// Nhà đang hiện hư hại (để xoá khi trận kết thúc).
+    private var damagedIds: Set<Int> = []
     private var castleLevel = 1
     private let marker = SKNode()
     /// Chỗ (ô) của từng công trình đã xây, loại và cấp của nó; chỗ còn để dành cho công trình sắp xây.
@@ -2105,6 +2107,65 @@ final class LocalView {
         return Pt(Double(p.x) / 64, Double(p.y) / 64)
     }
 
+    /// Nhà đang bị đánh: tối đi, có khói và lửa, vết nứt lan dần theo mức máu đã mất (trước khi sập hẳn).
+    func showDamage(_ id: Int, hp: Double) {
+        guard let n = buildingNodes[id]?.node else { return }
+        let d = CGFloat(1 - max(0, min(1, hp)))
+        damagedIds.insert(id)
+        for c in n.children where c.name == nil {
+            if let sp = c as? SKSpriteNode {
+                sp.color = SKColor(red: 0.12, green: 0.05, blue: 0.02, alpha: 1)
+                sp.colorBlendFactor = 0.5 * d
+            }
+        }
+        if n.childNode(withName: "dmg") == nil {
+            let fx = SKNode()
+            fx.name = "dmg"
+            fx.zPosition = 6
+            let fire = Art.strip("free/Particle_FX/Fire_01.png", size: 64)
+            let flame = SKSpriteNode(texture: fire[0])
+            flame.name = "dmg-fire"
+            flame.position = CGPoint(x: -14, y: 40)
+            flame.setScale(0.7)
+            flame.run(.repeatForever(.animate(with: fire, timePerFrame: 0.08)))
+            fx.addChild(flame)
+            let smoke = SKShapeNode(circleOfRadius: 14)
+            smoke.name = "dmg-smoke"
+            smoke.fillColor = SKColor(white: 0.25, alpha: 0.6)
+            smoke.strokeColor = .clear
+            smoke.position = CGPoint(x: 10, y: 60)
+            smoke.run(.repeatForever(.sequence([.group([.moveBy(x: 4, y: 40, duration: 1.6), .fadeOut(withDuration: 1.6), .scale(to: 2.2, duration: 1.6)]), .run { [weak smoke] in smoke?.position = CGPoint(x: 10, y: 60); smoke?.alpha = 1; smoke?.setScale(1) }])))
+            fx.addChild(smoke)
+            let crack = SKShapeNode()
+            let path = CGMutablePath()
+            path.move(to: CGPoint(x: -18, y: 6))
+            path.addLine(to: CGPoint(x: -4, y: 18))
+            path.addLine(to: CGPoint(x: -10, y: 30))
+            path.addLine(to: CGPoint(x: 6, y: 44))
+            crack.path = path
+            crack.strokeColor = SKColor(red: 0.08, green: 0.04, blue: 0.02, alpha: 0.9)
+            crack.lineWidth = 2.5
+            crack.name = "dmg-crack"
+            fx.addChild(crack)
+            n.addChild(fx)
+        }
+        if let fx = n.childNode(withName: "dmg") {
+            fx.alpha = min(1, 0.25 + d)
+            fx.childNode(withName: "dmg-crack")?.alpha = d
+            fx.childNode(withName: "dmg-fire")?.alpha = min(1, 0.2 + d)
+        }
+    }
+
+    /// Hết trận: nhà còn lại trở về nguyên trạng.
+    func clearDamage() {
+        for id in damagedIds {
+            guard let n = buildingNodes[id]?.node else { continue }
+            n.childNode(withName: "dmg")?.removeFromParent()
+            for c in n.children { (c as? SKSpriteNode)?.colorBlendFactor = 0 }
+        }
+        damagedIds.removeAll()
+    }
+
     /// Vị trí (toạ độ kiểu web) của một công trình theo id.
     private func buildingPoint(_ id: Int) -> CGPoint? {
         guard let sp = spotOf[id] else { return nil }
@@ -2143,6 +2204,7 @@ final class LocalView {
                 target = CGPoint(x: p.x, y: p.y + 10)
                 radius = 90
                 hp = battle.storeHP / max(1, battle.storeMax)
+                showDamage(id, hp: hp)
             }
         default: break
         }
