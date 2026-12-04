@@ -96,6 +96,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 | 0.15.4 | AOE | Nhà cách nhau ít nhất 2 ô; danh sách nhà đã xây hiện icon nhà như chip lính, chạm để mở bảng luyện lính |
 | 0.15.5 | AOE | Danh sách nhà đã xây (🏡) là cột icon dọc giống cột lính, chạm để mở bảng luyện lính |
 | 0.15.6 | AOE | Hai công tắc âm thanh riêng (nhạc nền, âm thanh hành động) + tiếng va chạm khi đánh; đội hộ tống Vua giãn cách; bị đánh thì kéo quân về giữ nước, lệnh đánh nhà đã mất bị bỏ; nước máy chậm hơn (9 giây/lượt), người chơi sản lượng dân x1,4 |
+| 0.15.7 | AOE | Vua to gấp 2 lần lính thường (trước là 3); lính đi qua không dồn cục quanh Vua |
 
 ## 6. Luật game đã chốt
 
@@ -131,7 +132,8 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 - Nâng cấp theo loại (như nghiên cứu), dùng vàng và đá.
 - Chế độ mỗi loại: Chiến đấu / Bảo vệ Vua / Tuần tra.
 - Sao lính tối đa 3. Vua tối đa 10 sao.
-- **Vua to gấp 3 lần lính thường.** Chỉ Vua, các loại lính khác giữ nguyên cỡ.
+- **Vua to gấp 2 lần lính thường (v0.15.7, trước là 3).** Chỉ Vua, các loại lính khác giữ nguyên cỡ.
+- **Lính không dồn cục (v0.15.7):** lính đứng sát nhau hoặc sát Vua thì dạt ra một chút; Vua đứng yên làm mốc; lính đang đánh nhau không bị đẩy.
 - Lính quanh Vua không giật qua lại: có vùng trễ khi đuổi theo và đổi vị trí.
 
 **Chiến tranh (v0.8.0)**
