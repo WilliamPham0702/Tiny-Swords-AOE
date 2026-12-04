@@ -475,7 +475,7 @@ public final class MatchFlow {
             // Mỗi dân làm một việc: đốn củi, trồng trọt, săn cừu, đào vàng, đục đá.
             var gained = Stock()
             for (job, n) in e.jobs() where n > 0 {
-                let got = Double(n) * job.yield * k * dt
+                let got = Double(n) * job.yield * k * dt * (code == setup.viewer ? Config.viewerYield : 1)
                 switch job {
                 case .wood: e.wood += got; gained.wood += got
                 case .farm, .hunt: e.meat += got; gained.meat += got
@@ -506,14 +506,14 @@ public final class MatchFlow {
 
         // Các nước máy tự xây, nâng cấp mỗi 4 giây game.
         aiTimer += dt
-        if aiTimer >= 4 {
+        if aiTimer >= Config.aiPace {
             aiTimer = 0
             for code in alive where code != setup.viewer {
                 if let t = towns[code], let a = t.aiChoice(economy[code] ?? Economy()) { perform(code, a) }
                 if let t = towns[code] {
                     let plan = t.aiArmy(economy[code] ?? Economy()) { rand.next() }
                     if let r = plan.research { research(code, r) }
-                    if let tr = plan.train { train(code, tr, count: (isGoblin(code) ? 2 : 1) + Int(rand.next() * 3)) }
+                    if let tr = plan.train { train(code, tr, count: isGoblin(code) ? 2 : 1) }
                 }
             }
         }
@@ -585,6 +585,13 @@ public final class MatchFlow {
         // Cướp: người chơi chọn thế Cướp; máy đôi khi đi cướp nước có kho đầy.
         var kind = BattleKind.conquer
         if stance(attacker) == .raid { kind = .raid }
+        // Nước mình đang bị đánh thì kéo quân về giữ nước, không đánh tiếp theo lệnh cũ.
+        if defender == setup.viewer, stance(defender) == .attack || stance(defender) == .raid { setStance(defender, .patrol) }
+        // Lệnh đánh một nhà mà nhà đó đã mất: bỏ lệnh, tránh đánh nhầm sang nhà khác.
+        if let bid = attackBuilding[attacker], attackTarget[attacker] == defender,
+           towns[defender]?.buildings.contains(where: { $0.id == bid && $0.kind != .castle }) != true {
+            attackBuilding[attacker] = nil
+        }
         // Chọn lính rồi chạm một nhà (không phải nhà chính) nước khác: chỉ đánh đúng nhà đó.
         var strikeId: Int?
         if kind == .conquer, let bid = attackBuilding[attacker], attackTarget[attacker] == defender,

@@ -1898,6 +1898,7 @@ final class LocalView {
 
     /// Trúng đòn: nháy đỏ và giật lùi nhẹ.
     private func flashHit(_ n: UnitNode, _ u: SimUnit) {
+        if onScreen { Sound.shared.play("hit", volume: 0.3, gap: 0.12) }
         n.sprite.removeAction(forKey: "hit")
         n.sprite.color = SKColor(rgb: 0xFF3B30)
         n.sprite.run(.sequence([
