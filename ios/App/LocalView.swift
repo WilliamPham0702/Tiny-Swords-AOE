@@ -11,8 +11,8 @@ import UIKit
 final class LocalView {
     static let tile: CGFloat = 64
     static let castleScale: CGFloat = 0.5
-    /// Vua to gấp bấy nhiêu lần lính thường (user 2026-12-02: x3).
-    static let kingScale: CGFloat = 3
+    /// Vua to gấp bấy nhiêu lần lính thường (user 2026-12-05: x2, trước là x3).
+    static let kingScale: CGFloat = 2
     /// Chân công trình (ô).
     static let footprint: [String: (Int, Int)] = ["castle": (3, 2), "house": (3, 2), "Barracks": (2, 2), "Archery": (2, 2), "Tower": (1, 1), "Monastery": (2, 2), "Fort": (1, 1), "Storage": (2, 2)]
     /// Phần có hình (px ảnh gốc) của từng công trình, để không công trình nào to hơn thành chính.

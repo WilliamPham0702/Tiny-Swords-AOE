@@ -608,6 +608,30 @@ public final class LocalSim {
     }
 
     /// Bước mô phỏng. `war`: nước này đang trong một lượt đánh (tập hợp trước thành).
+    /// Lính đứng gần nhau (hoặc sát Vua) thì dạt ra một chút, để đoàn quân không dồn cục.
+    /// Vua đứng yên làm mốc; lính đang đánh nhau không bị đẩy.
+    private func separate() {
+        let live = units.indices.filter { i in
+            let u = units[i]
+            return !u.inside && u.state != .dead && !u.gone && u.swing <= 0 && (u.kind == .soldier || u.kind == .king)
+        }
+        guard live.count > 1 else { return }
+        for a in 0..<live.count {
+            for b in (a + 1)..<live.count {
+                let i = live[a], j = live[b]
+                let ui = units[i], uj = units[j]
+                let dx = uj.x - ui.x, dy = uj.y - ui.y
+                let d = hypot(dx, dy)
+                let minD = (ui.kind == .king || uj.kind == .king) ? 1.3 : 0.6
+                guard d > 0.001, d < minD else { continue }
+                let push = (minD - d) / 2 * 0.5
+                let nx = dx / d, ny = dy / d
+                if ui.kind != .king { units[i].x -= nx * push; units[i].y -= ny * push }
+                if uj.kind != .king { units[j].x += nx * push; units[j].y += ny * push }
+            }
+        }
+    }
+
     public func step(_ dt: Double, war: Bool) {
         clock += dt
         paradeT += SIM.soldierSpeed * dt * 0.8
@@ -647,6 +671,7 @@ public final class LocalSim {
             }
         }
         // Quái cướp phá chết thì nằm một lúc rồi mất hẳn.
+        separate()
         units.removeAll { $0.raider && $0.state == .dead && $0.wait < SIM.goblinRespawn - 2 }
         units.removeAll { $0.gone }
     }
