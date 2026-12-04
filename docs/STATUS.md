@@ -95,6 +95,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 | 0.15.3 | AOE | Tách nút: 🏠 về nước mình, 🏡 mở danh sách nhà luyện lính |
 | 0.15.4 | AOE | Nhà cách nhau ít nhất 2 ô; danh sách nhà đã xây hiện icon nhà như chip lính, chạm để mở bảng luyện lính |
 | 0.15.5 | AOE | Danh sách nhà đã xây (🏡) là cột icon dọc giống cột lính, chạm để mở bảng luyện lính |
+| 0.15.6 | AOE | Hai công tắc âm thanh riêng (nhạc nền, âm thanh hành động) + tiếng va chạm khi đánh; đội hộ tống Vua giãn cách; bị đánh thì kéo quân về giữ nước, lệnh đánh nhà đã mất bị bỏ; nước máy chậm hơn (9 giây/lượt), người chơi sản lượng dân x1,4 |
 
 ## 6. Luật game đã chốt
 
@@ -146,6 +147,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
   - **Đánh 1 nhà (v0.13.0, sửa v0.15.0):** chạm một nhà **không phải nhà chính** của nước khác → "Đánh nhà này": quân đánh lính thủ rồi chỉ đánh sập **đúng nhà đó** (không đi tới Vua hay thành chính), xong kéo quân về và trở lại Tuần tra. Nước kia không bị loại. Giới hạn 150 giây như cướp.
   - **Chỉ khi chạm nhà chính** và chọn Tấn công mới là đánh chiếm cả nước (luật bị loại ở trên).
   - Quân đi theo đường đi thật trên bản đồ (né nước, nhà), không đi xuyên.
+  - **Bị đánh (v0.15.6):** nước mình đang bị đánh thì lệnh Tấn công/Cướp đang chạy được huỷ, quân kéo về Tuần tra giữ nước. Lệnh đánh một nhà mà nhà đó đã mất cũng bị bỏ.
   - **Đường hành quân (v0.15.2):** quân chỉ đi trên đất của hai nước đang đánh nhau (từ thủ đô bên tấn công tới thủ đô bên thủ), không đi xuyên nước thứ ba.
 - **Đánh từ ngoài vào trong (v0.13.0):** khi chiếm cả nước, nhà xa thành chính nhất sập trước, thành chính cuối cùng (thay cho thứ tự "nhà bắn ra trước").
 - **Bị tấn công thì cả nước dồn về (v0.13.0):** mọi lính ở nhà và Vua của nước bị đánh kéo tới chỗ đang bị đánh, đánh tới chết hoặc tới khi đuổi được giặc. Không còn hình lính thủ giả.
@@ -190,6 +192,14 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 **Lưu ván**
 - Chỉ lưu khi thoát app (chuyển ra nền hoặc tắt). Mở lại thì chạy tiếp đúng chỗ đang dừng (kể cả trận đang đánh).
 - Ván đã kết thúc thì xoá file lưu. File: `Application Support/tiny-swords-aoe-save.json`.
+
+**Âm thanh (v0.15.6)**
+- Hai công tắc trong Cài đặt: Nhạc nền (gió, chim hót) và Âm thanh hành động (đánh nhau, bắn tên, xây, nhà sập). Tắt cái nào thì cái đó im.
+- Trúng đòn có tiếng va chạm.
+
+**Kinh tế nước máy (v0.15.6)**
+- Nước máy xây hoặc luyện lính mỗi 9 giây game (trước là 4 giây).
+- Nước người chơi có sản lượng dân x1,4 để kịp mua nhà và lính.
 
 **Giao diện**
 - Nút 🗡️ mở menu lính (chọn, ra lệnh, thế trận). Nút 🏡 (v0.15.2) mở danh sách nhà đã xây có luyện lính (doanh trại, trường bắn, tu viện) để mua lính tiếp; mỗi nhà là một icon xếp dọc ở cột như cột lính (v0.15.5), chạm vào để mở bảng luyện lính của nhà đó. Nút 🏠 về nước mình.

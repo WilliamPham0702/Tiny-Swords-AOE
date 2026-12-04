@@ -62,7 +62,8 @@ struct SettingsView: View {
     @ObservedObject var updater: Updater
     var onNewMatch: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
-    @State private var soundOn = Sound.shared.enabled
+    @State private var ambientOn = Sound.shared.ambientOn
+    @State private var sfxOn = Sound.shared.sfxOn
     @State private var exploreOn = LocalView.exploring
 
     var body: some View {
@@ -86,8 +87,10 @@ struct SettingsView: View {
                         }
                 }
                 Section("Âm thanh") {
-                    Toggle(isOn: $soundOn) { Label("Âm thanh (nền và chiến đấu)", systemImage: "speaker.wave.2") }
-                        .onChange(of: soundOn) { _, v in Sound.shared.enabled = v }
+                    Toggle(isOn: $ambientOn) { Label("Nhạc nền (gió, chim hót)", systemImage: "music.note") }
+                        .onChange(of: ambientOn) { _, v in Sound.shared.ambientOn = v }
+                    Toggle(isOn: $sfxOn) { Label("Âm thanh hành động (đánh nhau, bắn tên, xây…)", systemImage: "speaker.wave.2") }
+                        .onChange(of: sfxOn) { _, v in Sound.shared.sfxOn = v }
                 }
                 Section("Cập nhật") {
                     LabeledContent("Phiên bản", value: "\(updater.currentVersion) (bản \(updater.currentBuild))")

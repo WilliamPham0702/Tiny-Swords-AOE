@@ -44,6 +44,10 @@ public enum Config {
     public static let fightSeconds = 150.0
     /// Mỗi giây, một lính chuẩn hạ được bấy nhiêu lính địch.
     public static let killRate = 0.05
+    /// Nhịp hành động của nước máy (giây game giữa hai lần xây/luyện lính). Chậm để người chơi theo kịp.
+    public static let aiPace = 9.0
+    /// Hệ số sản lượng dân của nước người chơi (để có tiền mua nhà và lính sớm hơn).
+    public static let viewerYield = 1.4
     /// Phù thuỷ trong trận: mỗi Phù thuỷ băng tối đa 6 lính đối phương; lính bị băng chết dần `witchChillRate` lính/giây.
     public static let witchTargets = 6.0
     public static let witchChillRate = 0.6

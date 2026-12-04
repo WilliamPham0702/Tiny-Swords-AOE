@@ -958,12 +958,13 @@ public final class LocalSim {
                 u.path = []
             }
             let i = u.escortSlot
-            let perRing = 10
+            let perRing = 8
             let ring = i / perRing
             let spin = clock * 0.22 * (ring % 2 == 0 ? 1 : -1)
             let a = Double(i % perRing) / Double(perRing) * .pi * 2 + spin
             let base = k.onWall ? gate : k.pos
-            let r = min(auraRadius * 0.8, 1.8) + 0.7 * Double(ring)
+            // Chỗ đứng cách nhau khoảng 1,7 ô (trước là 1,1 ô) để lính không chồng lên nhau.
+            let r = max(2.2, min(auraRadius * 0.8, 2.2)) + 1.0 * Double(ring)
             let slot = Pt(base.x + cos(a) * r, base.y + 0.4 + sin(a) * r * 0.6)
             let d = dist(u.pos, slot)
             if d > 0.08 {

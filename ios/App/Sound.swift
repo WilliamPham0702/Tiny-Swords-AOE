@@ -13,13 +13,19 @@ final class Sound {
     private var ambient: AVAudioPlayer?
     private let ready: Bool
 
-    /// Bật/tắt (lưu trong máy). Tắt thì cả nền và tiếng hành động đều im.
-    var enabled: Bool {
-        get { UserDefaults.standard.object(forKey: "soundOn") as? Bool ?? true }
+    /// Nhạc nền (gió, chim hót), bật/tắt riêng (lưu trong máy).
+    var ambientOn: Bool {
+        get { UserDefaults.standard.object(forKey: "ambientOn") as? Bool ?? true }
         set {
-            UserDefaults.standard.set(newValue, forKey: "soundOn")
+            UserDefaults.standard.set(newValue, forKey: "ambientOn")
             if newValue { startAmbient() } else { ambient?.stop() }
         }
+    }
+
+    /// Âm thanh hành động (đánh nhau, bắn tên, xây, nhà sập...), bật/tắt riêng (lưu trong máy).
+    var sfxOn: Bool {
+        get { UserDefaults.standard.object(forKey: "sfxOn") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "sfxOn") }
     }
 
     private init() {
@@ -33,7 +39,7 @@ final class Sound {
 
     /// Phát một tiếng. `gap`: không phát lại cùng tiếng trong bấy nhiêu giây (đỡ ồn khi nhiều lính cùng đánh).
     func play(_ name: String, volume: Float = 1, gap: TimeInterval = 0.07) {
-        guard ready, enabled else { return }
+        guard ready, sfxOn else { return }
         let now = ProcessInfo.processInfo.systemUptime
         if let l = last[name], now - l < gap { return }
         last[name] = now
@@ -56,7 +62,7 @@ final class Sound {
 
     /// Nền: gió nhẹ và chim hót, lặp mãi.
     func startAmbient() {
-        guard ready, enabled else { return }
+        guard ready, ambientOn else { return }
         if ambient == nil, let u = url("ambient") {
             ambient = try? AVAudioPlayer(contentsOf: u)
             ambient?.numberOfLoops = -1
