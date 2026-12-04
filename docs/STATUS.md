@@ -97,6 +97,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 | 0.15.5 | AOE | Danh sách nhà đã xây (🏡) là cột icon dọc giống cột lính, chạm để mở bảng luyện lính |
 | 0.15.6 | AOE | Hai công tắc âm thanh riêng (nhạc nền, âm thanh hành động) + tiếng va chạm khi đánh; đội hộ tống Vua giãn cách; bị đánh thì kéo quân về giữ nước, lệnh đánh nhà đã mất bị bỏ; nước máy chậm hơn (9 giây/lượt), người chơi sản lượng dân x1,4 |
 | 0.15.7 | AOE | Vua to gấp 2 lần lính thường (trước là 3); lính đi qua không dồn cục quanh Vua |
+| 0.15.8 | AOE | Nút 💥 bật Chiến tranh toàn ván (trước chưa có nút); bật là đánh ngay, nghỉ giữa các trận 40 giây; nút 🤖 Tự động cho nước bạn; báo tin khi nước máy đánh nhau |
 
 ## 6. Luật game đã chốt
 
@@ -194,6 +195,11 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 **Lưu ván**
 - Chỉ lưu khi thoát app (chuyển ra nền hoặc tắt). Mở lại thì chạy tiếp đúng chỗ đang dừng (kể cả trận đang đánh).
 - Ván đã kết thúc thì xoá file lưu. File: `Application Support/tiny-swords-aoe-save.json`.
+
+**Chiến tranh và Tự động (v0.15.8)**
+- Nút 💥 bật/tắt Chiến tranh toàn ván. Bật là các nước máy đánh nhau ngay, không chờ hết 10 phút chuẩn bị; nghỉ giữa hai trận 40 giây.
+- Nút 🤖 Tự động: nước bạn tự xây, luyện lính và đánh như nước máy. Bạn vẫn chạm tay để can thiệp.
+- Khi nước máy đánh nhau có dòng báo "A đánh B".
 
 **Âm thanh (v0.15.6)**
 - Hai công tắc trong Cài đặt: Nhạc nền (gió, chim hót) và Âm thanh hành động (đánh nhau, bắn tên, xây, nhà sập). Tắt cái nào thì cái đó im.

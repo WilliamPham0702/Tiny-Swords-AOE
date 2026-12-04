@@ -46,6 +46,8 @@ public enum Config {
     public static let killRate = 0.05
     /// Nhịp hành động của nước máy (giây game giữa hai lần xây/luyện lính). Chậm để người chơi theo kịp.
     public static let aiPace = 9.0
+    /// Khoảng nghỉ giữa hai trận khi Chiến tranh toàn ván đang bật (giây game).
+    public static let warBattleGap = 40.0
     /// Hệ số sản lượng dân của nước người chơi (để có tiền mua nhà và lính sớm hơn).
     public static let viewerYield = 1.4
     /// Phù thuỷ trong trận: mỗi Phù thuỷ băng tối đa 6 lính đối phương; lính bị băng chết dần `witchChillRate` lính/giây.
