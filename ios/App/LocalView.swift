@@ -1484,7 +1484,7 @@ final class LocalView {
         let path = CGMutablePath()
         path.move(to: pt(castlePos.x, castlePos.y))
         path.addLine(to: pt(CGFloat(p.x) * 64, CGFloat(p.y) * 64))
-        guard let dashed = path.copy(dashingWithPhase: 0, lengths: [14, 10]) else { return }
+        let dashed = path.copy(dashingWithPhase: 0, lengths: [14, 10])
         let road = SKShapeNode(path: dashed)
         road.strokeColor = SKColor(white: 1, alpha: 0.55)
         road.lineWidth = 6
