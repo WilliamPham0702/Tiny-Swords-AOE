@@ -10,3 +10,4 @@ ios/*.xcodeproj/
 ios/build/
 ios/.build/
 ios/GameCore/.build/
+.ipa-out/
