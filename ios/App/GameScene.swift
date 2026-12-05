@@ -280,7 +280,7 @@ final class GameScene: SKScene {
         for c in f.eliminated {
             if let owner = f.colonyOf[c] {
                 overview.colonize(c, by: owner)
-                if let team = m.country(owner)?.color { locals[c]?.becomeColony(team) }
+                if let team = m.country(owner)?.color { locals[c]?.becomeColony(team, owner: countryName(owner)) }
             } else {
                 overview.eliminate(c)
                 locals[c]?.eliminate()
@@ -535,7 +535,7 @@ final class GameScene: SKScene {
             case .conquered:
                 overview.colonize(b.defender, by: b.attacker)
                 eliminatedCodes.insert(b.defender)
-                if let team = match?.country(b.attacker)?.color { locals[b.defender]?.becomeColony(team) }
+                if let team = match?.country(b.attacker)?.color { locals[b.defender]?.becomeColony(team, owner: countryName(b.attacker)) }
                 onFlash?("\(countryName(b.attacker)) giết Vua, đánh sập hết nhà · \(countryName(b.defender)) thành thuộc địa của \(countryName(b.attacker))")
             case .repelled:
                 onFlash?("\(countryName(b.defender)) đánh lui quân \(countryName(b.attacker))")

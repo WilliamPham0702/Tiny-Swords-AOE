@@ -315,14 +315,17 @@ public final class MatchFlow {
         return t.offers(economy[code] ?? Economy(), open: canBuild(code))
     }
 
+    /// Kho tài nguyên dùng cho một nước: thuộc địa dùng kho của nước thắng.
+    private func realm(_ code: String) -> String { colonyOf[code] ?? code }
+
     /// Xây / nâng cấp cho một nước (người chơi bấm, hoặc máy tự xây). Trả về công trình sau khi đổi.
     @discardableResult
     public func perform(_ code: String, _ action: BuildAction) -> Building? {
-        guard canBuild(code), var t = towns[code], var e = economy[code] else { return nil }
+        guard canBuild(code), var t = towns[code], var e = economy[realm(code)] else { return nil }
         guard let b = t.perform(action, &e) else { return nil }
         e.houses = t.count(.house)
         towns[code] = t
-        economy[code] = e
+        economy[realm(code)] = e
         updateStrength(code)
         return b
     }
@@ -330,12 +333,12 @@ public final class MatchFlow {
     /// Phá dỡ một công trình (không phá được thành chính): hoàn lại toàn bộ gỗ, thịt đã bỏ ra cho mọi cấp.
     @discardableResult
     public func demolish(_ code: String, _ id: Int) -> Cost? {
-        guard canBuild(code), var t = towns[code], var e = economy[code] else { return nil }
+        guard canBuild(code), var t = towns[code], var e = economy[realm(code)] else { return nil }
         guard let refund = t.demolish(id, &e) else { return nil }
         e.houses = t.count(.house)
         e.workers = min(e.workers, t.workerCap)
         towns[code] = t
-        economy[code] = e
+        economy[realm(code)] = e
         updateStrength(code)
         return refund
     }
@@ -343,20 +346,20 @@ public final class MatchFlow {
     /// Mua `count` lính loại `type` ở các nhà luyện. Trả về số lính đã mua.
     @discardableResult
     public func train(_ code: String, _ type: SoldierType, count: Int) -> Int {
-        guard canBuild(code), var t = towns[code], var e = economy[code] else { return 0 }
+        guard canBuild(code), var t = towns[code], var e = economy[realm(code)] else { return 0 }
         let n = t.train(type, count, &e)
         towns[code] = t
-        economy[code] = e
+        economy[realm(code)] = e
         return n
     }
 
     /// Nâng cấp cả loại lính (mọi lính loại đó, cả lính luyện sau). Trả về cấp mới.
     @discardableResult
     public func research(_ code: String, _ type: SoldierType) -> Int? {
-        guard canBuild(code), var t = towns[code], var e = economy[code] else { return nil }
+        guard canBuild(code), var t = towns[code], var e = economy[realm(code)] else { return nil }
         guard let l = t.research(type, &e) else { return nil }
         towns[code] = t
-        economy[code] = e
+        economy[realm(code)] = e
         updateStrength(code)
         return l
     }
@@ -491,7 +494,7 @@ public final class MatchFlow {
 
     private func step(_ dt: Double, _ events: inout [FlowEvent]) {
         time += dt
-        for code in alive + colonies {
+        for code in alive {
             let k = (speeds[code] ?? 100) / 100
             growth[code, default: Config.baseStrength] += Config.strengthPerSec * k * dt
             var e = economy[code] ?? Economy()
@@ -528,17 +531,7 @@ public final class MatchFlow {
                 }
             }
             workerTimer[code] = wt
-            // Thuộc địa luyện lính xong thì lính thuộc về nước chủ (nước chủ điều khiển, đánh và phòng thủ bằng số lính này).
-            let before = SoldierType.allCases.map { e.count($0) }
             t.step(dt, k, &e)
-            if let owner = colonyOf[code] {
-                var oe = economy[owner] ?? Economy()
-                for (i, type) in SoldierType.allCases.enumerated() {
-                    let d = e.count(type) - before[i]
-                    if d > 0 { e.add(type, -d); oe.add(type, d) }
-                }
-                economy[owner] = oe
-            }
             e.houses = t.count(.house)
             towns[code] = t
             economy[code] = e
@@ -549,7 +542,7 @@ public final class MatchFlow {
         aiTimer += dt
         if aiTimer >= Config.aiPace {
             aiTimer = 0
-            for code in alive + colonies where code != setup.viewer || viewerAuto {
+            for code in alive where code != setup.viewer || viewerAuto {
                 if let t = towns[code], let a = t.aiChoice(economy[code] ?? Economy()) { perform(code, a) }
                 if let t = towns[code] {
                     let plan = t.aiArmy(economy[code] ?? Economy()) { rand.next() }
@@ -557,6 +550,17 @@ public final class MatchFlow {
                     if let tr = plan.train { train(code, tr, count: isGoblin(code) ? 2 : 1) }
                 }
             }
+        }
+
+        // Thuộc địa: nhà và hàng chờ luyện chạy bằng kho của nước thắng (nước thắng điều khiển).
+        for code in colonies {
+            guard let owner = colonyOf[code], var t = towns[code] else { continue }
+            let k = (speeds[owner] ?? 100) / 100
+            var e = economy[owner] ?? Economy()
+            t.step(dt, k, &e)
+            towns[code] = t
+            economy[owner] = e
+            updateStrength(owner)
         }
 
         stepBands(dt, &events)
@@ -971,6 +975,16 @@ public final class MatchFlow {
             return
         }
         alive.removeAll { $0 == loser }
+        if let le = economy[loser] {
+            var we = economy[b.attacker] ?? Economy()
+            we.wood += le.wood
+            we.meat += le.meat
+            we.gold += le.gold
+            we.stone += le.stone
+            we.workers += le.workers
+            for t in SoldierType.allCases { we.add(t, le.count(t)) }
+            economy[b.attacker] = we
+        }
         economy[loser]?.warriors = 0
         economy[loser]?.archers = 0
         economy[loser]?.lancers = 0
