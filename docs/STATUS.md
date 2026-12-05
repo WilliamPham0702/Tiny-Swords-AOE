@@ -109,6 +109,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 | 0.15.17 | AOE | Thuộc địa: lính thuộc địa luyện xong chuyển về nước thắng ngay (điều khiển, đánh và phòng thủ như lính nước thắng) |
 | 0.15.18 | AOE | Mở rộng lãnh thổ: thắng một nước thì toàn bộ gỗ, thịt, vàng, đá, dân và lính của nước thua về nước thắng; nước thua thành thuộc địa (ghi "thuộc địa của X"), nước thắng xây, mua lính và nghiên cứu ở đó bằng kho của mình; bot không tự chơi ở thuộc địa |
 | 0.15.19 | AOE | Thuộc địa tự chơi trở lại: bot của thuộc địa xây và luyện bằng kho nước chính; lính luyện ra thuộc nước chính, vào menu lính như bình thường |
+| 0.15.20 | AOE | Mỏ vàng, mỏ đá, ruộng cạn: sau 20 lượt khai thác (ruộng 12 lượt) chỗ đó biến mất, ô thành đất trống |
 
 ## 6. Luật game đã chốt
 
@@ -138,6 +139,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 - **Hàng chờ luyện (v0.15.13):** lính đang chờ của một loại được chia đều cho các nhà cùng loại.
 - **Xây bot (v0.15.12):** bot xây mỗi loại nhà 1 cái trước, rồi mới xây đủ số lượng.
 - **Dân làng (v0.15.12):** chọn chỗ làm gần nhất và giữ tới khi đổi việc.
+- **Cạn kiệt (v0.15.20):** cây đổ sau 4 lượt đốn. Mỏ vàng và mỏ đá cạn sau 20 lượt khai thác, ruộng bù nhìn (2 chỗ làm) cạn sau 12 lượt mỗi chỗ; khi cạn thì hình mờ đi và ô thành đất trống, dân chuyển sang chỗ khác. Cừu chưa làm.
 - **Mở rộng lãnh thổ (v0.15.18):** thắng một nước thì nước thua thành thuộc địa của nước thắng: toàn bộ tài nguyên, dân và lính của nước thua về nước thắng. Nước thắng xây, mua lính và nghiên cứu trong thuộc địa bằng kho của mình. Bot của thuộc địa tự xây, nghiên cứu và luyện lính bằng kho nước chính; lính luyện ra cộng vào kho nước chính và hiện trong menu lính như lính nước chính. Thuộc địa vẫn đem gỗ và thịt về nước thắng mỗi giây. Trên bản đồ thuộc địa ghi "thuộc địa của X".
 - **Thuộc địa (v0.15.11):** nước bị thắng dựng lại như lúc đầu ván (thành chính + 2 nhà dân, kho trống), thành chính đổi màu sang nước thắng, bot của thuộc địa tự xây và luyện lính; tài nguyên thuộc địa về nước thắng mỗi giây. **Từ v0.15.17:** lính thuộc địa luyện xong thuộc về nước thắng ngay: vào kho nước thắng, đánh và phòng thủ cùng lính nước thắng, hiện trên bản đồ nước thắng.
 - **Trận và tốc độ (v0.15.11):** đang có trận chạy đúng tốc độ bạn chọn (tối đa x1); tua x20 cuối ván không áp dụng cho trận.
