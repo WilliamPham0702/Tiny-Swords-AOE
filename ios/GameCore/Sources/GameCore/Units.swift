@@ -688,7 +688,6 @@ public final class LocalSim {
         units.removeAll { gone.contains($0.id) }
     }
 
-    @discardableResult
     /// Đàn cừu: số con còn lại theo đàn; đàn bị săn hết thì biến mất luôn (không sống lại).
     private var herdOf: [Int: Int] = [:]
     private var herdLeft: [Int: Int] = [:]
@@ -716,6 +715,7 @@ public final class LocalSim {
         }
     }
 
+    @discardableResult
     public func addSheep(_ col: Int, _ row: Int) -> SimUnit {
         make(.sheep, nil, Double(col) + 0.5 + (rand.next() - 0.5) * 1.5, Double(row) + 0.5 + (rand.next() - 0.5), 1)
     }
