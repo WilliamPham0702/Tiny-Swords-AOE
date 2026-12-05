@@ -472,6 +472,35 @@ public final class MatchFlow {
         return out
     }
 
+    /// Lính đóng ở từng thuộc địa (theo mã thuộc địa). Vẫn nằm trong kho nước chính; chỉ là chỗ đứng.
+    public private(set) var garrison: [String: [SoldierType: Int]] = [:]
+
+    /// Lính đang đứng ở chỗ `code`: thủ đô = kho trừ lính đóng ở thuộc địa; thuộc địa = lính đóng ở đó.
+    public func stationed(_ code: String) -> [SoldierType: Int] {
+        if colonyOf[code] != nil { return garrison[code] ?? [:] }
+        let e = economy[code] ?? Economy()
+        let mine = colonies.filter { colonyOf[$0] == code }
+        var out: [SoldierType: Int] = [:]
+        for t in SoldierType.allCases {
+            let away = mine.reduce(0) { $0 + (garrison[$1]?[t] ?? 0) }
+            out[t] = max(0, e.count(t) - away)
+        }
+        return out
+    }
+
+    /// Lính đóng ở thuộc địa không được nhiều hơn kho của nước chính (sau trận, lính chết trừ vào kho).
+    private func clampGarrisons() {
+        for c in colonies {
+            guard let o = colonyOf[c], var g = garrison[c] else { continue }
+            let e = economy[o] ?? Economy()
+            for t in SoldierType.allCases {
+                let others = colonies.filter { colonyOf[$0] == o && $0 != c }.reduce(0) { $0 + (garrison[$1]?[t] ?? 0) }
+                g[t] = min(g[t] ?? 0, max(0, e.count(t) - others))
+            }
+            garrison[c] = g
+        }
+    }
+
     /// Vua nước này đang dẫn quân đi đánh.
     public func kingAway(_ code: String) -> Bool { battle.map { $0.attacker == code && $0.kingLeads } ?? false }
 
@@ -567,9 +596,16 @@ public final class MatchFlow {
             guard let owner = colonyOf[code], var t = towns[code] else { continue }
             let k = (speeds[owner] ?? 100) / 100
             var e = economy[owner] ?? Economy()
+            let before = SoldierType.allCases.map { e.count($0) }
             t.step(dt, k, &e)
+            // Lính luyện xong ở thuộc địa đứng lại ở đó.
+            for (i, type) in SoldierType.allCases.enumerated() {
+                let d = e.count(type) - before[i]
+                if d > 0 { garrison[code, default: [:]][type, default: 0] += d }
+            }
             towns[code] = t
             economy[owner] = e
+            clampGarrisons()
             updateStrength(owner)
         }
 
@@ -999,6 +1035,10 @@ public final class MatchFlow {
             we.workers += le.workers
             for t in SoldierType.allCases { we.add(t, le.count(t)) }
             economy[b.attacker] = we
+            // Lính của nước thua đứng lại ở thuộc địa mới.
+            var gl: [SoldierType: Int] = [:]
+            for t in SoldierType.allCases { gl[t] = le.count(t) }
+            garrison[loser] = gl
         }
         economy[loser]?.warriors = 0
         economy[loser]?.archers = 0

@@ -443,9 +443,11 @@ final class GameScene: SKScene {
         for (code, lv) in locals {
             // Lính đi đánh (100%) hay đi bảo vệ nước khác (1/3) thì không ở nhà.
             // Lính đang đi đánh (bên tấn công) hay 1/3 đi bảo vệ nước khác thì không ở nhà.
-            var home = flow.economy[code] ?? Economy()
-            let army = flow.homeArmy(code)
-            for t in SoldierType.allCases { home.add(t, (army[t] ?? 0) - home.count(t)) }
+            var home = stationedEconomy(code)
+            if flow.colonyOf[code] == nil {
+                let army = flow.homeArmy(code)
+                for t in SoldierType.allCases { home.add(t, min(home.count(t), army[t] ?? 0) - home.count(t)) }
+            }
             lv.setSoldiers(home, town: flow.towns[code])
             lv.kingAway = flow.kingAway(code)
             lv.sim.defend = flow.posture(code) == .defend
@@ -780,6 +782,15 @@ final class GameScene: SKScene {
 
     // MARK: - Xây dựng, ra lệnh cho lính
 
+    /// Lính đang đứng ở chỗ `code` (thuộc địa: lính đóng ở đó; thủ đô: kho trừ lính đóng ở thuộc địa).
+    private func stationedEconomy(_ code: String) -> Economy {
+        var e = Economy()
+        guard let flow else { return e }
+        let st = flow.stationed(code)
+        for t in SoldierType.allCases { e.add(t, st[t] ?? 0) }
+        return e
+    }
+
     /// Nước nhận lệnh xây / luyện: nước đang xem nếu là thuộc địa của mình, không thì chính mình.
     /// Thuộc địa dùng kho nước chính nên tiền và lính vẫn là của mình.
     private var buildTarget: String? {
@@ -808,7 +819,7 @@ final class GameScene: SKScene {
     /// Nâng cấp cả loại lính (mọi lính loại đó, cả lính luyện sau).
     func research(_ type: SoldierType) -> String? {
         guard let m = match, let flow, let l = flow.research(m.viewer, type) else { return nil }
-        if let lv = locals[m.viewer], let e = flow.economy[m.viewer] { lv.setSoldiers(e, town: flow.towns[m.viewer]) }
+        if let lv = locals[m.viewer] { lv.setSoldiers(stationedEconomy(m.viewer), town: flow.towns[m.viewer]) }
         pushHUD()
         return "Mọi \(type.title) lên \(l) sao"
     }
