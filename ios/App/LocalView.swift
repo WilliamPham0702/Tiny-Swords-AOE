@@ -56,6 +56,8 @@ final class LocalView {
     private(set) var castleId = 0
     private let kingBar = HPBar(width: 80, height: 9, color: SKColor(rgb: 0xFFD23F))
     private var eliminated = false
+    /// Tên nước thắng khi đây là thuộc địa (nil = không phải thuộc địa).
+    private var colonyOwner: String?
     private var clock = 0.0
     private var fight: LocalBattle?
     /// Vua đang dẫn quân đi đánh nước khác: ẩn Vua ở nhà.
@@ -366,6 +368,8 @@ final class LocalView {
     private func updateLabel() {
         if eliminated {
             setLabel("✗ \(name) · Bị loại", color: SKColor(white: 0.69, alpha: 1))
+        } else if let owner = colonyOwner {
+            setLabel("\(name) · thuộc địa của \(owner)", color: .white)
         } else {
             setLabel("\(viewer ? "★ " : "")\(name)", color: viewer ? SKColor(rgb: 0xFFE066) : .white)
         }
@@ -2553,8 +2557,9 @@ final class LocalView {
 
     /// Nước bị thắng thành thuộc địa của nước thắng: đổi màu sang nước thắng, nhà cũ đổ thành phế tích,
     /// thành chính dựng lại màu mới. Nhà dân mới do dữ liệu MatchFlow (thành chính + 2 nhà dân) vẽ ở lần đồng bộ sau.
-    func becomeColony(_ team: TeamColor) {
+    func becomeColony(_ team: TeamColor, owner: String) {
         eliminated = false
+        colonyOwner = owner
         color = team
         for (id, have) in buildingNodes {
             collapse(have.node, remove: false)

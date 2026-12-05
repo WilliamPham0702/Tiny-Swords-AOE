@@ -895,7 +895,9 @@ final class WorldMapTests: XCTestCase {
         }
         XCTAssertEqual(result, .conquered)
         XCTAssertEqual(flow.colonyOf[foe], me)
-        flow.grant(foe, wood: 5000, meat: 5000)
+        // Thuộc địa dùng kho của nước thắng: xây và luyện tiêu tiền của me.
+        XCTAssertEqual(flow.economy[foe]?.soldiers, 0)
+        flow.grant(me, wood: 5000, meat: 5000)
         XCTAssertNotNil(flow.perform(foe, .build(.barracks)))
         let trained = flow.train(foe, .warrior, count: 3)
         XCTAssertGreaterThan(trained, 0)
