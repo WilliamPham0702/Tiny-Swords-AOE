@@ -1198,9 +1198,9 @@ final class LocalView {
             return false
         }
         let view = { (c: Int, r: Int) in abs(c - cap.col) <= 6 && r - cap.row >= -11 && r - cap.row <= 13 }
-        func put(_ c: Int, _ r: Int, _ p: String, _ scale: CGFloat = 1, _ dx: CGFloat = 0, _ dy: CGFloat = 0) {
+        @discardableResult func put(_ c: Int, _ r: Int, _ p: String, _ scale: CGFloat = 1, _ dx: CGFloat = 0, _ dy: CGFloat = 0) -> SKNode {
             let q = tileXY(c, r)
-            still(path(p), q.x + dx, q.y + dy, origin: CGPoint(x: 0.5, y: 0.8), scale: scale)
+            return still(path(p), q.x + dx, q.y + dy, origin: CGPoint(x: 0.5, y: 0.8), scale: scale)
         }
         let rnd = { CGFloat(rand.next() - 0.5) }
 
@@ -1213,9 +1213,11 @@ final class LocalView {
             let q = tileXY(k.c, k.r)
             let mx = q.x + 32
             dropShadow(mx, q.y + 32, 2)
-            still(path("update010/Resources/Gold_Mine/GoldMine_Active.png"), mx, q.y + 32, origin: CGPoint(x: 0.5, y: 0.92), scale: 0.8)
-            sim.sites[.gold, default: []].append(Pt(Double(k.c) + 1, Double(k.r) + 1.6))
+            let mineNode = still(path("update010/Resources/Gold_Mine/GoldMine_Active.png"), mx, q.y + 32, origin: CGPoint(x: 0.5, y: 0.92), scale: 0.8)
+            let mineSite = Pt(Double(k.c) + 1, Double(k.r) + 1.6)
+            sim.sites[.gold, default: []].append(mineSite)
             for dc in [0, 1] { for dr in [0, -1] { used.insert(idx(k.c + dc, k.r + dr)) } }
+            registerWork([siteKey(.gold, mineSite)], nodes: [mineNode], cells: [0, 1].flatMap { dc in [0, -1].map { idx(k.c + dc, k.r + $0) } })
             let around = freeSpots { c, r in abs(c - k.c) <= 2 && abs(r - k.r) <= 2 }
             for s in pick(around, 3, 1, rand) {
                 let bag = rand.next() < 0.3
@@ -1234,11 +1236,14 @@ final class LocalView {
             let q = tileXY(k.c, k.r)
             dropShadow(q.x + 32, q.y + 26, 1.6)
             let rocks: [(CGFloat, CGFloat, CGFloat, Int)] = [(0, 0, 1.7, 1), (50, 8, 1.4, 3), (24, -18, 1.2, 2), (-26, 14, 1.0, 4), (70, -10, 0.9, 2)]
+            var rockNodes: [SKNode] = []
             for (dx, dy, sc, n) in rocks {
-                still(path("free/Terrain/Decorations/Rocks/Rock\(n).png"), q.x + dx, q.y + 24 + dy, origin: CGPoint(x: 0.5, y: 0.85), scale: sc)
+                rockNodes.append(still(path("free/Terrain/Decorations/Rocks/Rock\(n).png"), q.x + dx, q.y + 24 + dy, origin: CGPoint(x: 0.5, y: 0.85), scale: sc))
             }
             for dc in [0, 1] { used.insert(idx(k.c + dc, k.r)) }
-            sim.sites[.stone, default: []].append(Pt(Double(k.c) + 1, Double(k.r) + 1.4))
+            let quarrySite = Pt(Double(k.c) + 1, Double(k.r) + 1.4)
+            sim.sites[.stone, default: []].append(quarrySite)
+            registerWork([siteKey(.stone, quarrySite)], nodes: rockNodes, cells: [idx(k.c, k.r), idx(k.c + 1, k.r)])
         }
 
         // Gỗ: gốc cây và đống gỗ ở bìa rừng.
@@ -1261,13 +1266,15 @@ final class LocalView {
 
         // Ruộng bí có bù nhìn.
         for f in pick(freeSpots { c, r in view(c, r) && [-1, 0, 1].allSatisfy { self.free(c + $0, r) } }, 1, 0, rand) {
-            put(f.c, f.r, "update010/Deco/18.png", 0.55, 0, -6)
+            var fieldNodes: [SKNode] = [put(f.c, f.r, "update010/Deco/18.png", 0.55, 0, -6)]
             for d in [-1, 1] {
-                put(f.c + d, f.r, rand.next() < 0.5 ? "update010/Deco/13.png" : "update010/Deco/12.png", 1, rnd() * 16, 8)
-                put(f.c + d, f.r, "update010/Deco/12.png", 0.8, rnd() * 30, -18)
+                fieldNodes.append(put(f.c + d, f.r, rand.next() < 0.5 ? "update010/Deco/13.png" : "update010/Deco/12.png", 1, rnd() * 16, 8))
+                fieldNodes.append(put(f.c + d, f.r, "update010/Deco/12.png", 0.8, rnd() * 30, -18))
             }
             for d in [-1, 0, 1] { used.insert(idx(f.c + d, f.r)) }
-            sim.sites[.farm, default: []].append(contentsOf: [Pt(Double(f.c) - 0.5, Double(f.r) + 1.2), Pt(Double(f.c) + 1.5, Double(f.r) + 1.2)])
+            let fieldSites = [Pt(Double(f.c) - 0.5, Double(f.r) + 1.2), Pt(Double(f.c) + 1.5, Double(f.r) + 1.2)]
+            sim.sites[.farm, default: []].append(contentsOf: fieldSites)
+            registerWork(fieldSites.map { siteKey(.farm, $0) }, nodes: fieldNodes, cells: [-1, 0, 1].map { idx(f.c + $0, f.r) })
         }
 
         // Biển chỉ đường.
@@ -1368,6 +1375,40 @@ final class LocalView {
     func setVillagers(_ jobs: [Job: Int]) {
         sim.setVillagers(eliminated ? [:] : jobs)
         for f in sim.takeFelled() { fell(f.c, f.r) }
+        for e in sim.takeExhausted() { exhaust(e.job, Pt(e.x, e.y)) }
+    }
+
+    /// Một chỗ làm có hình (mỏ, đống đá, ruộng bù nhìn). Khi mọi chỗ làm của nó cạn thì hình mờ đi và ô trả về đất trống.
+    private final class Workplace {
+        var keys: Set<String>
+        let nodes: [SKNode]
+        let cells: [Int]
+        init(keys: [String], nodes: [SKNode], cells: [Int]) {
+            self.keys = Set(keys)
+            self.nodes = nodes
+            self.cells = cells
+        }
+    }
+    private var workplaces: [String: Workplace] = [:]
+
+    private func siteKey(_ job: Job, _ p: Pt) -> String { "\(job.rawValue),\(p.x),\(p.y)" }
+
+    private func registerWork(_ keys: [String], nodes: [SKNode], cells: [Int]) {
+        let w = Workplace(keys: keys, nodes: nodes, cells: cells)
+        for k in keys { workplaces[k] = w }
+    }
+
+    /// Chỗ làm `p` cạn: bỏ khỏi bản đồ; hết mọi chỗ của hình đó thì dọn hình, ô thành đất trống.
+    private func exhaust(_ job: Job, _ p: Pt) {
+        let key = siteKey(job, p)
+        guard let w = workplaces.removeValue(forKey: key) else { return }
+        w.keys.remove(key)
+        if w.keys.isEmpty {
+            for n in w.nodes {
+                n.run(.sequence([.fadeOut(withDuration: 0.8), .removeFromParent()]))
+            }
+            for i in w.cells { used.remove(i) }
+        }
     }
 
     /// Cây đổ: hình cây nghiêng rồi mờ đi, ô đó thành đất trống.

@@ -368,6 +368,31 @@ public final class LocalSim {
         defer { felled = [] }
         return felled
     }
+
+    /// Số lần làm việc để mỏ vàng / mỏ đá cạn và ruộng cạn.
+    public static let mineHits = 20
+    public static let farmHits = 12
+    private var workHits: [String: Int] = [:]
+    /// Chỗ vừa cạn (việc, toạ độ): LocalView dọn hình và trả đất trống.
+    private var exhausted: [(job: Job, x: Double, y: Double)] = []
+
+    /// Một lần làm việc ở mỏ / ruộng `s`: đủ số lần thì chỗ đó cạn và biến khỏi danh sách.
+    private func workHit(_ job: Job, _ s: Pt) {
+        let key = "\(job.rawValue),\(s.x),\(s.y)"
+        let n = (workHits[key] ?? 0) + 1
+        workHits[key] = n
+        let need = job == .farm ? LocalSim.farmHits : LocalSim.mineHits
+        if n >= need {
+            sites[job]?.removeAll { $0.x == s.x && $0.y == s.y }
+            exhausted.append((job, s.x, s.y))
+        }
+    }
+
+    /// Lấy các chỗ vừa cạn từ lần trước (để dọn hình và trả đất).
+    public func takeExhausted() -> [(job: Job, x: Double, y: Double)] {
+        defer { exhausted = [] }
+        return exhausted
+    }
     /// Cửa các nhà dân (dân bị thương về đây hồi máu).
     public var houses: [Pt] = []
     /// Cửa các nhà kho còn chỗ: dân mang tài nguyên vào kho gần nhất, kho đầy hết mới vào nhà chính.
@@ -1436,7 +1461,11 @@ public final class LocalSim {
             u.state = .gather
             if u.working <= dt {
                 u.carry = u.job ?? .wood
-                if u.carry == .wood, let s = u.site { chopHit(s) }
+                if u.carry == .wood, let s = u.site {
+                    chopHit(s)
+                } else if let job = u.carry, job == .gold || job == .stone || job == .farm, let s = u.site {
+                    workHit(job, s)
+                }
             }
             return
         }
