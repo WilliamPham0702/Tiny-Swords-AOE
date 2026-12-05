@@ -857,7 +857,9 @@ final class WorldMapTests: XCTestCase {
         }
         XCTAssertTrue(blocked)
         XCTAssertEqual(result, .conquered)
-        XCTAssertEqual(flow.towns[foe]?.buildings.map(\.kind), [.castle])
+        // Thuộc địa dựng lại như lúc đầu ván: thành chính + 2 nhà dân, và thuộc nước thắng.
+        XCTAssertEqual(flow.towns[foe]?.buildings.map(\.kind), [.castle, .house, .house])
+        XCTAssertEqual(flow.colonyOf[foe], me)
     }
 
     /// Lưu ván rồi mở lại: trạng thái phải khớp, và chạy tiếp hai bên ra cùng kết quả.
