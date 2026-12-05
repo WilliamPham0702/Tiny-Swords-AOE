@@ -1095,14 +1095,19 @@ final class LocalView {
 
     // MARK: - Thiên nhiên và tài nguyên
 
-    private func tree(_ x: CGFloat, _ y: CGFloat, _ scale: CGFloat, _ rand: Mulberry32) {
+    @discardableResult
+    private func tree(_ x: CGFloat, _ y: CGFloat, _ scale: CGFloat, _ rand: Mulberry32) -> SKNode {
         let i = 1 + rand.int(4)
         let frames = Art.strip("free/Terrain/Resources/Wood/Trees/Tree\(i).png", size: 192)
         let frame = rand.int(6) % frames.count
         let n = still(frames[frame], x, y, origin: CGPoint(x: 0.5, y: 0.9), scale: scale)
         // Một phần cây đung đưa, còn lại đứng yên cho nhẹ máy.
         if rand.next() < 0.25 { Art.animate(n, frames, fps: 7, start: frame) }
+        return n
     }
+
+    /// Hình cây theo ô rừng, để dọn khi cây đổ.
+    private var treeNodes: [Int: [SKNode]] = [:]
 
     private func drawNature(_ rand: Mulberry32) {
         let m = map
@@ -1119,7 +1124,9 @@ final class LocalView {
                 let density = m.treesAt(c, r)
                 if t == .forest {
                     let n = 1 + Int((Double(density) / 3).rounded())
-                    for _ in 0..<n { tree(p.x + jitter(), p.y + jitter(), CGFloat(0.5 + rand.next() * 0.15), rand) }
+                    // Rừng: cây giữ đất, chưa đốn thì ô này chưa xây được; đốn đổ thì thành đất trống.
+                    treeNodes[i] = (0..<n).map { _ in tree(p.x + jitter(), p.y + jitter(), CGFloat(0.5 + rand.next() * 0.15), rand) }
+                    used.insert(i)
                     continue
                 }
                 if t == .mountain {
@@ -1347,7 +1354,7 @@ final class LocalView {
             }
         }
         forests.sort { $0.d < $1.d }
-        sim.sites[.wood] = forests.prefix(12).enumerated().filter { $0.offset % 2 == 0 }.map { Pt(Double($0.element.c) + 0.5, Double($0.element.r) + 0.5) }
+        sim.sites[.wood] = forests.prefix(40).map { Pt(Double($0.c) + 0.5, Double($0.r) + 0.5) }
         if sim.sites[.farm]?.isEmpty ?? true { sim.sites[.farm] = [Pt(Double(cap.col) + 3.5, Double(cap.row) + 4.5)] }
         if sim.sites[.hunt]?.isEmpty ?? true { sim.sites[.hunt] = sim.sites[.farm] }
         for j in [Job.gold, .stone] where sim.sites[j]?.isEmpty ?? true { sim.sites[j] = sim.sites[.wood] }
@@ -1356,6 +1363,16 @@ final class LocalView {
     /// Đồng bộ dân làng với kinh tế: số người từng việc.
     func setVillagers(_ jobs: [Job: Int]) {
         sim.setVillagers(eliminated ? [:] : jobs)
+        for f in sim.takeFelled() { fell(f.c, f.r) }
+    }
+
+    /// Cây đổ: hình cây nghiêng rồi mờ đi, ô đó thành đất trống.
+    private func fell(_ c: Int, _ r: Int) {
+        let i = idx(c, r)
+        for n in treeNodes.removeValue(forKey: i) ?? [] {
+            n.run(.sequence([.group([.rotate(byAngle: .pi / 2, duration: 0.6), .fadeOut(withDuration: 0.6)]), .removeFromParent()]))
+        }
+        used.remove(i)
     }
 
     /// Người chơi chỉ chỗ cho dân làng tới làm (toạ độ cảnh của bản đồ này).
@@ -1553,9 +1570,11 @@ final class LocalView {
         sim.step(dt, war: war)
         // Thám hiểm: quân và dân tới đâu thì ô đó sáng và giữ luôn; vùng quanh thành luôn sáng.
         if LocalView.exploring {
-            for u in sim.units where !u.inside && u.state != .dead && u.leaving == nil {
+            for u in sim.units where !u.inside && u.state != .dead {
                 fog.reveal(Int(u.x), Int(u.y), radius: u.kind == .king ? 4 : 3)
             }
+            // Đang có trận trên bản đồ này: lính đánh (vẽ riêng, không phải lính sim) đánh quanh thành, nên sáng vùng thành.
+            if fight != nil { fog.reveal(map.capital.col, map.capital.row, radius: 9) }
             fog.reveal(map.capital.col, map.capital.row, radius: 5)
         } else {
             fog.revealAll()

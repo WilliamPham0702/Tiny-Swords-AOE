@@ -468,8 +468,29 @@ public struct Town: Sendable, Equatable, Codable {
         }
     }
 
+    /// Chia đều hàng chờ của từng loại lính giữa các nhà cùng loại (khi có nhà mới thì lính đang chờ ra từ mọi nhà).
+    mutating func rebalanceQueues() {
+        for type in SoldierType.allCases {
+            let bs = trainers(type)
+            guard bs.count > 1 else { continue }
+            let lens = bs.map { queues[$0.id]?.filter { $0 == type }.count ?? 0 }
+            guard let lo = lens.min(), let hi = lens.max(), hi - lo > 1 else { continue }
+            var pending = 0
+            for b in bs {
+                let q = queues[b.id] ?? []
+                pending += q.filter { $0 == type }.count
+                queues[b.id] = q.filter { $0 != type }
+            }
+            for _ in 0..<pending {
+                guard let b = bs.min(by: { (queues[$0.id]?.count ?? 0, -$0.level) < (queues[$1.id]?.count ?? 0, -$1.level) }) else { break }
+                queues[b.id, default: []].append(type)
+            }
+        }
+    }
+
     /// Luyện lính theo hàng chờ: mỗi công trình luyện lần lượt từng lính, cấp càng cao càng nhanh. `k` là hệ số Tốc độ.
     mutating func step(_ dt: Double, _ k: Double, _ e: inout Economy) {
+        rebalanceQueues()
         for b in buildings where b.kind.trains {
             guard let q = queues[b.id], let type = q.first else {
                 timers[b.id] = 0
