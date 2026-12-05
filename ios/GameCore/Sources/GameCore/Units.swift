@@ -11,15 +11,19 @@
 import Foundation
 
 public enum UnitKind: Sendable { case soldier, goblin, sheep, king, villager }
-/// Tu sĩ (Monk): không đánh, hồi máu cho quân mình đứng gần. Pháp sư (Mage): gọi lửa từ trời rơi xuống, gây sát thương diện rộng.
+/// Tu sĩ (Monk): không đánh, hồi máu cho quân mình đứng gần. Tiên Tri (Prophet, hình Tu sĩ): không đánh, thôi miên lính đánh thành lính bên mình, mở khi thành 10 sao. Pháp sư (Mage): gọi lửa từ trời rơi xuống, gây sát thương diện rộng.
 /// Phù thuỷ (Witch): gọi tuyết đóng băng quái trong vùng (không cho đi, không đánh); hết băng thì quái mất máu.
 public enum SoldierType: String, CaseIterable, Sendable, Codable {
-    case warrior = "Warrior", archer = "Archer", lancer = "Lancer", monk = "Monk", mage = "Mage", witch = "Witch"
+    case warrior = "Warrior", archer = "Archer", lancer = "Lancer", monk = "Monk", mage = "Mage", witch = "Witch", prophet = "Prophet"
 
     /// Ba loại lính gốc (Vua chỉ là một trong ba loại này).
     public static let basic: [SoldierType] = [.warrior, .archer, .lancer]
     /// Đánh từ xa (đứng hàng sau khi giao chiến).
-    public var ranged: Bool { self == .archer || self == .mage || self == .monk || self == .witch }
+    public var ranged: Bool { self == .archer || self == .mage || self == .monk || self == .witch || self == .prophet }
+    /// Không đánh (Tu sĩ, Tiên Tri): đứng yên, không nhận lệnh tấn công.
+    public var noFight: Bool { self == .monk || self == .prophet }
+    /// Tên hình vẽ dùng chung: Tiên Tri dùng bộ hình Tu sĩ.
+    public var artName: String { self == .prophet ? "Monk" : rawValue }
     /// Loại gọi phép từ xa (Pháp sư lửa, Phù thuỷ băng).
     public var caster: Bool { self == .mage || self == .witch }
 }
@@ -33,7 +37,7 @@ extension SoldierType {
         case .archer: return 0.9
         case .mage: return 1.0
         case .witch: return 1.1
-        case .monk: return 1.2
+        case .monk, .prophet: return 1.2
         }
     }
 
@@ -45,7 +49,7 @@ extension SoldierType {
         case .lancer: return 1.1
         case .witch: return 1.0
         case .warrior: return 0.95
-        case .monk: return 0.85
+        case .monk, .prophet: return 0.85
         }
     }
 }
@@ -984,7 +988,7 @@ public final class LocalSim {
         if let tt = t, dist(tt.pos, center) > keep { t = nil }
         if t == nil, let seen = nearest(u, .goblin, sight), dist(seen.pos, center) <= leash { t = seen }
         // Tu sĩ không đánh.
-        if u.type == .monk { t = nil }
+        if u.type?.noFight == true { t = nil }
         if let t {
             fight(u, t, tp, dt)
             return
@@ -1092,7 +1096,7 @@ public final class LocalSim {
         if u.wait > 0 { return }
         // Máu chiến: rảnh tay và còn khoẻ thì tự đi săn quái trong vùng.
         // Chiến đấu: luôn đi săn khi còn khoẻ; Tuần tra: không đi săn, chỉ đánh quái lọt vào tầm mắt.
-        let huntChance = defend || u.type == .monk ? 0 : mode == .fight ? 1.0 : mode == .patrol ? 0 : tp.hunt
+        let huntChance = defend || u.type?.noFight == true ? 0 : mode == .fight ? 1.0 : mode == .patrol ? 0 : tp.hunt
         if u.hp > u.maxHp * (mode == .fight ? 0.5 : 0.7), rand.next() < huntChance,
            let prey = nearest(u, .goblin, leash), dist(prey.pos, castlePt) <= leash {
             u.target = prey.id
@@ -1201,7 +1205,7 @@ public final class LocalSim {
         }
         u.state = .fight
         u.faceLeft = r.x < u.x
-        if u.type == .monk || u.cooldown > 0 { return }
+        if u.type?.noFight == true || u.cooldown > 0 { return }
         u.cooldown = u.type == .witch ? SIM.witchEvery : u.type == .mage ? SIM.mageEvery : SIM.hitEvery * (0.9 + rand.next() * 0.4)
         u.swing = u.type == .archer ? 0.8 : u.type == .lancer ? 0.4 : u.caster ? 1.0 : 0.45
         u.hits += 1
@@ -1328,7 +1332,7 @@ public final class LocalSim {
         let tp = Temper.of(u.type)
         if let tt = t, dist(tt.pos, spot) > leash { t = nil }
         if t == nil, let seen = nearest(u, .goblin, tp.sight), dist(seen.pos, spot) <= leash { t = seen }
-        if u.type == .monk { t = nil }
+        if u.type?.noFight == true { t = nil }
         if let t {
             fight(u, t, tp, dt)
             return

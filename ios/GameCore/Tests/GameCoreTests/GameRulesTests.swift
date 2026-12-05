@@ -708,6 +708,24 @@ final class UnitsTests: XCTestCase {
         XCTAssertEqual(d?.monks, 0)
     }
 
+    /// Tiên Tri chỉ mở khi thành đạt 10 sao; dưới đó tu viện không luyện được.
+    func testProphetNeedsTenCastleStars() {
+        XCTAssertEqual(SoldierType.prophet.needsCastleStars, Kingdom.kingMaxStars)
+        XCTAssertEqual(SoldierType.prophet.trainedAt, .monastery)
+        XCTAssertEqual(SoldierType.monk.needsCastleStars, 1)
+        var t = Town()
+        var e = Economy()
+        e.wood = 99999
+        e.meat = 99999
+        e.gold = 99999
+        e.stone = 99999
+        for _ in 0..<3 { t.perform(.upgrade(t.buildings.first { $0.kind == .castle }!.id), &e) }
+        XCTAssertNotNil(t.perform(.build(.monastery), &e))
+        XCTAssertTrue(t.trainers(.prophet).isEmpty)
+        XCTAssertEqual(t.train(.prophet, 1, &e), 0)
+        XCTAssertEqual(t.train(.monk, 1, &e), 1)
+    }
+
     func testWarGathersSoldiersInFrontOfCastle() throws {
         let (s, m) = try sim()
         for _ in 0..<6 { s.addSoldier(.warrior) }
@@ -719,8 +737,8 @@ final class UnitsTests: XCTestCase {
 
     func testOrderedSoldiersGoToTappedSpotAndStay() throws {
         let (s, m) = try sim()
-        // Kịch bản cũ (5 loại gốc): thêm Phù thuỷ làm đám lính chen quanh ô đích, không phải lỗi lệnh.
-        for t in SoldierType.allCases where t != .witch { s.addSoldier(t); s.addSoldier(t) }
+        // Kịch bản cũ (5 loại gốc): Phù thuỷ và Tiên Tri (không đánh, đứng yên) làm đám lính chen quanh ô đích, không phải lỗi lệnh.
+        for t in SoldierType.allCases where t != .witch && t != .prophet { s.addSoldier(t); s.addSoldier(t) }
         let cap = m.capital
         // Ô đi được cách thành vài ô.
         var goal = (c: cap.col, r: cap.row + 4)

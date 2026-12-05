@@ -1662,7 +1662,7 @@ final class LocalView {
             anim = Art.unit(color, "Pawn", file)
             scale = 0.8
         case .soldier, .king:
-            let t = (u.type ?? .warrior).rawValue
+            let t = (u.type ?? .warrior).artName
             // Kiếm sĩ xen kẽ hai đòn chém.
             let a = u.swing > 0 ? (u.type == .warrior && u.hits % 2 == 0 ? "attack2" : "attack") : u.moving ? "run" : "idle"
             key = "\(t)-\(a)"
@@ -1747,6 +1747,8 @@ final class LocalView {
             n.stars.isHidden = st == 0
         }
         n.stars.position = CGPoint(x: 0, y: u.type == .lancer ? 50 : 46)
+        n.prophetMark.isHidden = !(u.kind == .soldier && u.type == .prophet)
+        n.prophetMark.position = CGPoint(x: 0, y: n.stars.isHidden ? 48 : 64)
     }
 
     // MARK: - Hiệu ứng đánh nhau
@@ -2139,9 +2141,9 @@ final class LocalView {
         guard total > 0 else { return [] }
         let n = min(cap, total)
         var out: [String] = []
-        for t in [SoldierType.warrior, .lancer, .archer, .mage, .monk, .witch] {
+        for t in [SoldierType.warrior, .lancer, .archer, .mage, .monk, .witch, .prophet] {
             let k = Int((Double(force[t] ?? 0) / Double(total) * Double(n)).rounded())
-            out += Array(repeating: t.rawValue, count: k)
+            out += Array(repeating: t.artName, count: k)
         }
         while out.count > n { out.removeLast() }
         if out.isEmpty { out = [SoldierType.warrior.rawValue] }
@@ -2641,6 +2643,8 @@ final class UnitNode {
     let flag = SKLabelNode(text: "🚩")
     /// Sao 1 đến 3 nhỏ trên đầu.
     let stars = SKSpriteNode()
+    /// Dấu ⭐️ trên đầu Tiên Tri (hình Tu sĩ, để nhận ra).
+    let prophetMark = SKLabelNode(text: "⭐️")
     var starCount = 0
     /// Đồ đang vác (đá, thịt).
     let load = SKSpriteNode()
@@ -2668,6 +2672,11 @@ final class UnitNode {
         stars.zPosition = 49
         stars.isHidden = true
         node.addChild(stars)
+        prophetMark.fontSize = 16
+        prophetMark.verticalAlignmentMode = .bottom
+        prophetMark.zPosition = 50
+        prophetMark.isHidden = true
+        node.addChild(prophetMark)
         load.zPosition = 48
         load.isHidden = true
         node.addChild(load)
