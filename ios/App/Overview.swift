@@ -233,8 +233,9 @@ final class OverviewView {
         guard let info = map.info(code), let ownerInfo = map.info(owner) else { return }
         colors[info.index] = colors[ownerInfo.index] ?? 0x2A2A2AFF
         redrawTint()
-        castles[code]?.color = .gray
-        castles[code]?.colorBlendFactor = 0.7
+        // Thành chính đổi sang màu nước thắng.
+        if let ownerTexture = castles[owner]?.texture { castles[code]?.texture = ownerTexture }
+        castles[code]?.colorBlendFactor = 0
         names[code]?.attributedText = Self.text("🏳 \(info.name) · thuộc \(ownerInfo.name)", 13, UIColor(white: 0.85, alpha: 1))
     }
 
@@ -309,12 +310,17 @@ final class OverviewView {
         for (i, s) in marchers.enumerated() {
             s.isHidden = !marching
             guard marching else { continue }
-            var p = point(lead - Double(i % 6) * 0.45)
-            p.y -= (CGFloat(i / 6) - 0.5) * 12
+            // Đoàn quân dàn hàng dọc đường, mỗi lính lệch một chút sang hai bên: không dồn thành một cụm.
+            var p = point(lead - Double(i) * 0.22)
+            p.x += CGFloat(i % 3 - 1) * 6
+            p.y += CGFloat((i / 3) % 3 - 1) * 5
             if abs(p.x - s.position.x) > 0.3 { s.xScale = abs(s.xScale) * (p.x < s.position.x ? -1 : 1) }
             s.position = p
         }
     }
+
+    /// Số ô của đường đang hành quân.
+    var marchLength: Int { path.count }
 
     func endMarch() {
         for s in marchers { s.removeFromParent() }

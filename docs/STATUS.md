@@ -100,6 +100,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 | 0.15.8 | AOE | Nút 💥 bật Chiến tranh toàn ván (trước chưa có nút); bật là đánh ngay, nghỉ giữa các trận 40 giây; nút 🤖 Tự động cho nước bạn; báo tin khi nước máy đánh nhau |
 | 0.15.9 | AOE | Thuộc địa (giai đoạn 1): nước bị thắng thành thuộc địa của nước thắng, đất đổi màu sang nước thắng, nước thắng nhận gỗ và thịt mỗi giây |
 | 0.15.10 | AOE | Menu dưới: 9 nút cùng cỡ, khôi phục nút Xây dựng và Cài đặt bị tràn; bỏ 🏠 và 🏡; chạm nhà chính mở danh sách nhà đã xây; menu trên gọn hai dòng (tài nguyên đều cột, dân và lính, nhãn Chiến tranh / Tự động) |
+| 0.15.11 | AOE | 5 nước một ván liền biên giới; bản đồ ghép đặt nước giáp nhau sát cạnh; quân không đi qua mép bản đồ khi hai nước không giáp; trận đánh chạy đúng tốc độ bạn chọn (không bị x20 cuối ván); nhà bị đánh sập thành phế tích tới hết ván; thắng thì đoàn quân hành quân về; thuộc địa dựng lại như lúc đầu (thành chính đổi màu nước thắng, 2 nhà dân, bot tự chơi) |
 
 ## 6. Luật game đã chốt
 
@@ -122,6 +123,9 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 - Số nhà mỗi loại bằng cấp thành. Riêng nhà dân bằng cấp thành + 2.
 - Nhà mới luôn cấp 1, chạm nhà để thăng cấp. Cấp nhà không bị cấp thành giới hạn.
 - Giữ rồi kéo để dời nhà. Phá nhà được hoàn tiền đủ.
+- **Thuộc địa (v0.15.11):** nước bị thắng dựng lại như lúc đầu ván (thành chính + 2 nhà dân, kho trống), thành chính đổi màu sang nước thắng, bot của thuộc địa tự xây và luyện lính; tài nguyên thuộc địa về nước thắng mỗi giây. Chưa làm: điều khiển lính thuộc địa từ nước thắng (lính thuộc địa hiện vẫn tự chơi).
+- **Trận và tốc độ (v0.15.11):** đang có trận chạy đúng tốc độ bạn chọn (tối đa x1); tua x20 cuối ván không áp dụng cho trận.
+- **Ghép bản đồ (v0.15.11):** 5 nước bốc liền biên giới; bản đồ riêng ghép theo đúng cạnh giáp. Quân đi bộ qua mép chỉ khi hai nước giáp nhau; không giáp thì đi bộ về thành mình.
 - **Danh sách nhà đã xây (v0.15.10):** chạm thành chính của mình để mở/đóng cột icon nhà đã xây bên trái; chạm một nhà trong cột để mở bảng luyện lính. Không còn nút 🏠 hay 🏡. Về nước mình: chạm chấm vàng của nước bạn trên bản đồ nhỏ. Chạm thành chính vẫn nâng cấp được qua nút Xây dựng.
 
 **Lính**

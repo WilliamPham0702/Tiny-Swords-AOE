@@ -25,7 +25,7 @@ final class LocalView {
 
     let code: String
     let name: String
-    let color: TeamColor
+    private(set) var color: TeamColor
     let viewer: Bool
     let map: LocalMap
     /// Sương mù Thám hiểm của nước này.
@@ -80,6 +80,8 @@ final class LocalView {
     private var doorTurn = 0
     private var liftBase = CGPoint.zero
     private var buildingNodes: [Int: (node: SKNode, level: Int)] = [:]
+    /// Phế tích sau trận: nhà đổ giữ chỗ và hình tới hết ván (không gắn với id công trình để id mới không đụng).
+    private var ruins: [(node: SKNode, col: Int, row: Int, w: Int, h: Int)] = []
     /// Nhà đang hiện hư hại (để xoá khi trận kết thúc).
     private var damagedIds: Set<Int> = []
     private var castleLevel = 1
@@ -415,7 +417,8 @@ final class LocalView {
 
     /// Vẽ công trình theo thành phố trong trận: công trình mới hiện ra (có hiệu ứng), lên cấp thì vẽ lại.
     /// Nhà dân cấp 1/2/3 dùng ba kiểu nhà; công trình khác có sao cấp trên mái.
-    func syncTown(_ town: Town) {
+    /// `demolished`: nhà tự phá (gỡ hình, trả chỗ). Nhà mất vì bị đánh thì đổ sập thành phế tích.
+    func syncTown(_ town: Town, demolished: Bool = false) {
         castleId = town.buildings.first { $0.kind == .castle }?.id ?? 0
         if let c = town.buildings.first(where: { $0.kind == .castle }) {
             built[c.id] = c
@@ -436,11 +439,24 @@ final class LocalView {
         // Công trình đã bị phá: đánh nhau thì sập đổ có lửa, còn lại gỡ hình ngay; rồi trả chỗ.
         let ids = Set(town.buildings.map(\.id))
         for (id, have) in buildingNodes where !ids.contains(id) {
-            if fight != nil { collapse(have.node, remove: false); makeRuin(have.node) } else { have.node.removeFromParent() }
             buildingNodes[id] = nil
-            if let sp = spotOf.removeValue(forKey: id), let b = built.removeValue(forKey: id) {
-                let fp = LocalView.footprint[LocalView.footKey(b.kind)]!
-                unclaim(sp.col, sp.row, fp.0, fp.1, pad: 2)
+            let sp = spotOf.removeValue(forKey: id)
+            let b = built.removeValue(forKey: id)
+            if demolished {
+                // Tự phá: gỡ hình và trả chỗ ngay.
+                have.node.removeFromParent()
+                if let sp = sp, let b = b {
+                    let fp = LocalView.footprint[LocalView.footKey(b.kind)]!
+                    unclaim(sp.col, sp.row, fp.0, fp.1, pad: 2)
+                }
+            } else {
+                // Bị đánh sập: đổ xuống, thành phế tích giữ chỗ tới hết ván.
+                collapse(have.node, remove: false)
+                makeRuin(have.node)
+                if let sp = sp, let b = b {
+                    let fp = LocalView.footprint[LocalView.footKey(b.kind)]!
+                    ruins.append((have.node, sp.col, sp.row, fp.0, fp.1))
+                }
             }
             if lifted?.id == id { lifted = nil }
         }
@@ -1388,18 +1404,23 @@ final class LocalView {
 
     /// Lính đi đánh rời nước: đi bộ ra mép bản đồ phía nước địch rồi biến mất (không hiện tức thì ở chỗ khác).
     /// `dir`: hướng từ thủ đô nước này tới thủ đô nước địch.
-    func dispatch(force: [SoldierType: Int], toward dir: (Double, Double)) {
-        let e = entryPoint(dir.0, dir.1)
-        let p = Pt(Double(e.x) / 64, Double(e.y) / 64)
+    /// `dir` nil (hai nước không sát nhau trên bản đồ): lính đi bộ về thành mình rồi biến, không đi qua mép.
+    func dispatch(force: [SoldierType: Int], toward dir: (Double, Double)?) {
+        let p = exitPoint(dir)
         for t in SoldierType.allCases { sim.dispatch(t, count: force[t] ?? 0, to: p) }
+    }
+
+    private func exitPoint(_ dir: (Double, Double)?) -> Pt {
+        guard let dir = dir else { return Pt(Double(castlePos.x) / 64, Double(castlePos.y) / 64) }
+        let e = entryPoint(dir.0, dir.1)
+        return Pt(Double(e.x) / 64, Double(e.y) / 64)
     }
 
     /// Lính đi đánh về (sau trận): những con đang rời nước quay lại; thiếu so với số ở nhà thì vào từ mép bản đồ
     /// phía nước địch rồi đi bộ về nhà. `home`: số lính ở nhà sau trận (theo MatchFlow).
-    func recallArmy(home: [SoldierType: Int], toward dir: (Double, Double)) {
+    func recallArmy(home: [SoldierType: Int], toward dir: (Double, Double)?) {
         for u in sim.soldiers where u.leaving != nil { u.leaving = nil }
-        let e = entryPoint(dir.0, dir.1)
-        let p = Pt(Double(e.x) / 64, Double(e.y) / 64)
+        let p = exitPoint(dir)
         for t in SoldierType.allCases {
             let have = sim.soldiers.filter { $0.type == t }.count
             sim.recall(t, count: (home[t] ?? 0) - have, from: p, stars: unitLevelsDrawn[t] ?? 1)
@@ -2464,6 +2485,11 @@ final class LocalView {
 
     /// Nước Goblin bị đánh bại: dỡ hết nhà, xây lại từ đầu (thành chính giữ chỗ cũ).
     func resetTown() {
+        for r in ruins {
+            r.node.removeFromParent()
+            unclaim(r.col, r.row, r.w, r.h, pad: 2)
+        }
+        ruins = []
         for (id, have) in buildingNodes {
             have.node.removeFromParent()
             if let sp = spotOf.removeValue(forKey: id), let b = built.removeValue(forKey: id) {
@@ -2487,6 +2513,36 @@ final class LocalView {
     /// Quái Goblin kéo sang cướp phá nước này.
     func goblinRaid(_ n: Int) {
         for _ in 0..<max(0, n) { sim.addRaider() }
+    }
+
+    /// Nước bị thắng thành thuộc địa của nước thắng: đổi màu sang nước thắng, nhà cũ đổ thành phế tích,
+    /// thành chính dựng lại màu mới. Nhà dân mới do dữ liệu MatchFlow (thành chính + 2 nhà dân) vẽ ở lần đồng bộ sau.
+    func becomeColony(_ team: TeamColor) {
+        eliminated = false
+        color = team
+        for (id, have) in buildingNodes {
+            collapse(have.node, remove: false)
+            makeRuin(have.node)
+            if let sp = spotOf[id], let b = built[id] {
+                let fp = LocalView.footprint[LocalView.footKey(b.kind)]!
+                ruins.append((have.node, sp.col, sp.row, fp.0, fp.1))
+            }
+        }
+        buildingNodes = [:]
+        spotOf = [:]
+        built = [:]
+        lifted = nil
+        castle?.removeFromParent()
+        castle = still(path(LocalView.buildingImage(.castle, 1, team)), castlePos.x, castlePos.y, origin: CGPoint(x: 0.5, y: 0.9),
+                       scale: LocalView.castleScaleAt(1) * goblinCastleK, in: castleNode)
+        if let flag = castleNode.childNode(withName: "castle-flag") as? SKSpriteNode {
+            let frames = Art.flag(team)
+            flag.removeAllActions()
+            flag.texture = frames.first
+            flag.run(.repeatForever(.animate(with: frames, timePerFrame: 0.3)))
+        }
+        updateLabel()
+        celebrate(at: CGPoint(x: castlePos.x, y: castlePos.y - 90), text: "Thành thuộc địa mới", big: true)
     }
 
     func eliminate() {
