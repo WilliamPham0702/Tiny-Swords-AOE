@@ -112,6 +112,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 | 0.15.20 | AOE | Mỏ vàng, mỏ đá, ruộng cạn: sau 20 lượt khai thác (ruộng 12 lượt) chỗ đó biến mất, ô thành đất trống |
 | 0.15.21 | AOE | Cừu cạn theo đàn (săn hết đàn thì đàn mất); đường hành quân nét đứt từ thủ đô tới biên; lệnh xây và luyện áp vào thuộc địa đang xem; báo khi Tiên Tri thôi miên lính |
 | 0.15.22 | AOE | Hiện vòng sáng tím và số lính khi Tiên Tri thôi miên |
+| 0.15.24 | AOE | Bảng xây dựng và luyện lính khi chọn thuộc địa tính theo thuộc địa đó (hàng chờ, số ô, cấp thành), tiền vẫn lấy từ kho nước chính |
 | 0.15.23 | AOE | Lính đóng ở thuộc địa: lính của nước thua và lính luyện ở thuộc địa đứng lại đó, hiện trên bản đồ thuộc địa; thủ đô chỉ hiện phần còn lại. Vẫn tính vào kho chung và huy động khi đánh |
 
 ## 6. Luật game đã chốt
@@ -143,6 +144,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 - **Xây bot (v0.15.12):** bot xây mỗi loại nhà 1 cái trước, rồi mới xây đủ số lượng.
 - **Dân làng (v0.15.12):** chọn chỗ làm gần nhất và giữ tới khi đổi việc.
 - **Lính đóng ở thuộc địa (v0.15.23):** lính của nước thua và lính luyện ở thuộc địa đứng lại ở thuộc địa đó và hiện trên bản đồ của nó; thủ đô chỉ hiện phần lính còn lại. Tổng lính vẫn là kho chung của nước chính, và khi đánh thì huy động cả lính đóng ở thuộc địa. Lính đóng ở thuộc địa không đi bộ về thủ đô trên bản đồ (chưa làm).
+- **Xây ở thuộc địa (v0.15.24):** khi chọn thuộc địa của mình, bảng xây và luyện lính là của thuộc địa (công trình, hàng chờ, cấp thành của nó); tiền, gỗ, thịt, lính vẫn là kho nước chính.
 - **Thôi miên (v0.15.22):** khi Tiên Tri thôi miên lính, vòng sáng tím toả ra ở thủ đô của nước đó, kèm số lính bị thôi miên.
 - **Hành quân (v0.15.21):** khi đưa quân đi đánh, bản đồ nước vẽ đường nét đứt từ thủ đô tới mép bản đồ phía địch; quân đi bộ theo đường đó, quân về thì đường mờ đi.
 - **Xây ở thuộc địa (v0.15.21):** khi đang xem thuộc địa của mình thì lệnh xây và luyện áp vào thuộc địa đó, trừ tiền và cộng lính vào kho nước chính.

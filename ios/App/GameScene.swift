@@ -1365,9 +1365,11 @@ final class GameScene: SKScene {
             h.status = "\(countryName(b.attacker)) ⚔ \(countryName(b.defender))"
         }
         let me = m.viewer
-        if let t = flow.towns[me], let e = flow.economy[me] {
+        // Bảng xây theo nước đang chọn (thuộc địa của mình thì theo thuộc địa, kho vẫn của nước chính).
+        let target = buildTarget ?? me
+        if let t = flow.towns[target], let e = flow.economy[me] {
             let color = m.country(me)?.color ?? .blue
-            h.build = flow.offers(me).map { o in buildRow(o, t, color) }
+            h.build = flow.offers(target).map { o in buildRow(o, t, color) }
             h.castleLevel = t.castleLevel
             h.myTeam = m.country(me)?.color ?? .blue
             h.myWood = Int(e.wood)

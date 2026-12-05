@@ -314,7 +314,7 @@ public final class MatchFlow {
     /// Bảng xây dựng của một nước.
     public func offers(_ code: String) -> [BuildOffer] {
         guard let t = towns[code] else { return [] }
-        return t.offers(economy[code] ?? Economy(), open: canBuild(code))
+        return t.offers(economy[realm(code)] ?? Economy(), open: canBuild(code))
     }
 
     /// Kho tài nguyên dùng cho một nước: thuộc địa dùng kho của nước thắng.
