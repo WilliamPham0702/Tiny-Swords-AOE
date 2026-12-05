@@ -467,8 +467,9 @@ public final class LocalSim {
         let cands = units.filter { $0.kind == .soldier && $0.type == type && $0.state != .dead && $0.leaving == nil }
             .sorted { ($0.order == nil ? 0 : 1) < ($1.order == nil ? 0 : 1) }
         var sent = 0
-        for u in cands.prefix(max(0, n)) {
-            u.leaving = exit
+        for (i, u) in cands.prefix(max(0, n)).enumerated() {
+            // Rải lính ở mép bản đồ thành hàng, không dồn một chỗ.
+            u.leaving = Pt(exit.x + Double(i % 5 - 2) * 0.3, exit.y + Double(i / 5) * 0.25)
             u.order = nil
             u.target = nil
             u.path = []
@@ -479,7 +480,9 @@ public final class LocalSim {
 
     /// Thêm lính về ở mép bản đồ `entry` (lính đi đánh về thiếu so với số đang có ở nhà), rồi đi bộ về nhà.
     public func recall(_ type: SoldierType, count n: Int, from entry: Pt, stars: Int) {
-        for _ in 0..<max(0, n) { addSoldier(type, stars: stars, at: entry) }
+        for i in 0..<max(0, n) {
+            addSoldier(type, stars: stars, at: Pt(entry.x + Double(i % 5 - 2) * 0.3, entry.y + Double(i / 5) * 0.25))
+        }
     }
 
     public func removeSoldier(_ type: SoldierType? = nil) {

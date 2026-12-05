@@ -187,6 +187,13 @@ final class GameScene: SKScene {
     private var snap = true
     private var pathCache: [String: [(col: Int, row: Int)]] = [:]
     private var armyPath: [(col: Int, row: Int)] = []
+    /// Ô của mỗi nước trên bản đồ ghép: hai nước sát ô (cạnh nhau) thì quân đi qua được.
+    private var cellOf: [String: (Int, Int)] = [:]
+    /// Thời gian đoàn quân đang hành quân về sau trận (nil: không có).
+    private var returnElapsed: Double?
+    /// Số lính từng loại của nước đánh lúc bắt đầu trận (để tính số sống sót).
+    private var sentCount: [SoldierType: Int] = [:]
+    private static let returnSeconds = 4.0
     private var hudTimer = 0.0
     private var nextMatchAt: Double?
     private var touchStart: CGPoint?
@@ -271,8 +278,13 @@ final class GameScene: SKScene {
         overview.exploreCountry(m.viewer)
         eliminatedCodes = Set(f.eliminated)
         for c in f.eliminated {
-            if let owner = f.colonyOf[c] { overview.colonize(c, by: owner) } else { overview.eliminate(c) }
-            locals[c]?.eliminate()
+            if let owner = f.colonyOf[c] {
+                overview.colonize(c, by: owner)
+                if let team = m.country(owner)?.color { locals[c]?.becomeColony(team) }
+            } else {
+                overview.eliminate(c)
+                locals[c]?.eliminate()
+            }
         }
         armyPath = []
         pick = nil
@@ -319,28 +331,54 @@ final class GameScene: SKScene {
         return europe.info(code)?.name ?? code
     }
 
-    /// Ghép bản đồ riêng của 5 nước thành một bản đồ lớn: mỗi nước một ô lưới đặt theo hướng thủ đô so với nước bạn,
-    /// các ô sát nhau nên kéo màn hình đi thẳng sang nước kề như cùng một bản đồ.
+    /// Ghép bản đồ riêng của các nước thành một bản đồ lớn theo đúng biên giới: nước nào giáp nước nào thì ô của
+    /// hai nước sát cạnh nhau, nên quân đi qua biên là đi qua đúng chỗ giáp. Nước không giáp nước nào đã đặt thì
+    /// đặt ô trống gần hướng thủ đô.
     private func layoutLocals(_ m: MatchSetup) {
         localOrigin = [:]
+        cellOf = [:]
         guard let me = europe.info(m.viewer)?.capital else { return }
         let cw = locals.values.map(\.width).max() ?? 1, ch = locals.values.map(\.height).max() ?? 1
+        func key(_ x: Int, _ y: Int) -> Int { (y + 50) * 100 + (x + 50) }
+        func cap(_ c: String) -> (col: Int, row: Int)? { europe.info(c)?.capital }
+        let codes = m.countries.map(\.code).filter { $0 != m.viewer && locals[$0] != nil }
         var cells: [String: (Int, Int)] = [m.viewer: (0, 0)]
-        var taken: Set<Int> = [0]
-        let others = m.countries.map(\.code).filter { $0 != m.viewer && locals[$0] != nil }.sorted { a, b in
-            let pa = europe.info(a)?.capital ?? me, pb = europe.info(b)?.capital ?? me
-            return hypot(Double(pa.col - me.col), Double(pa.row - me.row)) < hypot(Double(pb.col - me.col), Double(pb.row - me.row))
+        var taken: Set<Int> = [key(0, 0)]
+        // Lan từ viewer: nước giáp nước đã đặt thì đặt vào ô sát cạnh đó, ưu tiên ô đúng hướng thủ đô.
+        var placed = [m.viewer]
+        var qi = 0
+        while qi < placed.count {
+            let c = placed[qi]
+            qi += 1
+            guard let cc = cells[c], let capC = cap(c) else { continue }
+            for n in codes where cells[n] == nil && geo.adjacent(c, n) {
+                guard let capN = cap(n) else { continue }
+                let vx = Double(capN.col - capC.col), vy = Double(capN.row - capC.row)
+                let vl = max(0.001, hypot(vx, vy))
+                var best: (cell: (Int, Int), score: Double)?
+                for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    let x = cc.0 + dx, y = cc.1 + dy
+                    if taken.contains(key(x, y)) { continue }
+                    let score = -(Double(dx) * vx + Double(dy) * vy) / vl
+                    if best == nil || score < best!.score { best = ((x, y), score) }
+                }
+                if let b = best {
+                    cells[n] = b.cell
+                    taken.insert(key(b.cell.0, b.cell.1))
+                    placed.append(n)
+                }
+            }
         }
-        for code in others {
-            guard let c = europe.info(code)?.capital else { continue }
+        // Nước không giáp nước nào đã đặt: ô trống gần hướng thủ đô (như trước).
+        for code in codes where cells[code] == nil {
+            guard let c = cap(code) else { continue }
             let dx = Double(c.col - me.col), dy = Double(c.row - me.row)
             let d = max(0.001, hypot(dx, dy))
             var best: (cell: (Int, Int), score: Double)?
-            for cy in -2...2 {
-                for cx in -2...2 where !taken.contains(cy * 10 + cx) && (cx, cy) != (0, 0) {
+            for cy in -3...3 {
+                for cx in -3...3 where !taken.contains(key(cx, cy)) && (cx, cy) != (0, 0) {
                     let len = hypot(Double(cx), Double(cy))
                     let cos = (Double(cx) * dx + Double(cy) * dy) / (len * d)
-                    // Đúng hướng là chính; gần (sát ô khác) thì tốt hơn để bản đồ liền nhau.
                     let touching = cells.values.contains { abs($0.0 - cx) + abs($0.1 - cy) == 1 }
                     let score = (1 - cos) * 2 + (len - 1) * 0.6 + (touching ? 0 : 1)
                     if best == nil || score < best!.score { best = ((cx, cy), score) }
@@ -348,9 +386,10 @@ final class GameScene: SKScene {
             }
             if let b = best {
                 cells[code] = b.cell
-                taken.insert(b.cell.1 * 10 + b.cell.0)
+                taken.insert(key(b.cell.0, b.cell.1))
             }
         }
+        cellOf = cells
         var bounds: CGRect?
         for (code, cell) in cells {
             guard let lv = locals[code] else { continue }
@@ -388,15 +427,17 @@ final class GameScene: SKScene {
         now += dt
         if let at = nextMatchAt, now >= at { newMatch() }
         guard let flow else { return }
-        // Đang có trận: không tua (tối đa x1) để xem đánh nhau cho rõ.
-        let speed = flow.battle != nil ? min(fast, 1.0) : fast
-        for e in flow.advance(dt * speed) { handle(e) }
+        // Đang có trận: đúng tốc độ bạn chọn (tối đa x1), không bị nhân với tốc độ cuối ván.
+        let battling = flow.battle != nil
+        let speed = battling ? min(fast, 1.0) : fast
+        for e in flow.advance(dt * speed, unscaled: battling) { handle(e) }
         updateArmy()
+        updateReturn(dt)
         overview.tickFog(dt)
         // Quái Goblin đang cướp phá: số quái trên bản đồ theo số quái còn lại.
         for band in flow.bands { locals[band.target]?.sim.trimRaiders(to: Int(band.count.rounded(.up))) }
         checkHold()
-        let simDt = min(0.5, dt * speed * flow.timeScale)
+        let simDt = min(0.5, dt * speed * (battling ? 1 : flow.timeScale))
         let viewRect = CGRect(x: cam.position.x - size.width * cam.xScale / 2, y: cam.position.y - size.height * cam.yScale / 2,
                               width: size.width * cam.xScale, height: size.height * cam.yScale)
         for (code, lv) in locals {
@@ -475,9 +516,16 @@ final class GameScene: SKScene {
             overview.endMarch()
             locals[b.defender]?.endBattle(result)
             locals[b.defender]?.clearDamage()
-            // Lính đi đánh còn sống quay về nhà, đi bộ vào từ mép bản đồ phía nước địch.
-            if let dir = marchDir(b), let home = flow?.homeArmy(b.attacker) {
-                locals[b.attacker]?.recallArmy(home: home, toward: dir)
+            let route = armyPath
+            let adjacent = linked(b.attacker, b.defender)
+            // Lính đi đánh còn sống quay về nhà; trên bản đồ thế giới đoàn quân hành quân về theo đường cũ.
+            if let home = flow?.homeArmy(b.attacker) {
+                locals[b.attacker]?.recallArmy(home: home, toward: adjacent ? marchDir(b) : nil)
+            }
+            let back = survivors(b)
+            if let att = match?.country(b.attacker), route.count > 1, back.values.reduce(0, +) > 0 {
+                overview.beginMarch(att.color, Array(route.reversed()), force: back)
+                returnElapsed = 0
             }
             armyPath = []
             switch result {
@@ -487,7 +535,7 @@ final class GameScene: SKScene {
             case .conquered:
                 overview.colonize(b.defender, by: b.attacker)
                 eliminatedCodes.insert(b.defender)
-                locals[b.defender]?.eliminate()
+                if let team = match?.country(b.attacker)?.color { locals[b.defender]?.becomeColony(team) }
                 onFlash?("\(countryName(b.attacker)) giết Vua, đánh sập hết nhà · \(countryName(b.defender)) thành thuộc địa của \(countryName(b.attacker))")
             case .repelled:
                 onFlash?("\(countryName(b.defender)) đánh lui quân \(countryName(b.attacker))")
@@ -526,14 +574,47 @@ final class GameScene: SKScene {
     private func spawnArmy(_ b: Battle) {
         guard let m = match, let att = m.country(b.attacker) else { return }
         armyPath = pathBetween(b.attacker, b.defender)
+        returnElapsed = nil
         let force = b.force.mapValues { Int($0.rounded()) }
+        sentCount = Dictionary(uniqueKeysWithValues: SoldierType.allCases.map { ($0, flow?.economy[b.attacker]?.count($0) ?? 0) })
         overview.beginMarch(att.color, armyPath, force: force)
-        // Lính rời nước đi bộ ra mép bản đồ phía nước địch (không biến mất tức thì).
-        if let dir = marchDir(b) { locals[b.attacker]?.dispatch(force: force, toward: dir) }
+        // Hai nước sát nhau: lính đi bộ ra mép bản đồ phía nước địch. Không sát: đi bộ về thành mình rồi biến.
+        locals[b.attacker]?.dispatch(force: force, toward: linked(b.attacker, b.defender) ? marchDir(b) : nil)
         if let a = europe.info(b.attacker)?.capital, let d = europe.info(b.defender)?.capital {
             let defense = flow?.homeArmy(b.defender).values.reduce(0, +) ?? 0
             locals[b.defender]?.beginBattle(attacker: att.color, from: (Double(a.col - d.col), Double(a.row - d.row)), force: force,
                                             kingType: b.kingLeads ? (locals[b.attacker]?.sim.king?.type ?? .warrior) : nil, defense: defense)
+        }
+    }
+
+    /// Hai nước đặt sát ô trên bản đồ ghép (cạnh chung): quân đi qua được giữa hai bản đồ.
+    private func linked(_ a: String, _ b: String) -> Bool {
+        guard let p = cellOf[a], let q = cellOf[b] else { return false }
+        return abs(p.0 - q.0) + abs(p.1 - q.1) == 1
+    }
+
+    /// Lính sống sót của nước đánh: số đem đi trừ số đã mất (kinh tế nước đó giảm đúng bằng lính chết).
+    private func survivors(_ b: Battle) -> [SoldierType: Int] {
+        guard let e = flow?.economy[b.attacker] else { return [:] }
+        var out: [SoldierType: Int] = [:]
+        for t in SoldierType.allCases {
+            let lost = max(0, (sentCount[t] ?? 0) - e.count(t))
+            out[t] = max(0, Int((b.force[t] ?? 0).rounded()) - lost)
+        }
+        return out
+    }
+
+    /// Đoàn quân hành quân về trên bản đồ thế giới sau trận, đi ngược đường đã đi.
+    private func updateReturn(_ dt: Double) {
+        guard let t0 = returnElapsed else { return }
+        let t = t0 + dt
+        let p = min(1, t / Self.returnSeconds)
+        overview.updateMarch(lead: p * Double(max(0, overview.marchLength - 1)), marching: p < 1)
+        if p >= 1 {
+            overview.endMarch()
+            returnElapsed = nil
+        } else {
+            returnElapsed = t
         }
     }
 
@@ -914,7 +995,7 @@ final class GameScene: SKScene {
         guard let m = match, let flow else { return nil }
         let kind = flow.towns[m.viewer]?.buildings.first { $0.id == id }?.kind
         guard let c = flow.demolish(m.viewer, id) else { return nil }
-        if let t = flow.towns[m.viewer] { locals[m.viewer]?.syncTown(t) }
+        if let t = flow.towns[m.viewer] { locals[m.viewer]?.syncTown(t, demolished: true) }
         pushHUD()
         return "Đã phá \(kind?.title ?? "công trình") · hoàn lại \(c.wood) gỗ, \(c.meat) thịt"
     }

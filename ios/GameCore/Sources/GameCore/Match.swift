@@ -34,24 +34,31 @@ public protocol MatchGeo {
     func distance(_ a: String, _ b: String) -> Double
 }
 
-/// Bốc `n` nước gần nhau: bắt đầu từ một nước ngẫu nhiên, mỗi lần thêm một nước giáp biên giới với nhóm;
-/// hết nước giáp thì thêm nước có thủ đô gần nhóm nhất.
+/// Bốc `n` nước liền nhau: bắt đầu từ một nước ngẫu nhiên rồi thêm nước giáp biên giới với nhóm.
+/// Thử nhiều nước xuất phát cho tới khi đủ `n` nước. Nếu cả bản đồ không đủ nhóm liền thì mới thêm nước gần nhất
+/// (trường hợp hiếm, chỉ để trận vẫn đủ 5 nước).
 public func pickNeighbors(_ pool: [String], _ n: Int, _ geo: MatchGeo, _ rand: Mulberry32) -> [String] {
-    var picked = [pool[Int(rand.next() * Double(pool.count))]]
-    while picked.count < n {
-        let rest = pool.filter { !picked.contains($0) }
-        if rest.isEmpty { break }
-        let touching = rest.filter { c in picked.contains { geo.adjacent($0, c) } }
-        if !touching.isEmpty {
+    var best: [String] = []
+    for _ in 0..<max(1, pool.count) {
+        var picked = [pool[Int(rand.next() * Double(pool.count))]]
+        while picked.count < n {
+            let rest = pool.filter { !picked.contains($0) }
+            let touching = rest.filter { c in picked.contains { geo.adjacent($0, c) } }
+            if touching.isEmpty { break }
             picked.append(touching[Int(rand.next() * Double(touching.count))])
-            continue
         }
-        func gap(_ c: String) -> Double { picked.map { geo.distance($0, c) }.min() ?? .infinity }
-        var best = rest[0]
-        for c in rest.dropFirst() where gap(c) < gap(best) { best = c }
-        picked.append(best)
+        if picked.count > best.count { best = picked }
+        if best.count >= n { return best }
     }
-    return picked
+    while best.count < n {
+        let rest = pool.filter { !best.contains($0) }
+        if rest.isEmpty { break }
+        func gap(_ c: String) -> Double { best.map { geo.distance($0, c) }.min() ?? .infinity }
+        var near = rest[0]
+        for c in rest.dropFirst() where gap(c) < gap(near) { near = c }
+        best.append(near)
+    }
+    return best
 }
 
 /// Tạo một trận: bốc 5 nước (gần nhau nếu có `geo`) và thêm 1 nước Goblin sát bên, gán màu, xáo các mức Tốc độ,

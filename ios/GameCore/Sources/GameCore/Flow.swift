@@ -297,7 +297,10 @@ public final class MatchFlow {
     }
 
     /// Được xây / nâng cấp không (còn sống, chưa hết trận).
-    public func canBuild(_ code: String) -> Bool { phase != .over && alive.contains(code) && !underSiege(code) }
+    public func canBuild(_ code: String) -> Bool { phase != .over && (alive.contains(code) || colonyOf[code] != nil) && !underSiege(code) }
+
+    /// Các nước thuộc địa (đã bị thắng, nay do nước khác quản): tự xây, luyện lính bằng bot.
+    public var colonies: [String] { colonyOf.keys.sorted() }
 
     /// Bảng xây dựng của một nước.
     public func offers(_ code: String) -> [BuildOffer] {
@@ -466,9 +469,10 @@ public final class MatchFlow {
 
     /// Chạy tiếp `realSeconds` giây thật (nhân với timeScale).
     @discardableResult
-    public func advance(_ realSeconds: Double) -> [FlowEvent] {
+    public func advance(_ realSeconds: Double, unscaled: Bool = false) -> [FlowEvent] {
         var events: [FlowEvent] = []
-        var left = realSeconds * timeScale
+        // `unscaled`: chạy đúng tốc độ người chơi chọn, bỏ hệ số tua cuối ván (dùng khi đang có trận).
+        var left = realSeconds * (unscaled ? 1 : timeScale)
         // Chia nhỏ bước để lúc tua nhanh vẫn không bỏ sót mốc.
         while left > 0 && phase != .over {
             let dt = min(left, 0.25)
@@ -480,7 +484,7 @@ public final class MatchFlow {
 
     private func step(_ dt: Double, _ events: inout [FlowEvent]) {
         time += dt
-        for code in alive {
+        for code in alive + colonies {
             let k = (speeds[code] ?? 100) / 100
             growth[code, default: Config.baseStrength] += Config.strengthPerSec * k * dt
             var e = economy[code] ?? Economy()
@@ -498,9 +502,9 @@ public final class MatchFlow {
             }
             // Tiền đã tiêu thì rút ở nhà chính trước, rồi mới tới kho; tài nguyên mới bỏ vào kho trước.
             // Thuộc địa đem tài nguyên về cho nước chủ.
-            let colonies = Double(colonyOf.values.filter { $0 == code }.count)
-            if colonies > 0 {
-                let c = colonies * Config.colonyYield * k * dt
+            let owned = Double(colonyOf.values.filter { $0 == code }.count)
+            if owned > 0 {
+                let c = owned * Config.colonyYield * k * dt
                 e.wood += c; gained.wood += c
                 e.meat += c; gained.meat += c
             }
@@ -528,7 +532,7 @@ public final class MatchFlow {
         aiTimer += dt
         if aiTimer >= Config.aiPace {
             aiTimer = 0
-            for code in alive where code != setup.viewer || viewerAuto {
+            for code in alive + colonies where code != setup.viewer || viewerAuto {
                 if let t = towns[code], let a = t.aiChoice(economy[code] ?? Economy()) { perform(code, a) }
                 if let t = towns[code] {
                     let plan = t.aiArmy(economy[code] ?? Economy()) { rand.next() }
@@ -930,6 +934,9 @@ public final class MatchFlow {
         economy[loser]?.witches = 0
         eliminated.append(loser)
         colonyOf[loser] = b.attacker
+        // Thuộc địa dựng lại như lúc đầu ván: thành chính + 2 nhà dân, kho trống; bot của nước thuộc địa tự chơi.
+        towns[loser] = Town()
+        economy[loser] = Economy()
         guards[loser] = nil
         for (k, v) in guards where v == loser { guards[k] = nil }
         attackTarget = attackTarget.filter { $0.value != loser }
