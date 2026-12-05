@@ -1747,6 +1747,8 @@ final class LocalView {
             n.stars.isHidden = st == 0
         }
         n.stars.position = CGPoint(x: 0, y: u.type == .lancer ? 50 : 46)
+        n.prophetMark.isHidden = !(u.kind == .soldier && u.type == .prophet)
+        n.prophetMark.position = CGPoint(x: 0, y: n.stars.isHidden ? 48 : 64)
     }
 
     // MARK: - Hiệu ứng đánh nhau
@@ -2641,6 +2643,8 @@ final class UnitNode {
     let flag = SKLabelNode(text: "🚩")
     /// Sao 1 đến 3 nhỏ trên đầu.
     let stars = SKSpriteNode()
+    /// Dấu ⭐️ trên đầu Tiên Tri (hình Tu sĩ, để nhận ra).
+    let prophetMark = SKLabelNode(text: "⭐️")
     var starCount = 0
     /// Đồ đang vác (đá, thịt).
     let load = SKSpriteNode()
@@ -2668,6 +2672,11 @@ final class UnitNode {
         stars.zPosition = 49
         stars.isHidden = true
         node.addChild(stars)
+        prophetMark.fontSize = 16
+        prophetMark.verticalAlignmentMode = .bottom
+        prophetMark.zPosition = 50
+        prophetMark.isHidden = true
+        node.addChild(prophetMark)
         load.zPosition = 48
         load.isHidden = true
         node.addChild(load)
