@@ -839,6 +839,7 @@ struct ArmyBar: View {
                 if h.army[4] > 0 { chip(.type(.mage), count: h.army[4], enabled: true) { portrait("Mage") } }
                 if h.army[3] > 0 { chip(.type(.monk), count: h.army[3], enabled: true) { portrait("Monk") } }
                 if h.army[5] > 0 { chip(.type(.witch), count: h.army[5], enabled: true) { portrait("Witch") } }
+                if h.army[6] > 0 { chip(.type(.prophet), count: h.army[6], enabled: true) { portrait("Monk") } }
                 chip(.type(.lancer), count: h.army[2], enabled: h.army[2] > 0) { portrait("Lancer") }
                 chip(.type(.archer), count: h.army[1], enabled: h.army[1] > 0) { portrait("Archer") }
                 chip(.type(.warrior), count: h.army[0], enabled: h.army[0] > 0) { portrait("Warrior") }
@@ -1251,7 +1252,7 @@ struct TrainCard: View {
         PaperCard {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
-                    Image(uiImage: Art.portrait(team, u.type.rawValue)).interpolation(.none).resizable().frame(width: 34, height: 34)
+                    Image(uiImage: Art.portrait(team, u.type.artName)).interpolation(.none).resizable().frame(width: 34, height: 34)
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(spacing: 4) {
                             Text(u.type.title).font(.system(size: 14, weight: .heavy, design: .rounded)).foregroundStyle(Ink.dark)
@@ -1325,7 +1326,7 @@ struct UnitPanel: View {
             VStack(spacing: 10) {
                 PaperCard {
                     HStack(spacing: 12) {
-                        Image(uiImage: Art.portrait(h.myTeam, type.rawValue)).interpolation(.none).resizable().frame(width: 64, height: 64)
+                        Image(uiImage: Art.portrait(h.myTeam, type.artName)).interpolation(.none).resizable().frame(width: 64, height: 64)
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 6) {
                                 Text("Cấp \(u.level)/3").font(.system(size: 15, weight: .heavy, design: .rounded)).foregroundStyle(Ink.dark)

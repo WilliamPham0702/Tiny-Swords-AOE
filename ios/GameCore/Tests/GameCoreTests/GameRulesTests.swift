@@ -708,6 +708,24 @@ final class UnitsTests: XCTestCase {
         XCTAssertEqual(d?.monks, 0)
     }
 
+    /// Tiên Tri chỉ mở khi thành đạt 10 sao; dưới đó tu viện không luyện được.
+    func testProphetNeedsTenCastleStars() {
+        XCTAssertEqual(SoldierType.prophet.needsCastleStars, Kingdom.kingMaxStars)
+        XCTAssertEqual(SoldierType.prophet.trainedAt, .monastery)
+        XCTAssertEqual(SoldierType.monk.needsCastleStars, 1)
+        var t = Town()
+        var e = Economy()
+        e.wood = 99999
+        e.meat = 99999
+        e.gold = 99999
+        e.stone = 99999
+        for _ in 0..<3 { t.perform(.upgrade(t.buildings.first { $0.kind == .castle }!.id), &e) }
+        XCTAssertNotNil(t.perform(.build(.monastery), &e))
+        XCTAssertTrue(t.trainers(.prophet).isEmpty)
+        XCTAssertEqual(t.train(.prophet, 1, &e), 0)
+        XCTAssertEqual(t.train(.monk, 1, &e), 1)
+    }
+
     func testWarGathersSoldiersInFrontOfCastle() throws {
         let (s, m) = try sim()
         for _ in 0..<6 { s.addSoldier(.warrior) }

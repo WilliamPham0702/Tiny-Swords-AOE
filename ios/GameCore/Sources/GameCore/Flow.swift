@@ -28,10 +28,12 @@ public struct Economy: Sendable, Equatable, Codable {
     public var mages = 0
     /// Phù thuỷ (luyện ở Tu viện cấp 2).
     public var witches = 0
+    /// Tiên Tri (luyện ở Tu viện khi thành đạt 10 sao).
+    public var prophets = 0
 
     public init() {}
 
-    enum CodingKeys: String, CodingKey { case wood, meat, gold, stone, jobPlan, workers, houses, warriors, archers, lancers, monks, mages, witches }
+    enum CodingKeys: String, CodingKey { case wood, meat, gold, stone, jobPlan, workers, houses, warriors, archers, lancers, monks, mages, witches, prophets }
 
     /// Đọc được cả file lưu cũ (chưa có Tu sĩ, Pháp sư).
     public init(from d: Decoder) throws {
@@ -49,9 +51,10 @@ public struct Economy: Sendable, Equatable, Codable {
         monks = try c.decodeIfPresent(Int.self, forKey: .monks) ?? 0
         mages = try c.decodeIfPresent(Int.self, forKey: .mages) ?? 0
         witches = try c.decodeIfPresent(Int.self, forKey: .witches) ?? 0
+        prophets = try c.decodeIfPresent(Int.self, forKey: .prophets) ?? 0
     }
 
-    public var soldiers: Int { warriors + archers + lancers + monks + mages + witches }
+    public var soldiers: Int { warriors + archers + lancers + monks + mages + witches + prophets }
 
     /// Thêm (hoặc bớt, `n` âm) lính loại `t`, không xuống dưới 0.
     public mutating func add(_ t: SoldierType, _ n: Int) {
@@ -62,6 +65,7 @@ public struct Economy: Sendable, Equatable, Codable {
         case .monk: monks = max(0, monks + n)
         case .mage: mages = max(0, mages + n)
         case .witch: witches = max(0, witches + n)
+        case .prophet: prophets = max(0, prophets + n)
         }
     }
 
@@ -108,6 +112,7 @@ public struct Economy: Sendable, Equatable, Codable {
         case .monk: return monks
         case .mage: return mages
         case .witch: return witches
+        case .prophet: return prophets
         }
     }
 }
@@ -152,7 +157,7 @@ public struct Battle: Sendable, Equatable, Codable {
     /// Đánh một nhà: id nhà bị nhắm; loại nhà đã đánh sập được (nil = chưa).
     public var targetId: Int? = nil
     public var struck: BuildingKind? = nil
-    /// Tiến độ thôi miên của Tu sĩ bên thủ (nil = chưa có).
+    /// Tiến độ thôi miên của Tiên Tri bên thủ (nil = chưa có).
     public var mindTimer: Double? = nil
 
     public var forceLeft: Double { force.values.reduce(0, +) }
@@ -663,17 +668,14 @@ public final class MatchFlow {
         events.append(.battle(b))
     }
 
-    /// Hệ số chết chậm nhờ Tu sĩ hồi máu (1 = không có Tu sĩ). Mỗi Tu sĩ +8%, tối đa gấp đôi.
-    /// Tu sĩ bên thủ thôi miên lính đánh khi bên thủ chưa có lính nào mất máu (không có ai cần hồi máu).
-    /// Mỗi lần biến một nhóm (số = cấp Tu sĩ) lính đánh thành lính bên thủ, mỗi con tốn một dân.
+    /// Tiên Tri bên thủ thôi miên lính đánh: mỗi `prophetEvery` giây một Tiên Tri biến một nhóm (số = cấp Tiên Tri)
+    /// lính đánh thành lính bên thủ; mỗi con tốn một dân.
     private func mindControl(_ b: inout Battle, _ dt: Double) {
         guard let e0 = economy[b.defender] else { return }
-        let monks = Double(e0.monks)
-        guard monks > 0 else { return }
-        let unhurt = Double(homeArmy(b.defender).values.reduce(0, +)) >= b.defendStart - 0.5
-        guard unhurt else { b.mindTimer = nil; return }
-        var t = (b.mindTimer ?? 0) + dt * monks / Config.mindEvery
-        let group = max(1, towns[b.defender]?.unitLevel(.monk) ?? 1)
+        let prophets = Double(e0.prophets)
+        guard prophets > 0 else { b.mindTimer = nil; return }
+        var t = (b.mindTimer ?? 0) + dt * prophets / Config.prophetEvery
+        let group = max(1, towns[b.defender]?.unitLevel(.prophet) ?? 1)
         while t >= 1 {
             t -= 1
             guard var e = economy[b.defender] else { break }
@@ -693,6 +695,7 @@ public final class MatchFlow {
         b.mindTimer = t
     }
 
+    /// Hệ số chết chậm nhờ Tu sĩ hồi máu (1 = không có Tu sĩ). Mỗi Tu sĩ +8%, tối đa gấp đôi.
     func healFactor(_ monks: Double) -> Double { 1 + min(1, max(0, monks) * Config.monkHealPerUnit) }
 
     /// Sức đánh một lính theo loại và cấp.
@@ -705,7 +708,7 @@ public final class MatchFlow {
         case .archer: base = 0.9
         case .mage: base = 1.6
         case .witch: base = 1.2
-        case .monk: base = 0.2
+        case .monk, .prophet: base = 0.2
         case .warrior: base = 1.0
         }
         return base * (1 + Kingdom.starBonus * Double(lv - 1))
@@ -964,6 +967,7 @@ public final class MatchFlow {
         economy[loser]?.monks = 0
         economy[loser]?.mages = 0
         economy[loser]?.witches = 0
+        economy[loser]?.prophets = 0
         eliminated.append(loser)
         colonyOf[loser] = b.attacker
         // Thuộc địa dựng lại như lúc đầu ván: thành chính + 2 nhà dân, kho trống; bot của nước thuộc địa tự chơi.

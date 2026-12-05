@@ -1662,7 +1662,7 @@ final class LocalView {
             anim = Art.unit(color, "Pawn", file)
             scale = 0.8
         case .soldier, .king:
-            let t = (u.type ?? .warrior).rawValue
+            let t = (u.type ?? .warrior).artName
             // Kiếm sĩ xen kẽ hai đòn chém.
             let a = u.swing > 0 ? (u.type == .warrior && u.hits % 2 == 0 ? "attack2" : "attack") : u.moving ? "run" : "idle"
             key = "\(t)-\(a)"
@@ -2139,9 +2139,9 @@ final class LocalView {
         guard total > 0 else { return [] }
         let n = min(cap, total)
         var out: [String] = []
-        for t in [SoldierType.warrior, .lancer, .archer, .mage, .monk, .witch] {
+        for t in [SoldierType.warrior, .lancer, .archer, .mage, .monk, .witch, .prophet] {
             let k = Int((Double(force[t] ?? 0) / Double(total) * Double(n)).rounded())
-            out += Array(repeating: t.rawValue, count: k)
+            out += Array(repeating: t.artName, count: k)
         }
         while out.count > n { out.removeLast() }
         if out.isEmpty { out = [SoldierType.warrior.rawValue] }

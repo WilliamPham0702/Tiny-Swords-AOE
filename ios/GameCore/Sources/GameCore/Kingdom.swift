@@ -108,6 +108,7 @@ extension SoldierType {
         case .archer: return "Cung thủ"
         case .lancer: return "Kỵ thương"
         case .monk: return "Tu sĩ"
+        case .prophet: return "Tiên Tri"
         case .mage: return "Pháp sư"
         case .witch: return "Phù thuỷ"
         }
@@ -120,6 +121,7 @@ extension SoldierType {
         case .archer: return Cost(45, 25)
         case .lancer: return Cost(55, 55)
         case .monk: return Cost(60, 80)
+        case .prophet: return Cost(120, 120)
         case .mage: return Cost(90, 70)
         case .witch: return Cost(80, 90)
         }
@@ -129,10 +131,13 @@ extension SoldierType {
     public var trainedAt: BuildingKind {
         switch self {
         case .archer: return .archery
-        case .monk, .mage, .witch: return .monastery
+        case .monk, .mage, .witch, .prophet: return .monastery
         default: return .barracks
         }
     }
+
+    /// Số sao lâu đài tối thiểu để luyện được (Tiên Tri chỉ mở khi thành đạt 10 sao).
+    public var needsCastleStars: Int { self == .prophet ? Kingdom.kingMaxStars : 1 }
 
     /// Cấp công trình cần có để luyện (Kỵ thương cần doanh trại cấp 2, Pháp sư cần tu viện cấp 2).
     public var needsBuildingLevel: Int { self == .lancer || self == .mage || self == .witch ? 2 : 1 }
@@ -148,6 +153,7 @@ extension SoldierType {
         case .monk: table = [Cost(100, 100, gold: 150, stone: 100), Cost(200, 200, gold: 350, stone: 250)]
         case .mage: table = [Cost(120, 100, gold: 200, stone: 150), Cost(240, 200, gold: 450, stone: 350)]
         case .witch: table = [Cost(110, 110, gold: 180, stone: 130), Cost(220, 220, gold: 380, stone: 280)]
+        case .prophet: table = [Cost(130, 130, gold: 200, stone: 150), Cost(260, 260, gold: 420, stone: 320)]
         }
         return level >= 2 && level <= 3 ? table[level - 2] : nil
     }
@@ -385,7 +391,8 @@ public struct Town: Sendable, Equatable, Codable {
 
     /// Công trình luyện được loại lính này (đủ cấp).
     public func trainers(_ type: SoldierType) -> [Building] {
-        buildings.filter { $0.kind == type.trainedAt && $0.level >= type.needsBuildingLevel }
+        if kingStars < type.needsCastleStars { return [] }
+        return buildings.filter { $0.kind == type.trainedAt && $0.level >= type.needsBuildingLevel }
     }
 
     /// Mua được tối đa bao nhiêu lính loại này lúc này (theo chỗ trống, tiền, tối đa một lần).
