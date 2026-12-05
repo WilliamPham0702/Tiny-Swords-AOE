@@ -2,7 +2,7 @@
 
 Dành cho bất kỳ ai (người hoặc AI) làm tiếp dự án. Đọc file này trước, rồi `docs/STATUS.md` (luật game và lịch sử phiên bản). `docs/PLAN.md` chủ yếu là lịch sử thời bản web/TikTok LIVE, đã cũ.
 
-Cập nhật lần cuối: 05/12/2026. Phiên bản mới nhất trên `AOE`: **0.15.24** (build 179).
+Cập nhật lần cuối: 05/12/2026. Phiên bản mới nhất trên `AOE`: **0.15.25**.
 
 ## 1. Dự án là gì
 
@@ -80,13 +80,14 @@ Cập nhật lần cuối: 05/12/2026. Phiên bản mới nhất trên `AOE`: **
 - Mở rộng lãnh thổ: thắng một nước thì nước thua thành thuộc địa, tài nguyên và lính về nước thắng.
 - Thuộc địa tự xây và luyện lính bằng bot, dùng kho nước chính.
 - Lính đóng ở thuộc địa (v0.15.23). Bảng xây theo thuộc địa đang chọn (v0.15.24).
+- Tiên Tri bên đánh thôi miên lính thủ; lính bị thôi miên rời hẳn kho nước cũ (v0.15.25).
 - Cạn kiệt cây rừng, mỏ, ruộng, cừu.
 - Đường hành quân trên bản đồ thế giới.
 
 Còn mở:
 - Lính đóng ở thuộc địa chưa đi bộ về thủ đô trên bản đồ.
 - Lính bị thôi miên chưa có hình riêng, mới có vòng sáng tím và số.
-- Cạn kiệt mỏ, đá, ruộng, cừu chưa có test riêng.
+- Cạn kiệt cây, mỏ, đá, ruộng, cừu chưa có test riêng.
 - **Chưa kiểm tra trên máy thật.** Hình ảnh và cảm giác chơi chưa được xác nhận.
 
 ## 7. Cách bắt đầu một phiên làm việc mới
