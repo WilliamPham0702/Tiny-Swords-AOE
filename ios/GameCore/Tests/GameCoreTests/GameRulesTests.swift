@@ -905,6 +905,11 @@ final class WorldMapTests: XCTestCase {
         for _ in 0..<400 { _ = flow.advance(0.25) }
         XCTAssertEqual(flow.economy[foe]?.soldiers, 0)
         XCTAssertGreaterThan(flow.economy[me]?.soldiers ?? 0, before - 3)
+        // Lính đứng ở thủ đô + ở thuộc địa đúng bằng kho nước chính (không đếm trùng, không mất).
+        for t in SoldierType.allCases {
+            let stood = (flow.stationed(me)[t] ?? 0) + (flow.stationed(foe)[t] ?? 0)
+            XCTAssertEqual(stood, flow.economy[me]?.count(t) ?? 0)
+        }
     }
 
     /// Lưu ván rồi mở lại: trạng thái phải khớp, và chạy tiếp hai bên ra cùng kết quả.
