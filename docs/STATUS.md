@@ -99,6 +99,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 | 0.15.7 | AOE | Vua to gấp 2 lần lính thường (trước là 3); lính đi qua không dồn cục quanh Vua |
 | 0.15.8 | AOE | Nút 💥 bật Chiến tranh toàn ván (trước chưa có nút); bật là đánh ngay, nghỉ giữa các trận 40 giây; nút 🤖 Tự động cho nước bạn; báo tin khi nước máy đánh nhau |
 | 0.15.9 | AOE | Thuộc địa (giai đoạn 1): nước bị thắng thành thuộc địa của nước thắng, đất đổi màu sang nước thắng, nước thắng nhận gỗ và thịt mỗi giây |
+| 0.15.10 | AOE | Menu dưới: 9 nút cùng cỡ, khôi phục nút Xây dựng và Cài đặt bị tràn; bỏ 🏠 và 🏡; chạm nhà chính mở danh sách nhà đã xây; menu trên gọn hai dòng (tài nguyên đều cột, dân và lính, nhãn Chiến tranh / Tự động) |
 
 ## 6. Luật game đã chốt
 
@@ -121,6 +122,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 - Số nhà mỗi loại bằng cấp thành. Riêng nhà dân bằng cấp thành + 2.
 - Nhà mới luôn cấp 1, chạm nhà để thăng cấp. Cấp nhà không bị cấp thành giới hạn.
 - Giữ rồi kéo để dời nhà. Phá nhà được hoàn tiền đủ.
+- **Danh sách nhà đã xây (v0.15.10):** chạm thành chính của mình để mở/đóng cột icon nhà đã xây bên trái; chạm một nhà trong cột để mở bảng luyện lính. Không còn nút 🏠 hay 🏡. Về nước mình: chạm chấm vàng của nước bạn trên bản đồ nhỏ. Chạm thành chính vẫn nâng cấp được qua nút Xây dựng.
 
 **Lính**
 - Kiếm sĩ, Cung thủ, Kỵ thương, **Tu sĩ, Pháp sư, Phù thuỷ** (v0.12.0, Phù thuỷ v0.14.0). Không giới hạn số lính.
