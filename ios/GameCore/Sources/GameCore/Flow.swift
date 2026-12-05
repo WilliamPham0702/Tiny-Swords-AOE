@@ -152,6 +152,8 @@ public struct Battle: Sendable, Equatable, Codable {
     /// Đánh một nhà: id nhà bị nhắm; loại nhà đã đánh sập được (nil = chưa).
     public var targetId: Int? = nil
     public var struck: BuildingKind? = nil
+    /// Tiến độ thôi miên của Tu sĩ bên thủ (nil = chưa có).
+    public var mindTimer: Double? = nil
 
     public var forceLeft: Double { force.values.reduce(0, +) }
     public var fighting: Bool { elapsed >= marchSeconds }
@@ -662,6 +664,35 @@ public final class MatchFlow {
     }
 
     /// Hệ số chết chậm nhờ Tu sĩ hồi máu (1 = không có Tu sĩ). Mỗi Tu sĩ +8%, tối đa gấp đôi.
+    /// Tu sĩ bên thủ thôi miên lính đánh khi bên thủ chưa có lính nào mất máu (không có ai cần hồi máu).
+    /// Mỗi lần biến một nhóm (số = cấp Tu sĩ) lính đánh thành lính bên thủ, mỗi con tốn một dân.
+    private func mindControl(_ b: inout Battle, _ dt: Double) {
+        guard let e0 = economy[b.defender] else { return }
+        let monks = Double(e0.monks)
+        guard monks > 0 else { return }
+        let unhurt = Double(homeArmy(b.defender).values.reduce(0, +)) >= b.defendStart - 0.5
+        guard unhurt else { b.mindTimer = nil; return }
+        var t = (b.mindTimer ?? 0) + dt * monks / Config.mindEvery
+        let group = max(1, towns[b.defender]?.unitLevel(.monk) ?? 1)
+        while t >= 1 {
+            t -= 1
+            guard var e = economy[b.defender] else { break }
+            var need = group
+            for type in SoldierType.allCases.sorted(by: { (b.force[$0] ?? 0) > (b.force[$1] ?? 0) }) where need > 0 {
+                let have = Int((b.force[type] ?? 0).rounded(.down))
+                let k = min(need, have, e.workers)
+                if k > 0 {
+                    b.force[type] = (b.force[type] ?? 0) - Double(k)
+                    e.add(type, k)
+                    e.workers -= k
+                    need -= k
+                }
+            }
+            economy[b.defender] = e
+        }
+        b.mindTimer = t
+    }
+
     func healFactor(_ monks: Double) -> Double { 1 + min(1, max(0, monks) * Config.monkHealPerUnit) }
 
     /// Sức đánh một lính theo loại và cấp.
@@ -752,6 +783,7 @@ public final class MatchFlow {
         // Tu sĩ hồi máu: mỗi Tu sĩ làm quân bên mình chết chậm đi.
         let lost = kill(b.attacker, pd * Config.killRate * dt / boost / healFactor(b.force[.monk] ?? 0), from: b.force)
         for (t, n) in lost { b.force[t] = max(0, (b.force[t] ?? 0) - n) }
+        mindControl(&b, dt)
         let home = homeArmy(b.defender)
         let defenders = Double(home.values.reduce(0, +))
         let defHeal = healFactor(Double(home[.monk] ?? 0))

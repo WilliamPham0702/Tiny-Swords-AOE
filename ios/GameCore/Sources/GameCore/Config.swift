@@ -107,6 +107,9 @@ public enum Config {
     public static let goblinPower = 1.1
     /// Mỗi Tu sĩ trong trận làm quân bên mình chết chậm đi bấy nhiêu phần (tối đa gấp đôi).
     public static let monkHealPerUnit = 0.08
+    /// Tu sĩ thôi miên (khi chưa có lính thủ nào mất máu): mỗi `mindEvery` giây một Tu sĩ thôi miên một nhóm
+    /// lính đánh; nhóm = cấp (sao) của Tu sĩ. Lính bị thôi miên thành lính bên thủ và tốn một dân mỗi con.
+    public static let mindEvery = 5.0
 }
 
 /// Màu Tiny Swords của 5 nước trong trận, theo thứ tự.
