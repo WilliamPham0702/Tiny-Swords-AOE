@@ -531,6 +531,9 @@ public struct Town: Sendable, Equatable, Codable {
         let order: [BuildingKind] = [.barracks, .house, .storage, .archery, .tower, .monastery, .fort]
         let candidates = list.filter { $0.block == nil && $0.kind != .castle }
             .sorted { a, b in
+                // Mỗi loại nhà xây 1 cái trước (loại chưa có đứng đầu), rồi mới tới đủ số lượng.
+                let ca = count(a.kind) > 0 ? 1 : 0, cb = count(b.kind) > 0 ? 1 : 0
+                if ca != cb { return ca < cb }
                 let ia = order.firstIndex(of: a.kind) ?? 9, ib = order.firstIndex(of: b.kind) ?? 9
                 return (a.level, ia) < (b.level, ib)
             }

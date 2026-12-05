@@ -97,6 +97,8 @@ public final class SimUnit {
     public var inside = false
     /// Giây còn lại của lần làm việc (chặt, cuốc, cắt): > 0 là đang làm.
     public var working = 0.0
+    /// Chỗ làm việc đang giữ (cây, mỏ): dân chọn một chỗ gần nhất rồi làm tới khi đổi việc.
+    public var site: Pt?
     /// Chỗ đang đi tới (để không tính lại đường mỗi khung).
     public var goal: Pt?
     /// Quái của nước Goblin sang cướp phá: đi khắp nước, đánh ai gặp; chết là mất hẳn (không hồi sinh).
@@ -376,6 +378,7 @@ public final class LocalSim {
                 v.path = []
                 v.working = 0
                 v.target = nil
+                v.site = nil
             }
         }
     }
@@ -1400,7 +1403,16 @@ public final class LocalSim {
             }
         }
         let list = sites[job] ?? []
-        let site = villagerSite ?? (list.isEmpty ? gate : list[u.id % list.count])
+        // Giữ chỗ đã chọn; chỉ chọn lại khi chưa có hoặc đổi việc. Chọn chỗ gần nhất để khỏi đi xa.
+        let site: Pt
+        if let s = villagerSite {
+            site = s
+        } else if let kept = u.site, list.contains(where: { $0.x == kept.x && $0.y == kept.y }) {
+            site = kept
+        } else {
+            site = list.min { dist($0, u.pos) < dist($1, u.pos) } ?? gate
+            u.site = site
+        }
         let spot = Pt(site.x + Double(u.id % 3 - 1) * 0.35, site.y + 0.3)
         u.state = .patrol
         if goTo(u, spot, SIM.villagerSpeed, dt) {
