@@ -69,7 +69,7 @@ Cập nhật lần cuối: 05/12/2026. Phiên bản mới nhất trên `AOE`: **
 
 - **Cảnh báo "commit chưa đẩy" sai:** ref `origin/AOE` cũ. Kiểm tra bằng:
   `git fetch -q origin '+refs/heads/AOE:refs/remotes/origin/AOE'`, rồi so `git rev-list --count origin/AOE..HEAD` và `git ls-remote origin AOE`.
-- **Test `testOrderedSoldiersGoToTappedSpotAndStay`** lặp qua `SoldierType.allCases`. Loại lính mới không đánh (Tiên Tri, Tu sĩ, Phù thủy) phải được loại trừ ở vòng lặp đó.
+- **Test `testOrderedSoldiersGoToTappedSpotAndStay`** lặp qua `SoldierType.allCases`. Phù thủy (`.witch`) và Tiên Tri (`.prophet`) được loại trừ ở vòng lặp đó (`where t != .witch && t != .prophet`). Loại lính mới không đánh phải được thêm vào đây.
 - **Lỗi biên dịch chỉ thấy trên CI.** Khi thêm `@discardableResult` hay đổi kiểu, nhớ kiểm tra lại vị trí thuộc tính.
 - **Tên repo** trên GitHub có lúc viết hoa (`Tiny-Swords-AOE`). Git vẫn đẩy được, chỉ có thông báo chuyển hướng.
 
