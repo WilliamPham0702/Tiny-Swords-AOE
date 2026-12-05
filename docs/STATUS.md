@@ -103,6 +103,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 | 0.15.11 | AOE | 5 nước một ván liền biên giới; bản đồ ghép đặt nước giáp nhau sát cạnh; quân không đi qua mép bản đồ khi hai nước không giáp; trận đánh chạy đúng tốc độ bạn chọn (không bị x20 cuối ván); nhà bị đánh sập thành phế tích tới hết ván; thắng thì đoàn quân hành quân về; thuộc địa dựng lại như lúc đầu (thành chính đổi màu nước thắng, 2 nhà dân, bot tự chơi) |
 | 0.15.12 | AOE | Bot xây mỗi loại nhà 1 cái trước rồi mới xây đủ số; dân làng chọn chỗ làm (cây, mỏ) gần nhất và giữ chỗ đó tới khi đổi việc, không đi xa bỏ dở |
 | 0.15.13 | AOE | Cây rừng đốn 4 lần thì đổ, ô đó thành đất trống xây nhà được (chỉ gỗ; mỏ, ruộng, cừu chưa); hàng chờ luyện chia đều giữa các nhà cùng loại; sương mù Thám hiểm sáng vùng thành khi đang có trận |
+| 0.15.14 | AOE | Chỉ số theo loại: phòng thủ kiếm sĩ > kỵ thương > cung > pháp sư > phù thuỷ > tu sĩ; sát thương cung > pháp sư > kỵ thương > phù thuỷ > kiếm sĩ > tu sĩ; cùng loại sao cao hơn thì phòng thủ và sát thương mạnh hơn (+15%/sao); lính hành quân ra mép theo đội hình (phòng thủ cao đi trước); số máu bị trừ bay lên trên đầu |
 
 ## 6. Luật game đã chốt
 
@@ -125,6 +126,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 - Số nhà mỗi loại bằng cấp thành. Riêng nhà dân bằng cấp thành + 2.
 - Nhà mới luôn cấp 1, chạm nhà để thăng cấp. Cấp nhà không bị cấp thành giới hạn.
 - Giữ rồi kéo để dời nhà. Phá nhà được hoàn tiền đủ.
+- **Chỉ số lính (v0.15.14):** phòng thủ và sát thương theo loại (xem bảng trên, hệ số 0.7–1.2 và 0.85–1.25); mỗi sao +15% phòng thủ và +15% sát thương cùng loại.
 - **Rừng (v0.15.13):** mỗi cây cần 4 lần đốn; đổ xong ô thành đất trống. Rừng chưa đốn chưa xây nhà được.
 - **Hàng chờ luyện (v0.15.13):** lính đang chờ của một loại được chia đều cho các nhà cùng loại.
 - **Xây bot (v0.15.12):** bot xây mỗi loại nhà 1 cái trước, rồi mới xây đủ số lượng.

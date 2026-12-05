@@ -1424,7 +1424,11 @@ final class LocalView {
     /// `dir` nil (hai nước không sát nhau trên bản đồ): lính đi bộ về thành mình rồi biến, không đi qua mép.
     func dispatch(force: [SoldierType: Int], toward dir: (Double, Double)?) {
         let p = exitPoint(dir)
-        for t in SoldierType.allCases { sim.dispatch(t, count: force[t] ?? 0, to: p) }
+        // Đội hình: lính phòng thủ cao đi trước (hàng gần mép), cung và tu sĩ đi sau.
+        var slot = 0
+        for t in SoldierType.allCases.sorted(by: { $0.armor < $1.armor }) {
+            slot += sim.dispatch(t, count: force[t] ?? 0, to: p, slot: slot)
+        }
     }
 
     private func exitPoint(_ dir: (Double, Double)?) -> Pt {
@@ -1939,6 +1943,17 @@ final class LocalView {
     /// Trúng đòn: nháy đỏ và giật lùi nhẹ.
     private func flashHit(_ n: UnitNode, _ u: SimUnit) {
         if onScreen { Sound.shared.play("hit", volume: 0.3, gap: 0.12) }
+        // Số máu vừa bị trừ bay lên trên đầu.
+        let lost = max(1, Int((n.lastHp - u.hp).rounded()))
+        let tag = SKLabelNode(text: "-\(lost)")
+        tag.fontName = "AvenirNext-Heavy"
+        tag.fontSize = 13
+        tag.fontColor = SKColor(rgb: 0xFF5A4E)
+        tag.verticalAlignmentMode = .bottom
+        tag.position = CGPoint(x: 0, y: 40)
+        tag.zPosition = 30
+        n.node.addChild(tag)
+        tag.run(.sequence([.group([.moveBy(x: 0, y: 26, duration: 0.8), .fadeOut(withDuration: 0.8)]), .removeFromParent()]))
         n.sprite.removeAction(forKey: "hit")
         n.sprite.color = SKColor(rgb: 0xFF3B30)
         n.sprite.run(.sequence([
