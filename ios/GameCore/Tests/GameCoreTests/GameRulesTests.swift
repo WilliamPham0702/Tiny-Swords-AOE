@@ -884,3 +884,21 @@ final class WorldMapTests: XCTestCase {
         XCTAssertEqual(b.time, a.time)
     }
 }
+
+final class CombatStatsTests: XCTestCase {
+    /// Phòng thủ giảm dần: kiếm sĩ > kỵ thương > cung > pháp sư > phù thuỷ > tu sĩ (hệ số nhận sát thương tăng dần).
+    func testArmorOrder() {
+        let order: [SoldierType] = [.warrior, .lancer, .archer, .mage, .witch, .monk]
+        for (a, b) in zip(order, order.dropFirst()) {
+            XCTAssertLessThan(a.armor, b.armor, "\(a) phải trâu hơn \(b)")
+        }
+    }
+
+    /// Sát thương giảm dần: cung thủ > pháp sư > kỵ thương > phù thuỷ > kiếm sĩ > tu sĩ.
+    func testPowerOrder() {
+        let order: [SoldierType] = [.archer, .mage, .lancer, .witch, .warrior, .monk]
+        for (a, b) in zip(order, order.dropFirst()) {
+            XCTAssertGreaterThan(a.power, b.power, "\(a) phải đánh mạnh hơn \(b)")
+        }
+    }
+}

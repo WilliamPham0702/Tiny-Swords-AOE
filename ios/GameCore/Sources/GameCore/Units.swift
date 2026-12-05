@@ -24,6 +24,32 @@ public enum SoldierType: String, CaseIterable, Sendable, Codable {
     public var caster: Bool { self == .mage || self == .witch }
 }
 
+extension SoldierType {
+    /// Hệ số nhận sát thương (nhỏ hơn = trâu hơn). Phòng thủ giảm dần: kiếm sĩ > kỵ thương > cung > pháp sư > phù thuỷ > tu sĩ.
+    public var armor: Double {
+        switch self {
+        case .warrior: return 0.7
+        case .lancer: return 0.8
+        case .archer: return 0.9
+        case .mage: return 1.0
+        case .witch: return 1.1
+        case .monk: return 1.2
+        }
+    }
+
+    /// Hệ số gây sát thương. Giảm dần: cung thủ > pháp sư > kỵ thương > phù thuỷ > kiếm sĩ > tu sĩ.
+    public var power: Double {
+        switch self {
+        case .archer: return 1.25
+        case .mage: return 1.15
+        case .lancer: return 1.1
+        case .witch: return 1.0
+        case .warrior: return 0.95
+        case .monk: return 0.85
+        }
+    }
+}
+
 /// Phép vừa thi triển trên bản đồ riêng (để vẽ): hồi máu ở chỗ `pos`, hoặc lửa từ trời rơi xuống `pos`.
 public struct Spell: Sendable {
     public let pos: Pt
@@ -487,15 +513,17 @@ public final class LocalSim {
         return dist(u.pos, c) <= auraRadius
     }
 
-    /// Lính loại `type` rời nước đi đánh: tối đa `n` con, ưu tiên lính đang rảnh. Đi bộ tới `exit` rồi biến mất.
+    /// Đưa lính ra mép bản đồ theo đội hình: `slot` là vị trí đầu tiên còn trống trong hàng (từ mép vào).
+    /// Trả về vị trí kế tiếp để loại lính sau nối tiếp hàng.
     @discardableResult
-    public func dispatch(_ type: SoldierType, count n: Int, to exit: Pt) -> Int {
+    public func dispatch(_ type: SoldierType, count n: Int, to exit: Pt, slot: Int = 0) -> Int {
         let cands = units.filter { $0.kind == .soldier && $0.type == type && $0.state != .dead && $0.leaving == nil }
             .sorted { ($0.order == nil ? 0 : 1) < ($1.order == nil ? 0 : 1) }
         var sent = 0
         for (i, u) in cands.prefix(max(0, n)).enumerated() {
             // Rải lính ở mép bản đồ thành hàng, không dồn một chỗ.
-            u.leaving = Pt(exit.x + Double(i % 5 - 2) * 0.3, exit.y + Double(i / 5) * 0.25)
+            let s = slot + i
+            u.leaving = Pt(exit.x + Double(s % 5 - 2) * 0.3, exit.y + Double(s / 5) * 0.25)
             u.order = nil
             u.target = nil
             u.path = []
@@ -826,7 +854,9 @@ public final class LocalSim {
         u.faceLeft = t.x < u.x
         u.calm = 0
         t.calm = 0
-        t.hp -= hit
+        // Sao cao hơn: phòng thủ mạnh hơn (cùng loại). Hệ số theo loại đứng trước.
+        let taken = hit * (t.type?.armor ?? 1) / (1 + Kingdom.starBonus * Double(max(0, t.stars - 1)))
+        t.hp -= taken
         if t.hp <= 0 {
             t.hp = 0
             t.state = .dead
@@ -1229,7 +1259,7 @@ public final class LocalSim {
     }
 
     private func hit(_ u: SimUnit) -> Double {
-        let base = SIM.soldierHit * (1 + Kingdom.starBonus * Double(max(0, u.stars - 1)))
+        let base = SIM.soldierHit * (1 + Kingdom.starBonus * Double(max(0, u.stars - 1))) * (u.type?.power ?? 1)
         // Vua Kiếm sĩ: vòng tăng sát thương.
         return king?.type == .warrior && inAura(u) ? base * SIM.auraDamage : base
     }
