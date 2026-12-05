@@ -1,0 +1,97 @@
+# Bàn giao dự án Tiny-Swords-AOE
+
+Dành cho bất kỳ ai (người hoặc AI) làm tiếp dự án. Đọc file này trước, rồi `docs/STATUS.md` (luật game và lịch sử phiên bản). `docs/PLAN.md` chủ yếu là lịch sử thời bản web/TikTok LIVE, đã cũ.
+
+Cập nhật lần cuối: 05/12/2026. Phiên bản mới nhất trên `AOE`: **0.15.24** (build 179).
+
+## 1. Dự án là gì
+
+- Game chiến thuật kiểu Age of Empires cho iPhone/iPad, viết bằng **Swift + SpriteKit**, nằm trong `ios/`.
+- Người chơi điều khiển một nước đánh các nước máy. Mỗi ván có 5 nước châu Âu cùng 1 nước Goblin.
+- Bản web cũ (Phaser/TypeScript trong `src/`) đang tạm dừng. Đã bỏ hẳn TikTok LIVE.
+- Người dùng chơi bằng IPA chưa ký, cài qua LiveContainer hoặc SideStore.
+
+## 2. Quy tắc bắt buộc
+
+- **Trả lời người dùng bằng tiếng Việt.**
+- **Nhánh:**
+  - `AOE` là nhánh làm việc. Mọi commit đi vào đây.
+  - `main` chỉ đổi qua PR từ `AOE`. Không đẩy thẳng lên `main`.
+  - **`Live` là bản backup đứng yên. Không bao giờ sửa.**
+  - `update-game-plan`, `m0-foundation` là nhánh cũ thời web.
+- **Khi thay đổi luật game:** cập nhật `docs/STATUS.md` trong cùng commit.
+- **Quy trình mỗi phần làm xong:**
+  1. Tăng `MARKETING_VERSION` trong `ios/project.yml`. Chỉ tăng khi có thay đổi game, không tăng cho sửa tài liệu.
+  2. Commit rồi đẩy lên `AOE`.
+  3. Chờ CI `iOS` xanh (xem mục 4).
+  4. Xem ảnh chụp trên nhánh `ci-screens`.
+  5. Tạo PR `AOE` → `main` rồi tự merge.
+  6. Gửi IPA tên `TinySwordsAOE-v<version>-b<build>.ipa`. Lấy `version` và `build` trong `update.json` trên `ci-screens`, và kiểm tra đúng run của commit vừa đẩy.
+- **Máy làm việc không có Swift/Xcode.** Mọi build và `swift test` chạy trên GitHub Actions macOS.
+- **Thẻ câu hỏi bấm chọn:** luôn có lựa chọn "Khác (tôi tự nhập)" và hỏi tới khi chốt.
+
+## 3. Bản đồ mã nguồn
+
+- `ios/GameCore/`: logic thuần, có test.
+  - `Config.swift`: mọi thông số (thời gian, năng suất, máu, thưởng Goblin…).
+  - `Match.swift`: tạo ván (5 nước gần nhau và 1 Goblin).
+  - `Flow.swift`: diễn biến ván. Kinh tế, máy xây, trận đánh, thôi miên, thuộc địa (`colonyOf`, `garrison`), bot.
+  - `Kingdom.swift`: công trình, cấp thành, luyện lính, nâng cấp loại lính, bảng xây (`offers`).
+  - `Units.swift`: đơn vị (`SimUnit`, `LocalSim`), loại lính `SoldierType` (gồm Tiên Tri), cây rừng, mỏ, ruộng, cừu.
+  - `Europe.swift`, `LocalMap.swift`, `Continent.swift`: bản đồ.
+  - `Tests/GameCoreTests/GameRulesTests.swift`: test luật chính, ví dụ `testColonySoldiersBelongToConqueror`, `testProphetNeedsTenCastleStars`.
+- `ios/App/`: giao diện SpriteKit và SwiftUI.
+  - `GameScene.swift`: vòng cập nhật mỗi khung hình, xử lý sự kiện từ `Flow`, `buildTarget` và `focusCode` (nước đang chọn).
+  - `LocalView.swift`: bản đồ từng nước, đơn vị, công trình, đường hành quân, hiệu ứng thôi miên.
+  - `TinySwordsApp.swift`: HUD SwiftUI, chip lính, bảng xây.
+  - `Overview.swift`, `WorldDetail.swift`: bản đồ thế giới.
+  - `Updater.swift`: kiểm tra bản mới.
+- `ios/scripts/prepare.sh`: giải nén ảnh từ `Resources/*.zip` vào `ios/Assets`.
+- `.github/workflows/ios.yml`: CI.
+
+## 4. CI và cách đọc kết quả
+
+- Workflow `iOS` chạy khi đẩy lên `AOE` hoặc `main`. Các bước chính: test `GameCore`, build cho simulator, chụp ảnh các chế độ `-demo`, build IPA chưa ký, bài thử trên iPad giả lập.
+- Đẩy commit mới sẽ hủy run cũ hơn của cùng nhánh.
+- Tìm run theo commit:
+  `gh api "repos/WilliamPham0702/tiny-swords-aoe/actions/runs?branch=AOE&per_page=10"` rồi lọc theo `head_sha`.
+- Log của job: `gh api repos/.../actions/jobs/<id>/logs`.
+- Ảnh và IPA đọc qua nhánh `ci-screens`:
+  - `gh api "repos/.../contents/update.json?ref=ci-screens" -H "Accept: application/vnd.github.raw"`
+  - `gh api "repos/.../contents/TinySwordsAOE-unsigned.ipa?ref=ci-screens" -H "Accept: application/vnd.github.raw" > file.ipa`
+- `gh pr` có thể không chạy. Dùng REST:
+  - Tạo PR: `gh api -X POST repos/.../pulls -f title=... -f head=AOE -f base=main -f body=...`
+  - Merge: `gh api -X PUT repos/.../pulls/<N>/merge -f merge_method=merge`
+- Lệnh shell có giới hạn 120 giây. Khi chờ CI, dùng vòng hỏi ngắn (dưới 2 phút mỗi lần).
+- Nếu CI hỏng ngay mà không có log, xem annotations. Có thể do giới hạn chi tiêu của GitHub.
+
+## 5. Lỗi hay gặp
+
+- **Cảnh báo "commit chưa đẩy" sai:** ref `origin/AOE` cũ. Kiểm tra bằng:
+  `git fetch -q origin '+refs/heads/AOE:refs/remotes/origin/AOE'`, rồi so `git rev-list --count origin/AOE..HEAD` và `git ls-remote origin AOE`.
+- **Test `testOrderedSoldiersGoToTappedSpotAndStay`** lặp qua `SoldierType.allCases`. Loại lính mới không đánh (Tiên Tri, Tu sĩ, Phù thủy) phải được loại trừ ở vòng lặp đó.
+- **Lỗi biên dịch chỉ thấy trên CI.** Khi thêm `@discardableResult` hay đổi kiểu, nhớ kiểm tra lại vị trí thuộc tính.
+- **Tên repo** trên GitHub có lúc viết hoa (`Tiny-Swords-AOE`). Git vẫn đẩy được, chỉ có thông báo chuyển hướng.
+
+## 6. Trạng thái hiện tại
+
+Đã làm (chi tiết và số phiên bản trong `docs/STATUS.md`):
+- Tiên Tri thôi miên lính địch, mở ở tu viện khi lâu đài đạt 10 sao.
+- Mở rộng lãnh thổ: thắng một nước thì nước thua thành thuộc địa, tài nguyên và lính về nước thắng.
+- Thuộc địa tự xây và luyện lính bằng bot, dùng kho nước chính.
+- Lính đóng ở thuộc địa (v0.15.23). Bảng xây theo thuộc địa đang chọn (v0.15.24).
+- Cạn kiệt cây rừng, mỏ, ruộng, cừu.
+- Đường hành quân trên bản đồ thế giới.
+
+Còn mở:
+- Lính đóng ở thuộc địa chưa đi bộ về thủ đô trên bản đồ.
+- Lính bị thôi miên chưa có hình riêng, mới có vòng sáng tím và số.
+- Cạn kiệt mỏ, đá, ruộng, cừu chưa có test riêng.
+- **Chưa kiểm tra trên máy thật.** Hình ảnh và cảm giác chơi chưa được xác nhận.
+
+## 7. Cách bắt đầu một phiên làm việc mới
+
+1. Đọc file này và `docs/STATUS.md`.
+2. `git fetch` và chuyển sang `AOE`. Kiểm tra `git status` và `ios/project.yml` để biết phiên bản hiện tại.
+3. Hỏi người dùng việc cần làm. Nếu là thay đổi game: làm đủ quy trình mục 2, gồm cả cập nhật `STATUS.md`.
+4. Tài liệu thuần (như file này) có thể đẩy thẳng lên `AOE` mà không tăng phiên bản.
