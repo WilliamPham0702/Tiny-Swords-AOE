@@ -221,6 +221,8 @@ public enum FlowEvent: Sendable {
     /// Một toán quái kéo tới cướp phá / rút về.
     case goblinBand(GoblinBand)
     case goblinBandEnd(GoblinBand)
+    /// Tiên Tri bên thủ thôi miên `count` lính đánh thành lính bên thủ.
+    case mindControl(by: String, count: Int)
 }
 
 public final class MatchFlow {
@@ -692,10 +694,12 @@ public final class MatchFlow {
 
     /// Tiên Tri bên thủ thôi miên lính đánh: mỗi `prophetEvery` giây một Tiên Tri biến một nhóm (số = cấp Tiên Tri)
     /// lính đánh thành lính bên thủ; mỗi con tốn một dân.
-    private func mindControl(_ b: inout Battle, _ dt: Double) {
-        guard let e0 = economy[b.defender] else { return }
+    @discardableResult
+    private func mindControl(_ b: inout Battle, _ dt: Double) -> Int {
+        guard let e0 = economy[b.defender] else { return 0 }
         let prophets = Double(e0.prophets)
-        guard prophets > 0 else { b.mindTimer = nil; return }
+        guard prophets > 0 else { b.mindTimer = nil; return 0 }
+        var converted = 0
         var t = (b.mindTimer ?? 0) + dt * prophets / Config.prophetEvery
         let group = max(1, towns[b.defender]?.unitLevel(.prophet) ?? 1)
         while t >= 1 {
@@ -710,11 +714,13 @@ public final class MatchFlow {
                     e.add(type, k)
                     e.workers -= k
                     need -= k
+                    converted += k
                 }
             }
             economy[b.defender] = e
         }
         b.mindTimer = t
+        return converted
     }
 
     /// Hệ số chết chậm nhờ Tu sĩ hồi máu (1 = không có Tu sĩ). Mỗi Tu sĩ +8%, tối đa gấp đôi.
@@ -808,7 +814,8 @@ public final class MatchFlow {
         // Tu sĩ hồi máu: mỗi Tu sĩ làm quân bên mình chết chậm đi.
         let lost = kill(b.attacker, pd * Config.killRate * dt / boost / healFactor(b.force[.monk] ?? 0), from: b.force)
         for (t, n) in lost { b.force[t] = max(0, (b.force[t] ?? 0) - n) }
-        mindControl(&b, dt)
+        let converted = mindControl(&b, dt)
+        if converted > 0 { events.append(.mindControl(by: b.defender, count: converted)) }
         let home = homeArmy(b.defender)
         let defenders = Double(home.values.reduce(0, +))
         let defHeal = healFactor(Double(home[.monk] ?? 0))

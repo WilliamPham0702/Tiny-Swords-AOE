@@ -499,6 +499,8 @@ final class GameScene: SKScene {
 
     private func handle(_ e: FlowEvent) {
         switch e {
+        case let .mindControl(by, count):
+            onFlash?("🔮 Tiên Tri \(countryName(by)) thôi miên \(count) lính địch")
         case .war:
             onFlash?("Hết giờ chuẩn bị · Chiến tranh bắt đầu!")
             Sound.shared.play("horn")
@@ -777,20 +779,28 @@ final class GameScene: SKScene {
 
     // MARK: - Xây dựng, ra lệnh cho lính
 
+    /// Nước nhận lệnh xây / luyện: nước đang xem nếu là thuộc địa của mình, không thì chính mình.
+    /// Thuộc địa dùng kho nước chính nên tiền và lính vẫn là của mình.
+    private var buildTarget: String? {
+        guard let m = match, let flow else { return nil }
+        if let f = focusCode, f != m.viewer, flow.colonyOf[f] == m.viewer { return f }
+        return m.viewer
+    }
+
     /// Người chơi bấm xây / nâng cấp. Trả về câu báo kết quả.
     func perform(_ action: BuildAction) -> String? {
-        guard let m = match, let flow, let b = flow.perform(m.viewer, action) else { return nil }
+        guard let target = buildTarget, let flow, let b = flow.perform(target, action) else { return nil }
         pushHUD()
         return b.level == 1 ? "Đã xây \(b.kind.title)" : "\(b.kind.title) lên cấp \(b.level)"
     }
 
     /// Mua `count` lính loại `type` ở nhà luyện. Trả về câu báo.
     func train(_ type: SoldierType, _ count: Int) -> String? {
-        guard let m = match, let flow else { return nil }
-        let n = flow.train(m.viewer, type, count: count)
+        guard let target = buildTarget, let flow else { return nil }
+        let n = flow.train(target, type, count: count)
         pushHUD()
         guard n > 0 else { return "Chưa mua được \(type.title)" }
-        let sec = Int((flow.towns[m.viewer]?.queueSeconds(type) ?? 0).rounded(.up))
+        let sec = Int((flow.towns[target]?.queueSeconds(type) ?? 0).rounded(.up))
         return "Đã mua \(n) \(type.title) · xong sau \(sec) giây"
     }
 

@@ -1319,7 +1319,7 @@ final class LocalView {
             if herds.contains(where: { hypot(Double($0.c - s.c), Double($0.r - s.r)) < 6 }) { continue }
             herds.append(s)
         }
-        for h in herds { for _ in 0..<(3 + rand.int(3)) { sim.addSheep(h.c, h.r) } }
+        for h in herds { sim.addHerd(h.c, h.r, count: 3 + rand.int(3)) }
     }
 
     /// Hai trại quái (goblin) ở rìa lãnh thổ, xa thành, mỗi trại 3 con.
@@ -1469,11 +1469,29 @@ final class LocalView {
     /// `dir` nil (hai nước không sát nhau trên bản đồ): lính đi bộ về thành mình rồi biến, không đi qua mép.
     func dispatch(force: [SoldierType: Int], toward dir: (Double, Double)?) {
         let p = exitPoint(dir)
+        if dir != nil, force.values.contains(where: { $0 > 0 }) { drawRoad(to: p) }
         // Đội hình: lính phòng thủ cao đi trước (hàng gần mép), cung và tu sĩ đi sau.
         var slot = 0
         for t in SoldierType.allCases.sorted(by: { $0.armor < $1.armor }) {
             slot += sim.dispatch(t, count: force[t] ?? 0, to: p, slot: slot)
         }
+    }
+
+    /// Đường hành quân trên bản đồ nước: nét đứt từ thủ đô tới mép bản đồ phía địch, lính đi theo đường đó.
+    private var roadNodes: [SKNode] = []
+
+    private func drawRoad(to p: Pt) {
+        let path = CGMutablePath()
+        path.move(to: pt(castlePos.x, castlePos.y))
+        path.addLine(to: pt(CGFloat(p.x) * 64, CGFloat(p.y) * 64))
+        let dashed = path.copy(dashingWithPhase: 0, lengths: [14, 10])
+        let road = SKShapeNode(path: dashed)
+        road.strokeColor = SKColor(white: 1, alpha: 0.55)
+        road.lineWidth = 6
+        road.lineCap = .round
+        road.zPosition = -600
+        root.addChild(road)
+        roadNodes.append(road)
     }
 
     private func exitPoint(_ dir: (Double, Double)?) -> Pt {
@@ -1486,6 +1504,8 @@ final class LocalView {
     /// phía nước địch rồi đi bộ về nhà. `home`: số lính ở nhà sau trận (theo MatchFlow).
     func recallArmy(home: [SoldierType: Int], toward dir: (Double, Double)?) {
         for u in sim.soldiers where u.leaving != nil { u.leaving = nil }
+        for r in roadNodes { r.run(.sequence([.fadeOut(withDuration: 1), .removeFromParent()])) }
+        roadNodes = []
         let p = exitPoint(dir)
         for t in SoldierType.allCases {
             let have = sim.soldiers.filter { $0.type == t }.count
