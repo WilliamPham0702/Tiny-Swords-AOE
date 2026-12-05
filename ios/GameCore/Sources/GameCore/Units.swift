@@ -689,6 +689,33 @@ public final class LocalSim {
     }
 
     @discardableResult
+    /// Đàn cừu: số con còn lại theo đàn; đàn bị săn hết thì biến mất luôn (không sống lại).
+    private var herdOf: [Int: Int] = [:]
+    private var herdLeft: [Int: Int] = [:]
+    private var nextHerd = 0
+
+    /// Tạo một đàn `count` con cừu quanh (col, row).
+    public func addHerd(_ col: Int, _ row: Int, count: Int) {
+        let id = nextHerd
+        nextHerd += 1
+        herdLeft[id] = count
+        for _ in 0..<count { herdOf[addSheep(col, row).id] = id }
+    }
+
+    /// Một con cừu vừa bị hạ: hết cả đàn thì đàn biến mất.
+    private func herdKill(_ s: SimUnit) {
+        guard let h = herdOf[s.id] else { return }
+        let left = (herdLeft[h] ?? 1) - 1
+        herdLeft[h] = left
+        if left <= 0 {
+            for o in units where herdOf[o.id] == h {
+                o.state = .dead
+                o.wait = .greatestFiniteMagnitude
+                o.gone = true
+            }
+        }
+    }
+
     public func addSheep(_ col: Int, _ row: Int) -> SimUnit {
         make(.sheep, nil, Double(col) + 0.5 + (rand.next() - 0.5) * 1.5, Double(row) + 0.5 + (rand.next() - 0.5), 1)
     }
@@ -1484,6 +1511,7 @@ public final class LocalSim {
                     sheep.state = .dead
                     sheep.wait = 40
                     sheep.path = []
+                    herdKill(sheep)
                     u.target = nil
                     u.working = SIM.workSeconds * 0.6
                     u.faceLeft = sheep.x < u.x
