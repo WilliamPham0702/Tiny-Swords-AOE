@@ -737,8 +737,8 @@ final class UnitsTests: XCTestCase {
 
     func testOrderedSoldiersGoToTappedSpotAndStay() throws {
         let (s, m) = try sim()
-        // Kịch bản cũ (5 loại gốc): thêm Phù thuỷ làm đám lính chen quanh ô đích, không phải lỗi lệnh.
-        for t in SoldierType.allCases where t != .witch { s.addSoldier(t); s.addSoldier(t) }
+        // Kịch bản cũ (5 loại gốc): Phù thuỷ và Tiên Tri (không đánh, đứng yên) làm đám lính chen quanh ô đích, không phải lỗi lệnh.
+        for t in SoldierType.allCases where t != .witch && t != .prophet { s.addSoldier(t); s.addSoldier(t) }
         let cap = m.capital
         // Ô đi được cách thành vài ô.
         var goal = (c: cap.col, r: cap.row + 4)
