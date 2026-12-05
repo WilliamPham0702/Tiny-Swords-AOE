@@ -550,6 +550,14 @@ public final class MatchFlow {
                     if let tr = plan.train { train(code, tr, count: isGoblin(code) ? 2 : 1) }
                 }
             }
+            // Thuộc địa tự chơi bằng kho của nước chính: xây, nghiên cứu, luyện lính như một phần của nước đó.
+            for code in colonies {
+                guard let owner = colonyOf[code], owner != setup.viewer || viewerAuto, let t = towns[code] else { continue }
+                if let a = t.aiChoice(economy[owner] ?? Economy()) { perform(code, a) }
+                let plan = t.aiArmy(economy[owner] ?? Economy()) { rand.next() }
+                if let r = plan.research { research(code, r) }
+                if let tr = plan.train { train(code, tr, count: 1) }
+            }
         }
 
         // Thuộc địa: nhà và hàng chờ luyện chạy bằng kho của nước thắng (nước thắng điều khiển).
