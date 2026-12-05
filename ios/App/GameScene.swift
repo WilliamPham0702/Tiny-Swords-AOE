@@ -271,7 +271,7 @@ final class GameScene: SKScene {
         overview.exploreCountry(m.viewer)
         eliminatedCodes = Set(f.eliminated)
         for c in f.eliminated {
-            overview.eliminate(c)
+            if let owner = f.colonyOf[c] { overview.colonize(c, by: owner) } else { overview.eliminate(c) }
             locals[c]?.eliminate()
         }
         armyPath = []
@@ -485,10 +485,10 @@ final class GameScene: SKScene {
                 // Nước Goblin không bị loại: tin báo ở sự kiện goblinFell.
                 break
             case .conquered:
-                overview.eliminate(b.defender)
+                overview.colonize(b.defender, by: b.attacker)
                 eliminatedCodes.insert(b.defender)
                 locals[b.defender]?.eliminate()
-                onFlash?("\(countryName(b.attacker)) giết Vua, đánh sập hết nhà · \(countryName(b.defender)) bị loại")
+                onFlash?("\(countryName(b.attacker)) giết Vua, đánh sập hết nhà · \(countryName(b.defender)) thành thuộc địa của \(countryName(b.attacker))")
             case .repelled:
                 onFlash?("\(countryName(b.defender)) đánh lui quân \(countryName(b.attacker))")
             case let .raided(loot):
