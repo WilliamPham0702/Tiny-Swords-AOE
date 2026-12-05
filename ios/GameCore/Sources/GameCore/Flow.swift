@@ -528,7 +528,17 @@ public final class MatchFlow {
                 }
             }
             workerTimer[code] = wt
+            // Thuộc địa luyện lính xong thì lính thuộc về nước chủ (nước chủ điều khiển, đánh và phòng thủ bằng số lính này).
+            let before = SoldierType.allCases.map { e.count($0) }
             t.step(dt, k, &e)
+            if let owner = colonyOf[code] {
+                var oe = economy[owner] ?? Economy()
+                for (i, type) in SoldierType.allCases.enumerated() {
+                    let d = e.count(type) - before[i]
+                    if d > 0 { e.add(type, -d); oe.add(type, d) }
+                }
+                economy[owner] = oe
+            }
             e.houses = t.count(.house)
             towns[code] = t
             economy[code] = e

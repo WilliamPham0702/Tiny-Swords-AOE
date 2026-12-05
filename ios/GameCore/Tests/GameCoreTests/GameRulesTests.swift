@@ -880,6 +880,31 @@ final class WorldMapTests: XCTestCase {
         XCTAssertEqual(flow.colonyOf[foe], me)
     }
 
+    /// Thuộc địa luyện lính xong thì lính thuộc về nước thắng (không nằm trong kho thuộc địa).
+    func testColonySoldiersBelongToConqueror() {
+        let match = createMatch(seed: 7, playable: playableCountries.map(\.code))
+        let me = match.viewer
+        let foe = match.countries.map(\.code).first { $0 != me }!
+        let flow = MatchFlow(setup: match, travelTiles: { _, _ in 4 }, rand: Mulberry32(1))
+        flow.economy[me]!.warriors = 60
+        flow.economy[foe]!.warriors = 3
+        flow.setStance(me, .attack, target: foe)
+        var result: BattleResult?
+        for _ in 0..<8000 where result == nil {
+            for e in flow.advance(0.25) { if case let .battleEnd(_, r) = e { result = r } }
+        }
+        XCTAssertEqual(result, .conquered)
+        XCTAssertEqual(flow.colonyOf[foe], me)
+        flow.grant(foe, wood: 5000, meat: 5000)
+        XCTAssertNotNil(flow.perform(foe, .build(.barracks)))
+        let trained = flow.train(foe, .warrior, count: 3)
+        XCTAssertGreaterThan(trained, 0)
+        let before = flow.economy[me]?.soldiers ?? 0
+        for _ in 0..<400 { _ = flow.advance(0.25) }
+        XCTAssertEqual(flow.economy[foe]?.soldiers, 0)
+        XCTAssertGreaterThan(flow.economy[me]?.soldiers ?? 0, before - 3)
+    }
+
     /// Lưu ván rồi mở lại: trạng thái phải khớp, và chạy tiếp hai bên ra cùng kết quả.
     func testSnapshotRestoresAndContinuesIdentically() throws {
         let match = createMatch(seed: 99, playable: playableCountries.map(\.code))
