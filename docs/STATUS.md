@@ -111,6 +111,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 | 0.15.19 | AOE | Thuộc địa tự chơi trở lại: bot của thuộc địa xây và luyện bằng kho nước chính; lính luyện ra thuộc nước chính, vào menu lính như bình thường |
 | 0.15.20 | AOE | Mỏ vàng, mỏ đá, ruộng cạn: sau 20 lượt khai thác (ruộng 12 lượt) chỗ đó biến mất, ô thành đất trống |
 | 0.15.21 | AOE | Cừu cạn theo đàn (săn hết đàn thì đàn mất); đường hành quân nét đứt từ thủ đô tới biên; lệnh xây và luyện áp vào thuộc địa đang xem; báo khi Tiên Tri thôi miên lính |
+| 0.15.22 | AOE | Hiện vòng sáng tím và số lính khi Tiên Tri thôi miên |
 
 ## 6. Luật game đã chốt
 
@@ -140,6 +141,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 - **Hàng chờ luyện (v0.15.13):** lính đang chờ của một loại được chia đều cho các nhà cùng loại.
 - **Xây bot (v0.15.12):** bot xây mỗi loại nhà 1 cái trước, rồi mới xây đủ số lượng.
 - **Dân làng (v0.15.12):** chọn chỗ làm gần nhất và giữ tới khi đổi việc.
+- **Thôi miên (v0.15.22):** khi Tiên Tri thôi miên lính, vòng sáng tím toả ra ở thủ đô của nước đó, kèm số lính bị thôi miên.
 - **Hành quân (v0.15.21):** khi đưa quân đi đánh, bản đồ nước vẽ đường nét đứt từ thủ đô tới mép bản đồ phía địch; quân đi bộ theo đường đó, quân về thì đường mờ đi.
 - **Xây ở thuộc địa (v0.15.21):** khi đang xem thuộc địa của mình thì lệnh xây và luyện áp vào thuộc địa đó, trừ tiền và cộng lính vào kho nước chính.
 - **Cạn kiệt (v0.15.20):** cây đổ sau 4 lượt đốn. Mỏ vàng và mỏ đá cạn sau 20 lượt khai thác, ruộng bù nhìn (2 chỗ làm) cạn sau 12 lượt mỗi chỗ; khi cạn thì hình mờ đi và ô thành đất trống, dân chuyển sang chỗ khác. Đàn cừu (3–5 con) cạn khi bị săn hết; đàn cạn thì biến mất.

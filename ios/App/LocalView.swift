@@ -1480,6 +1480,27 @@ final class LocalView {
     /// Đường hành quân trên bản đồ nước: nét đứt từ thủ đô tới mép bản đồ phía địch, lính đi theo đường đó.
     private var roadNodes: [SKNode] = []
 
+    /// Tiên Tri thôi miên: vòng sáng tím toả ra ở thủ đô, số lính bị thôi miên hiện trên đầu.
+    func mindWave(count: Int) {
+        let ring = SKShapeNode(circleOfRadius: 40)
+        ring.strokeColor = SKColor(rgb: 0xB66DFF)
+        ring.lineWidth = 8
+        ring.glowWidth = 8
+        ring.yScale = 0.45
+        ring.position = pt(castlePos.x, castlePos.y)
+        ring.zPosition = 900
+        root.addChild(ring)
+        ring.run(.sequence([.group([.scale(to: 6, duration: 1.2), .fadeOut(withDuration: 1.2)]), .removeFromParent()]))
+        let label = SKLabelNode(text: "🔮 -\(count)")
+        label.fontName = "AvenirNext-Heavy"
+        label.fontSize = 22
+        label.fontColor = SKColor(rgb: 0xE0C2FF)
+        label.position = CGPoint(x: ring.position.x, y: ring.position.y + 70)
+        label.zPosition = 901
+        root.addChild(label)
+        label.run(.sequence([.group([.moveBy(x: 0, y: 40, duration: 1.6), .fadeOut(withDuration: 1.6)]), .removeFromParent()]))
+    }
+
     private func drawRoad(to p: Pt) {
         let path = CGMutablePath()
         path.move(to: pt(castlePos.x, castlePos.y))
