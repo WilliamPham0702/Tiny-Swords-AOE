@@ -98,6 +98,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 | 0.15.6 | AOE | Hai công tắc âm thanh riêng (nhạc nền, âm thanh hành động) + tiếng va chạm khi đánh; đội hộ tống Vua giãn cách; bị đánh thì kéo quân về giữ nước, lệnh đánh nhà đã mất bị bỏ; nước máy chậm hơn (9 giây/lượt), người chơi sản lượng dân x1,4 |
 | 0.15.7 | AOE | Vua to gấp 2 lần lính thường (trước là 3); lính đi qua không dồn cục quanh Vua |
 | 0.15.8 | AOE | Nút 💥 bật Chiến tranh toàn ván (trước chưa có nút); bật là đánh ngay, nghỉ giữa các trận 40 giây; nút 🤖 Tự động cho nước bạn; báo tin khi nước máy đánh nhau |
+| 0.15.9 | AOE | Thuộc địa (giai đoạn 1): nước bị thắng thành thuộc địa của nước thắng, đất đổi màu sang nước thắng, nước thắng nhận gỗ và thịt mỗi giây |
 
 ## 6. Luật game đã chốt
 
@@ -195,6 +196,11 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 **Lưu ván**
 - Chỉ lưu khi thoát app (chuyển ra nền hoặc tắt). Mở lại thì chạy tiếp đúng chỗ đang dừng (kể cả trận đang đánh).
 - Ván đã kết thúc thì xoá file lưu. File: `Application Support/tiny-swords-aoe-save.json`.
+
+**Thuộc địa (v0.15.9, giai đoạn 1)**
+- Nước B bị thắng (không phải Goblin) thành thuộc địa của nước A: B vẫn hiện trên bản đồ thế giới với màu của A, không còn chơi như một nước.
+- Mỗi thuộc địa đem về cho A 6 gỗ và 6 thịt mỗi giây.
+- Chưa làm: nhà thuộc địa do bot A xây trên đất B, và bản đồ nước B hiện cho A. Đây là giai đoạn sau.
 
 **Chiến tranh và Tự động (v0.15.8)**
 - Nút 💥 bật/tắt Chiến tranh toàn ván. Bật là các nước máy đánh nhau ngay, không chờ hết 10 phút chuẩn bị; nghỉ giữa hai trận 40 giây.

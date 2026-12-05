@@ -48,6 +48,8 @@ public enum Config {
     public static let aiPace = 9.0
     /// Khoảng nghỉ giữa hai trận khi Chiến tranh toàn ván đang bật (giây game).
     public static let warBattleGap = 40.0
+    /// Thuộc địa: mỗi thuộc địa đem lại bấy nhiêu gỗ và thịt mỗi giây cho nước chủ.
+    public static let colonyYield = 6.0
     /// Hệ số sản lượng dân của nước người chơi (để có tiền mua nhà và lính sớm hơn).
     public static let viewerYield = 1.4
     /// Phù thuỷ trong trận: mỗi Phù thuỷ băng tối đa 6 lính đối phương; lính bị băng chết dần `witchChillRate` lính/giây.

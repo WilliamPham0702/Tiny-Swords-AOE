@@ -228,6 +228,16 @@ final class OverviewView {
         tint.texture = tex
     }
 
+    /// Thuộc địa: đất của nước bị thắng đổi sang màu nước chủ (bờ cõi nước chủ mở rộng).
+    func colonize(_ code: String, by owner: String) {
+        guard let info = map.info(code), let ownerInfo = map.info(owner) else { return }
+        colors[info.index] = colors[ownerInfo.index] ?? 0x2A2A2AFF
+        redrawTint()
+        castles[code]?.color = .gray
+        castles[code]?.colorBlendFactor = 0.7
+        names[code]?.attributedText = Self.text("🏳 \(info.name) · thuộc \(ownerInfo.name)", 13, UIColor(white: 0.85, alpha: 1))
+    }
+
     func eliminate(_ code: String) {
         guard let info = map.info(code) else { return }
         colors[info.index] = 0x2A2A2AFF

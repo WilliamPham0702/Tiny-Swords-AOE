@@ -230,6 +230,8 @@ public final class MatchFlow {
     public private(set) var battle: Battle?
     public private(set) var winner: String?
     public private(set) var eliminated: [String] = []
+    /// Thuộc địa: nước bị thắng (key) thuộc về nước thắng (value). Đất của thuộc địa đổi sang màu nước chủ.
+    public private(set) var colonyOf: [String: String] = [:]
     private var gap = 0.0
     /// Sức mạnh tự tăng theo thời gian (chưa cộng lính và công trình).
     private var growth: [String: Double] = [:]
@@ -495,6 +497,13 @@ public final class MatchFlow {
                 }
             }
             // Tiền đã tiêu thì rút ở nhà chính trước, rồi mới tới kho; tài nguyên mới bỏ vào kho trước.
+            // Thuộc địa đem tài nguyên về cho nước chủ.
+            let colonies = Double(colonyOf.values.filter { $0 == code }.count)
+            if colonies > 0 {
+                let c = colonies * Config.colonyYield * k * dt
+                e.wood += c; gained.wood += c
+                e.meat += c; gained.meat += c
+            }
             t.reconcile(e)
             t.deposit(gained)
             // Thêm thợ đều đặn, tới mức nhà dân chứa được.
@@ -920,6 +929,7 @@ public final class MatchFlow {
         economy[loser]?.mages = 0
         economy[loser]?.witches = 0
         eliminated.append(loser)
+        colonyOf[loser] = b.attacker
         guards[loser] = nil
         for (k, v) in guards where v == loser { guards[k] = nil }
         attackTarget = attackTarget.filter { $0.value != loser }
@@ -1077,6 +1087,8 @@ public struct MatchSnapshot: Codable, Sendable {
     public var rng: UInt32
     /// Nhà đang bị chọn để đánh (file lưu cũ không có).
     public var attackBuilding: [String: Int]? = nil
+    /// Thuộc địa (file lưu cũ không có).
+    public var colonyOf: [String: String]? = nil
 }
 
 extension MatchFlow {
@@ -1089,6 +1101,7 @@ extension MatchFlow {
                       warWait: warWait, bands: bands, bandTimer: bandTimer, bandId: bandId, goblinFalls: goblinFalls,
                       speeds: speeds, rng: rand.state)
         s.attackBuilding = attackBuilding
+        s.colonyOf = colonyOf
         return s
     }
 
@@ -1123,5 +1136,6 @@ extension MatchFlow {
         goblinFalls = s.goblinFalls
         speeds = s.speeds
         attackBuilding = s.attackBuilding ?? [:]
+        colonyOf = s.colonyOf ?? [:]
     }
 }
