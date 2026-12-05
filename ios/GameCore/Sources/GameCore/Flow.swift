@@ -381,7 +381,18 @@ public final class MatchFlow {
     /// Bật/tắt Chiến tranh toàn ván. Bật: nước Chiến tranh (thế Tự động) bắt đầu đánh nhau; tắt: ngừng đánh mới.
     public func setWar(_ on: Bool) {
         warOn = on
-        if !on { gap = max(gap, 30) }
+        if !on { gap = max(gap, 30) } else { gap = min(gap, Config.warBattleGap) }
+    }
+
+    /// Khoảng nghỉ giữa hai trận: ngắn hơn khi Chiến tranh đang bật.
+    private var nextGap: Double { warOn ? Config.warBattleGap : Config.battleGap }
+
+    /// Tự động: nước bạn tự xây, luyện lính và đánh như nước máy; bạn vẫn can thiệp được bằng tay.
+    public private(set) var viewerAuto = false
+
+    public func setViewerAuto(_ on: Bool) {
+        viewerAuto = on
+        setStance(setup.viewer, on ? .auto : .patrol)
     }
 
     /// Thế trận đã chọn. Nước máy mặc định Tự động, người chơi mặc định Tuần tra.
@@ -504,11 +515,11 @@ public final class MatchFlow {
             updateStrength(code)
         }
 
-        // Các nước máy tự xây, nâng cấp mỗi 4 giây game.
+        // Các nước máy tự xây, nâng cấp mỗi nhịp (nước bạn cũng vậy khi bật Tự động).
         aiTimer += dt
         if aiTimer >= Config.aiPace {
             aiTimer = 0
-            for code in alive where code != setup.viewer {
+            for code in alive where code != setup.viewer || viewerAuto {
                 if let t = towns[code], let a = t.aiChoice(economy[code] ?? Economy()) { perform(code, a) }
                 if let t = towns[code] {
                     let plan = t.aiArmy(economy[code] ?? Economy()) { rand.next() }
@@ -524,7 +535,7 @@ public final class MatchFlow {
         if phase != .over, battle == nil, let w = warMode.first(where: { alive.contains($0) }) {
             if phase == .prep {
                 phase = .war
-                gap = Config.battleGap
+                gap = nextGap
                 events.append(.war)
             }
             warWait -= dt
@@ -535,10 +546,17 @@ public final class MatchFlow {
             }
         }
 
+        // Chiến tranh đã bật thì đánh ngay, không chờ hết giờ chuẩn bị.
+        if phase == .prep, warOn {
+            phase = .war
+            gap = Config.warBattleGap
+            events.append(.war)
+        }
+
         if phase == .prep {
             if time >= Config.prepSeconds {
                 phase = .war
-                gap = Config.battleGap
+                gap = nextGap
                 events.append(.war)
             }
             return
@@ -873,7 +891,7 @@ public final class MatchFlow {
     private func endBattle(_ result: BattleResult, _ events: inout [FlowEvent]) {
         guard let b = battle else { return }
         battle = nil
-        gap = Config.battleGap
+        gap = nextGap
         if case let .raided(loot) = result {
             // Chiến lợi phẩm mang về: bỏ vào kho bên đánh trước.
             grant(b.attacker, wood: loot.wood, meat: loot.meat, gold: loot.gold, stone: loot.stone)
@@ -1043,6 +1061,7 @@ public struct MatchSnapshot: Codable, Sendable {
     public var aiTimer: Double
     public var warMode: Set<String>
     public var warOn: Bool? = nil
+    public var viewerAuto: Bool? = nil
     public var stances: [String: Stance]
     public var attackTarget: [String: String]
     public var guards: [String: String]
@@ -1065,7 +1084,7 @@ extension MatchFlow {
     public func snapshot() -> MatchSnapshot {
         var s = MatchSnapshot(setup: setup, phase: phase, time: time, timeScale: timeScale, alive: alive, strength: strength,
                       economy: economy, towns: towns, battle: battle, eliminated: eliminated, gap: gap, growth: growth,
-                      workerTimer: workerTimer, aiTimer: aiTimer, warMode: warMode, warOn: warOn, stances: stances,
+                      workerTimer: workerTimer, aiTimer: aiTimer, warMode: warMode, warOn: warOn, viewerAuto: viewerAuto, stances: stances,
                       attackTarget: attackTarget, guards: guards, attackTypes: attackTypes, lossAcc: lossAcc,
                       warWait: warWait, bands: bands, bandTimer: bandTimer, bandId: bandId, goblinFalls: goblinFalls,
                       speeds: speeds, rng: rand.state)
@@ -1091,6 +1110,7 @@ extension MatchFlow {
         aiTimer = s.aiTimer
         warMode = s.warMode
         warOn = s.warOn ?? false
+        viewerAuto = s.viewerAuto ?? false
         stances = s.stances
         attackTarget = s.attackTarget
         guards = s.guards

@@ -100,6 +100,7 @@ final class GameModel: ObservableObject {
     func releasePick() { scene.releasePick() }
     func setJobs(_ plan: [Job: Int]?) { scene.setJobs(plan) }
     func toggleWar() { if let msg = scene.toggleWar() { flash(msg) } }
+    func toggleAuto() { if let msg = scene.toggleAuto() { flash(msg) } }
     func setStance(_ st: Stance, target: String? = nil, useSelected: Bool = false, building: Int? = nil) {
         stanceOpen = false
         if let msg = scene.setStance(st, target: target, useSelected: useSelected, building: building) { flash(msg) }
@@ -417,6 +418,16 @@ struct GameView: View {
                         .offset(y: -12)
                 }
                 .accessibilityLabel("Chế độ chiến tranh")
+                // Công tắc Chiến tranh toàn ván: bật thì các nước máy đánh nhau.
+                IconButton(size: 44, red: model.hud.warOn, action: { model.toggleWar() }) {
+                    Text("💥").font(.system(size: 22))
+                }
+                .accessibilityLabel("Chiến tranh toàn ván")
+                // Tự động: nước bạn tự chơi như máy, bạn vẫn can thiệp được.
+                IconButton(size: 44, red: model.hud.autoOn, action: { model.toggleAuto() }) {
+                    Text("🤖").font(.system(size: 22))
+                }
+                .accessibilityLabel("Tự động")
             }
             Spacer(minLength: 0)
             IconButton(size: 34, action: { showBuild = false; showArmy = false; showTrainHouses.toggle() }) {

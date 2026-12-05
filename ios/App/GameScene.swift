@@ -102,6 +102,7 @@ struct HUDSnapshot: Equatable {
     /// Dân đang tự chia việc (ưu tiên tài nguyên ít).
     var jobsAuto = true
     var warOn = false
+    var autoOn = false
     var stance = Stance.patrol
     /// Nước bạn đang gửi lính bảo vệ; nước bạn đang nhắm đánh.
     var guarding: String?
@@ -461,6 +462,10 @@ final class GameScene: SKScene {
             onFlash?("Hết giờ chuẩn bị · Chiến tranh bắt đầu!")
             Sound.shared.play("horn")
         case let .battle(b):
+            // Nước máy đánh nhau: báo tin để bạn thấy các nước đang đánh nhau.
+            if b.attacker != match?.viewer, b.defender != match?.viewer {
+                onFlash?("⚔️ \(countryName(b.attacker)) đánh \(countryName(b.defender))")
+            }
             spawnArmy(b)
             director.onBattle()
             if b.attacker == match?.viewer || b.defender == match?.viewer {
@@ -889,6 +894,15 @@ final class GameScene: SKScene {
         return on ? "⚔️ Chiến tranh bật: các nước Chiến tranh đánh phá nhau, từ ngoài vào trong" : "Tắt chiến tranh: không đánh nhau mới nữa"
     }
 
+    /// Bật / tắt Tự động của nước bạn: nước bạn tự chơi như máy, bạn vẫn can thiệp được.
+    func toggleAuto() -> String? {
+        guard let m = match, let flow, flow.alive.contains(m.viewer), flow.phase != .over else { return nil }
+        let on = !flow.viewerAuto
+        flow.setViewerAuto(on)
+        pushHUD()
+        return on ? "🤖 Tự động bật: nước bạn tự xây, luyện lính và đánh như máy; bạn vẫn can thiệp được" : "🤖 Tự động tắt: bạn tự điều khiển nước mình"
+    }
+
     /// Về nước mình (camera về bản đồ nước bạn).
     func goHome() {
         guard let m = match else { return }
@@ -1261,6 +1275,7 @@ final class GameScene: SKScene {
             h.jobs = Job.allCases.map { jobs[$0] ?? 0 }
             h.jobsAuto = e.jobPlan == nil
             h.warOn = flow.warOn
+            h.autoOn = flow.viewerAuto
             h.stance = flow.stance(me)
             h.guarding = flow.guards[me]
             h.guardingName = flow.guards[me].map(countryName) ?? ""
