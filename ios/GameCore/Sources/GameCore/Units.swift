@@ -315,6 +315,29 @@ public final class LocalSim {
 
     /// Chỗ làm của từng việc (ô, toạ độ giữa ô): rừng, ruộng, mỏ vàng, mỏ đá; săn cừu thì đuổi theo cừu.
     public var sites: [Job: [Pt]] = [:]
+    /// Số lần đốn để một cây đổ (đổ xong thì ô đó thành đất trống).
+    public static let treeHits = 4
+    private var chopHits: [String: Int] = [:]
+    /// Cây vừa đổ (ô): LocalView dọn hình cây và cho xây nhà.
+    private var felled: [(c: Int, r: Int)] = []
+
+    /// Một lần đốn xong ở chỗ `s`: đủ số lần thì cây đổ và chỗ đó biến khỏi danh sách rừng.
+    private func chopHit(_ s: Pt) {
+        let c = Int(s.x), r = Int(s.y)
+        let key = "\(c),\(r)"
+        let n = (chopHits[key] ?? 0) + 1
+        chopHits[key] = n
+        if n >= LocalSim.treeHits {
+            sites[.wood]?.removeAll { Int($0.x) == c && Int($0.y) == r }
+            felled.append((c, r))
+        }
+    }
+
+    /// Lấy các cây vừa đổ từ lần trước (để dọn hình).
+    public func takeFelled() -> [(c: Int, r: Int)] {
+        defer { felled = [] }
+        return felled
+    }
     /// Cửa các nhà dân (dân bị thương về đây hồi máu).
     public var houses: [Pt] = []
     /// Cửa các nhà kho còn chỗ: dân mang tài nguyên vào kho gần nhất, kho đầy hết mới vào nhà chính.
@@ -1377,7 +1400,10 @@ public final class LocalSim {
         }
         if u.working > 0 {
             u.state = .gather
-            if u.working <= dt { u.carry = u.job ?? .wood }
+            if u.working <= dt {
+                u.carry = u.job ?? .wood
+                if u.carry == .wood, let s = u.site { chopHit(s) }
+            }
             return
         }
         guard let job = u.job else { return }

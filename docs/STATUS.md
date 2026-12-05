@@ -102,6 +102,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 | 0.15.10 | AOE | Menu dưới: 9 nút cùng cỡ, khôi phục nút Xây dựng và Cài đặt bị tràn; bỏ 🏠 và 🏡; chạm nhà chính mở danh sách nhà đã xây; menu trên gọn hai dòng (tài nguyên đều cột, dân và lính, nhãn Chiến tranh / Tự động) |
 | 0.15.11 | AOE | 5 nước một ván liền biên giới; bản đồ ghép đặt nước giáp nhau sát cạnh; quân không đi qua mép bản đồ khi hai nước không giáp; trận đánh chạy đúng tốc độ bạn chọn (không bị x20 cuối ván); nhà bị đánh sập thành phế tích tới hết ván; thắng thì đoàn quân hành quân về; thuộc địa dựng lại như lúc đầu (thành chính đổi màu nước thắng, 2 nhà dân, bot tự chơi) |
 | 0.15.12 | AOE | Bot xây mỗi loại nhà 1 cái trước rồi mới xây đủ số; dân làng chọn chỗ làm (cây, mỏ) gần nhất và giữ chỗ đó tới khi đổi việc, không đi xa bỏ dở |
+| 0.15.13 | AOE | Cây rừng đốn 4 lần thì đổ, ô đó thành đất trống xây nhà được (chỉ gỗ; mỏ, ruộng, cừu chưa); hàng chờ luyện chia đều giữa các nhà cùng loại; sương mù Thám hiểm sáng vùng thành khi đang có trận |
 
 ## 6. Luật game đã chốt
 
@@ -124,6 +125,8 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 - Số nhà mỗi loại bằng cấp thành. Riêng nhà dân bằng cấp thành + 2.
 - Nhà mới luôn cấp 1, chạm nhà để thăng cấp. Cấp nhà không bị cấp thành giới hạn.
 - Giữ rồi kéo để dời nhà. Phá nhà được hoàn tiền đủ.
+- **Rừng (v0.15.13):** mỗi cây cần 4 lần đốn; đổ xong ô thành đất trống. Rừng chưa đốn chưa xây nhà được.
+- **Hàng chờ luyện (v0.15.13):** lính đang chờ của một loại được chia đều cho các nhà cùng loại.
 - **Xây bot (v0.15.12):** bot xây mỗi loại nhà 1 cái trước, rồi mới xây đủ số lượng.
 - **Dân làng (v0.15.12):** chọn chỗ làm gần nhất và giữ tới khi đổi việc.
 - **Thuộc địa (v0.15.11):** nước bị thắng dựng lại như lúc đầu ván (thành chính + 2 nhà dân, kho trống), thành chính đổi màu sang nước thắng, bot của thuộc địa tự xây và luyện lính; tài nguyên thuộc địa về nước thắng mỗi giây. Chưa làm: điều khiển lính thuộc địa từ nước thắng (lính thuộc địa hiện vẫn tự chơi).
