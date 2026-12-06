@@ -64,14 +64,9 @@ final class GameModel: ObservableObject {
         scene.onBuildingTap = { [weak self] id in
             guard let self else { return }
             self.unitPanel = nil
-            if id == self.scene.viewerCastleId {
-                // Chạm nhà chính: mở / đóng danh sách nhà đã xây.
-                self.upgrade = nil
-                self.houseList.toggle()
-            } else {
-                self.houseList = false
-                self.upgrade = UpgradeTarget(id: id)
-            }
+            // Chạm nhà chính: bảng nâng cấp và thống kê quốc gia (có nút mở danh sách nhà đã xây).
+            self.houseList = false
+            self.upgrade = UpgradeTarget(id: id)
         }
         scene.onUnitTap = { [weak self] t in
             self?.upgrade = nil
@@ -103,6 +98,7 @@ final class GameModel: ObservableObject {
 
     func select(_ p: ArmyPick?) { scene.select(p) }
     func gift() { if let msg = scene.gift() { flash(msg) } }
+    func recallColony() { if let msg = scene.recallColonyTroops() { flash(msg) } }
     func demolish(_ id: Int) {
         if let msg = scene.demolish(id) { flash(msg) }
         upgrade = nil
@@ -383,10 +379,18 @@ struct GameView: View {
 
     private var bottomBar: some View {
         // Mọi nút cùng cỡ, chia đều một hàng; máy nhỏ thì nút nhỏ lại để vẫn vừa (tối đa 44 điểm).
-        let b = min(44, max(30, (screenW - 32 - 8 * 4) / 9))
+        let b = min(44, max(28, (screenW - 16 - 9 * 3) / 10))
         let ic = b * 0.6
         let em = b * 0.5
-        return HStack(alignment: .bottom, spacing: 4) {
+        return HStack(alignment: .bottom, spacing: 3) {
+            // 🏡 Về nước mình: camera về bản đồ nước bạn.
+            IconButton(size: b, action: {
+                mapOpen = false
+                model.goHome()
+            }) {
+                Text("🏡").font(.system(size: em))
+            }
+            .accessibilityLabel("Về nước mình")
             IconButton(size: b, action: {
                 model.upgrade = nil
                 model.unitPanel = nil
@@ -466,7 +470,7 @@ struct GameView: View {
             }
             .accessibilityLabel("Cài đặt")
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 8)
         .padding(.bottom, 6)
     }
 
@@ -498,32 +502,28 @@ struct TopHUD: View {
     let hud: HUDSnapshot
 
     var body: some View {
-        // Dòng 1: bốn tài nguyên, mỗi ô một cột đều nhau.
-        // Dòng 2: dân và lính bên trái; trạng thái (Chiến tranh, Tự động) và đồng hồ bên phải.
-        VStack(spacing: 4) {
-            HStack(spacing: 4) {
-                ResCell(icon: 2, value: hud.myWood)
-                ResCell(icon: 4, value: hud.myMeat)
-                ResCell(icon: 3, value: hud.myGold)
-                ResCell(icon: 13, value: hud.myStone)
+        // Một dòng duy nhất: gỗ, thịt, vàng, đá, dân, lính (mỗi ô chia đều), rồi trạng thái (💥 🤖) và đồng hồ.
+        HStack(spacing: 2) {
+            ResCell(icon: 2, value: hud.myWood)
+            ResCell(icon: 4, value: hud.myMeat)
+            ResCell(icon: 3, value: hud.myGold)
+            ResCell(icon: 13, value: hud.myStone)
+            HStack(spacing: 2) {
+                Image(uiImage: Art.portrait(hud.myTeam, "Pawn")).interpolation(.none).resizable().frame(width: 14, height: 14)
+                Text(Amount.short(hud.villagers)).statNumber()
             }
-            HStack(spacing: 8) {
-                HStack(spacing: 3) {
-                    Image(uiImage: Art.portrait(hud.myTeam, "Pawn")).interpolation(.none).resizable().frame(width: 16, height: 16)
-                    Text(Amount.short(hud.villagers)).statNumber()
-                }
-                HStack(spacing: 3) {
-                    PixelIcon(image: Art.icon(5), size: 14)
-                    Text(Amount.short(hud.army.reduce(0, +))).statNumber()
-                }
-                Spacer(minLength: 4)
-                if hud.warOn { StatusTag(text: "💥 Chiến tranh", color: Ink.bad) }
-                if hud.autoOn { StatusTag(text: "🤖 Tự động", color: Ink.good) }
-                Text(hud.timer).statNumber()
+            .frame(maxWidth: .infinity)
+            HStack(spacing: 2) {
+                PixelIcon(image: Art.icon(5), size: 13)
+                Text(Amount.short(hud.army.reduce(0, +))).statNumber()
             }
+            .frame(maxWidth: .infinity)
+            if hud.warOn { Text("💥").font(.system(size: 11)).fixedSize() }
+            if hud.autoOn { Text("🤖").font(.system(size: 11)).fixedSize() }
+            Text(hud.timer).statNumber()
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 5)
+        .padding(.vertical, 6)
         .background(SkinView(skin: .paper, px: 0.2))
         .allowsHitTesting(false)
     }
@@ -536,9 +536,9 @@ private struct ResCell: View {
 
     var body: some View {
         HStack(spacing: 3) {
-            PixelIcon(image: Art.icon(icon), size: 16)
+            PixelIcon(image: Art.icon(icon), size: 14)
             Text(Amount.short(value))
-                .font(.system(size: 12, weight: .heavy, design: .rounded).monospacedDigit())
+                .font(.system(size: 11, weight: .heavy, design: .rounded).monospacedDigit())
                 .foregroundStyle(Ink.dark)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
@@ -565,7 +565,7 @@ private struct StatusTag: View {
 
 private extension Text {
     func statNumber() -> some View {
-        self.font(.system(size: 12, weight: .heavy, design: .rounded).monospacedDigit())
+        self.font(.system(size: 11, weight: .heavy, design: .rounded).monospacedDigit())
             .foregroundStyle(Ink.dark)
             .lineLimit(1)
             .fixedSize()
@@ -829,6 +829,13 @@ struct ArmyBar: View {
         // Xếp dọc: cột chọn quân sát mép trái (ngay trên nút thanh kiếm), bên cạnh là lệnh của quân đang chọn.
         HStack(alignment: .bottom, spacing: 8) {
             VStack(spacing: 5) {
+                // Đang xem thuộc địa của mình có lính đóng: gọi hết về thủ đô.
+                if h.garrisonHere > 0 {
+                    Button { model.recallColony() } label: {
+                        Text("🏠 Về thủ đô (\(h.garrisonHere))").font(.system(size: 11, weight: .heavy, design: .rounded)).outlined()
+                    }
+                    .buttonStyle(GameButtonStyle())
+                }
                 chip(.all, count: h.army.reduce(0, +), enabled: h.army.reduce(0, +) > 0 || h.kingAlive) {
                     VStack(spacing: 0) {
                         PixelIcon(image: Art.icon(5), size: 22)
@@ -1141,6 +1148,7 @@ struct UpgradePanel: View {
                     }
                 }
             }
+            if row.kind == .castle { nationStats(h) }
             // Giá, Thăng cấp và Phá dỡ cùng một dòng.
             HStack(spacing: 8) {
                 if let c = row.cost {
@@ -1195,6 +1203,51 @@ struct UpgradePanel: View {
                 .scrollBounceBehavior(.basedOnSize)
                 .frame(maxHeight: 250)
             }
+        }
+    }
+}
+
+extension UpgradePanel {
+    /// Nhà chính: thống kê tài nguyên quốc gia, và nút mở danh sách nhà đã xây (luyện lính, nâng cấp từng nhà).
+    @ViewBuilder
+    func nationStats(_ h: HUDSnapshot) -> some View {
+        PaperCard {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Quốc gia").font(.system(size: 13, weight: .heavy, design: .rounded)).foregroundStyle(Ink.dark)
+                HStack(spacing: 10) {
+                    statItem(PixelIcon(image: Art.icon(2), size: 16), h.myWood)
+                    statItem(PixelIcon(image: Art.icon(4), size: 16), h.myMeat)
+                    statItem(PixelIcon(image: Art.icon(3), size: 16), h.myGold)
+                    statItem(PixelIcon(image: Art.icon(13), size: 16), h.myStone)
+                }
+                HStack(spacing: 10) {
+                    statItem(Image(uiImage: Art.portrait(h.myTeam, "Pawn")).interpolation(.none).resizable().frame(width: 16, height: 16), h.villagers, "dân")
+                    statItem(PixelIcon(image: Art.icon(5), size: 15), h.army.reduce(0, +), "lính")
+                    statItem(Text("🏠").font(.system(size: 13)), h.buildingCount, "nhà")
+                    if h.colonyCount > 0 { statItem(Text("🚩").font(.system(size: 13)), h.colonyCount, "thuộc địa") }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        Button {
+            onClose()
+            model.houseList = true
+        } label: {
+            Text("🏘️ Nhà đã xây").font(.system(size: 14, weight: .heavy, design: .rounded)).outlined()
+                .lineLimit(1).fixedSize()
+        }
+        .buttonStyle(GameButtonStyle())
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func statItem<V: View>(_ icon: V, _ value: Int, _ label: String = "") -> some View {
+        HStack(spacing: 3) {
+            icon
+            Text(label.isEmpty ? Amount.short(value) : "\(Amount.short(value)) \(label)")
+                .font(.system(size: 13, weight: .heavy, design: .rounded).monospacedDigit())
+                .foregroundStyle(Ink.dark)
+                .lineLimit(1)
+                .fixedSize()
         }
     }
 }

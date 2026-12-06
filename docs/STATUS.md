@@ -116,6 +116,8 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 | 0.15.23 | AOE | Lính đóng ở thuộc địa: lính của nước thua và lính luyện ở thuộc địa đứng lại đó, hiện trên bản đồ thuộc địa; thủ đô chỉ hiện phần còn lại. Vẫn tính vào kho chung và huy động khi đánh |
 | 0.15.25 | AOE | Tiên Tri bên đánh thôi miên được: Tiên Tri đi trong đoàn quân biến lính thủ thành lính bên đánh (tốn dân bên đánh); sửa lỗi lính bị Tiên Tri bên thủ thôi miên vẫn còn trong kho bên đánh (bị đếm hai lần) |
 | 0.15.26 | AOE | Lính bị thôi miên có hình riêng: lính bị kéo sang phe mình hiện ở chỗ quân địch, tím nhấp nháy, có 🌀 trên đầu trong 20 giây; lính mình bị Tiên Tri địch kéo đi thì vài lính tím đi từ cổng sang đoàn quân địch. Thêm test cạn kiệt cây, mỏ vàng, mỏ đá, ruộng, đàn cừu |
+| 0.15.27 | AOE | Gọi lính thuộc địa về thủ đô: đang xem thuộc địa của mình, menu lính có nút "🏠 Về thủ đô (N)"; lính đi bộ ra mép bản đồ thuộc địa phía thủ đô rồi vào từ mép bản đồ thủ đô và đi về thành. Lính đóng ở thuộc địa được lưu vào file lưu ván |
+| 0.15.28 | AOE | Giao diện: thanh trên cùng gọn một dòng (gỗ, thịt, vàng, đá, dân, lính, 💥/🤖, đồng hồ); khôi phục nút 🏡 về nước mình ở thanh dưới; chạm nhà chính lại mở bảng nâng cấp kèm thống kê quốc gia (tài nguyên, dân, lính, số nhà, thuộc địa) và nút "🏘️ Nhà đã xây" mở danh sách nhà. Thêm `MatchFlow.stationGarrison` (đưa lính từ thủ đô sang đóng ở thuộc địa, chuẩn bị cho cắm cờ) |
 
 ## 6. Luật game đã chốt
 
@@ -146,7 +148,8 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 - **Hàng chờ luyện (v0.15.13):** lính đang chờ của một loại được chia đều cho các nhà cùng loại.
 - **Xây bot (v0.15.12):** bot xây mỗi loại nhà 1 cái trước, rồi mới xây đủ số lượng.
 - **Dân làng (v0.15.12):** chọn chỗ làm gần nhất và giữ tới khi đổi việc.
-- **Lính đóng ở thuộc địa (v0.15.23):** lính của nước thua và lính luyện ở thuộc địa đứng lại ở thuộc địa đó và hiện trên bản đồ của nó; thủ đô chỉ hiện phần lính còn lại. Tổng lính vẫn là kho chung của nước chính, và khi đánh thì huy động cả lính đóng ở thuộc địa. Lính đóng ở thuộc địa không đi bộ về thủ đô trên bản đồ (chưa làm).
+- **Lính đóng ở thuộc địa (v0.15.23):** lính của nước thua và lính luyện ở thuộc địa đứng lại ở thuộc địa đó và hiện trên bản đồ của nó; thủ đô chỉ hiện phần lính còn lại. Tổng lính vẫn là kho chung của nước chính, và khi đánh thì huy động cả lính đóng ở thuộc địa.
+- **Gọi lính thuộc địa về (v0.15.27):** khi xem thuộc địa của mình có lính đóng, menu lính 🗡️ có nút "🏠 Về thủ đô (N)". Bấm thì toàn bộ lính đóng ở đó về thủ đô: đi bộ ra mép bản đồ thuộc địa phía thủ đô (đường nét đứt mờ dần), rồi vào từ mép bản đồ thủ đô phía thuộc địa và đi về thành. Hai nước không giáp nhau thì lính đi vào thành thuộc địa rồi hiện ở mép thủ đô. Lính vẫn trong kho chung, chỉ đổi chỗ đứng. Lính đóng ở thuộc địa được lưu khi thoát app.
 - **Xây ở thuộc địa (v0.15.24):** khi chọn thuộc địa của mình, bảng xây và luyện lính là của thuộc địa (công trình, hàng chờ, cấp thành của nó); tiền, gỗ, thịt, lính vẫn là kho nước chính.
 - **Thôi miên (v0.15.22):** khi Tiên Tri thôi miên lính, vòng sáng tím toả ra ở thủ đô của nước đó, kèm số lính bị thôi miên.
 - **Hành quân (v0.15.21):** khi đưa quân đi đánh, bản đồ nước vẽ đường nét đứt từ thủ đô tới mép bản đồ phía địch; quân đi bộ theo đường đó, quân về thì đường mờ đi.
