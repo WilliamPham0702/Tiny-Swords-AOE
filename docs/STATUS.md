@@ -117,6 +117,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 | 0.15.25 | AOE | Tiên Tri bên đánh thôi miên được: Tiên Tri đi trong đoàn quân biến lính thủ thành lính bên đánh (tốn dân bên đánh); sửa lỗi lính bị Tiên Tri bên thủ thôi miên vẫn còn trong kho bên đánh (bị đếm hai lần) |
 | 0.15.26 | AOE | Lính bị thôi miên có hình riêng: lính bị kéo sang phe mình hiện ở chỗ quân địch, tím nhấp nháy, có 🌀 trên đầu trong 20 giây; lính mình bị Tiên Tri địch kéo đi thì vài lính tím đi từ cổng sang đoàn quân địch. Thêm test cạn kiệt cây, mỏ vàng, mỏ đá, ruộng, đàn cừu |
 | 0.15.27 | AOE | Gọi lính thuộc địa về thủ đô: đang xem thuộc địa của mình, menu lính có nút "🏠 Về thủ đô (N)"; lính đi bộ ra mép bản đồ thuộc địa phía thủ đô rồi vào từ mép bản đồ thủ đô và đi về thành. Lính đóng ở thuộc địa được lưu vào file lưu ván |
+| 0.15.28 | AOE | Giao diện: thanh trên cùng gọn một dòng (gỗ, thịt, vàng, đá, dân, lính, 💥/🤖, đồng hồ); khôi phục nút 🏡 về nước mình ở thanh dưới; chạm nhà chính lại mở bảng nâng cấp kèm thống kê quốc gia (tài nguyên, dân, lính, số nhà, thuộc địa) và nút "🏘️ Nhà đã xây" mở danh sách nhà. Thêm `MatchFlow.stationGarrison` (đưa lính từ thủ đô sang đóng ở thuộc địa, chuẩn bị cho cắm cờ) |
 
 ## 6. Luật game đã chốt
 

@@ -121,6 +121,9 @@ struct HUDSnapshot: Equatable {
     var canCommand = false
     /// Đang xem thuộc địa của mình: số lính đóng ở đó (để hiện nút gọi về thủ đô).
     var garrisonHere = 0
+    /// Thống kê quốc gia (bảng nhà chính): số nhà đã xây, số thuộc địa.
+    var buildingCount = 0
+    var colonyCount = 0
     var myTeam = TeamColor.blue
     var onOwnMap = false
     /// Mức zoom đang xem: 0 Bản đồ vùng game, 1 Quốc gia, 2 Vùng đất 5 nước, 3 Châu lục, 4 Toàn thế giới.
@@ -1440,6 +1443,8 @@ final class GameScene: SKScene {
         h.pick = pick
         h.canCommand = flow.alive.contains(me) && flow.phase != .over
         h.onOwnMap = space == me
+        h.buildingCount = flow.towns[me]?.buildings.count ?? 0
+        h.colonyCount = flow.colonies.filter { flow.colonyOf[$0] == me }.count
         h.garrisonHere = buildTarget.map { $0 == me ? 0 : flow.stationed($0).values.reduce(0, +) } ?? 0
         h.zoom = zoomLevel
         h.dots = m.countries.compactMap { mc in

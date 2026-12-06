@@ -513,6 +513,23 @@ public final class MatchFlow {
         return moved
     }
 
+    /// Cắm cờ ở thuộc địa: đưa lính các loại `types` đang đứng ở thủ đô sang đóng ở thuộc địa `colony` để bảo vệ.
+    /// Lính vẫn trong kho chung. Trả về số lính theo loại đã đưa đi; rỗng nếu không phải thuộc địa hoặc thủ đô hết lính.
+    @discardableResult
+    public func stationGarrison(_ colony: String, types: Set<SoldierType>) -> [SoldierType: Int] {
+        guard let owner = colonyOf[colony] else { return [:] }
+        let home = stationed(owner)
+        var moved: [SoldierType: Int] = [:]
+        for t in types {
+            let n = home[t] ?? 0
+            if n > 0 {
+                garrison[colony, default: [:]][t, default: 0] += n
+                moved[t] = n
+            }
+        }
+        return moved
+    }
+
     /// Vua nước này đang dẫn quân đi đánh.
     public func kingAway(_ code: String) -> Bool { battle.map { $0.attacker == code && $0.kingLeads } ?? false }
 

@@ -992,6 +992,14 @@ final class WorldMapTests: XCTestCase {
         XCTAssertEqual(flow.stationed(me).values.reduce(0, +), total)
         XCTAssertEqual(flow.economy[me]?.soldiers, total)
         XCTAssertTrue(flow.recallGarrison(me).isEmpty, "thủ đô không phải thuộc địa")
+        // Cắm cờ ở thuộc địa: kiếm sĩ ở thủ đô sang đóng ở thuộc địa, loại khác ở lại; tổng không đổi.
+        let swords = flow.stationed(me)[.warrior] ?? 0
+        let sent = flow.stationGarrison(foe, types: [.warrior])
+        XCTAssertEqual(sent[.warrior] ?? 0, swords)
+        XCTAssertEqual(flow.stationed(foe)[.warrior] ?? 0, swords)
+        XCTAssertEqual(flow.stationed(me)[.warrior] ?? 0, 0)
+        XCTAssertEqual(flow.economy[me]?.soldiers, total)
+        XCTAssertTrue(flow.stationGarrison(me, types: [.warrior]).isEmpty, "thủ đô không phải thuộc địa")
     }
 
     /// Tiên Tri đi trong đoàn quân đánh thôi miên lính thủ: lính thủ chuyển sang đoàn quân bên đánh, tốn dân bên đánh.
