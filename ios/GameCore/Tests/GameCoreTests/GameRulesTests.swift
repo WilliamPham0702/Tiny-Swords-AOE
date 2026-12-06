@@ -324,10 +324,12 @@ final class GameRulesTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(f.after.meat - f.before.meat, Config.goblinRewardMeat - 200, "thịt viewerWins=\(viewerWins)")
             XCTAssertGreaterThanOrEqual(f.after.gold - f.before.gold, Config.goblinRewardGold - 200, "vàng viewerWins=\(viewerWins)")
             XCTAssertGreaterThanOrEqual(f.after.stone - f.before.stone, Config.goblinRewardStone - 200, "đá viewerWins=\(viewerWins)")
-            // Chạy tiếp vài giây: tài nguyên không biến mất.
-            let afterWood = flow.economy[winner]!.wood
-            for _ in 0..<40 { flow.advance(0.25) }
-            XCTAssertGreaterThanOrEqual(flow.economy[winner]!.wood, afterWood - 600, "gỗ sau đó viewerWins=\(viewerWins)")
+            // Nước của người chơi (không tự động): chạy tiếp vài giây, tài nguyên không biến mất. Nước máy tự tiêu nên bỏ qua.
+            if viewerWins {
+                let afterWood = flow.economy[winner]!.wood
+                for _ in 0..<40 { flow.advance(0.25) }
+                XCTAssertGreaterThanOrEqual(flow.economy[winner]!.wood, afterWood - 50, "gỗ sau đó")
+            }
         }
     }
 
