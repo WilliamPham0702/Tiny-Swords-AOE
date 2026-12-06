@@ -115,6 +115,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 | 0.15.24 | AOE | Bảng xây dựng và luyện lính khi chọn thuộc địa tính theo thuộc địa đó (hàng chờ, số ô, cấp thành), tiền vẫn lấy từ kho nước chính |
 | 0.15.23 | AOE | Lính đóng ở thuộc địa: lính của nước thua và lính luyện ở thuộc địa đứng lại đó, hiện trên bản đồ thuộc địa; thủ đô chỉ hiện phần còn lại. Vẫn tính vào kho chung và huy động khi đánh |
 | 0.15.25 | AOE | Tiên Tri bên đánh thôi miên được: Tiên Tri đi trong đoàn quân biến lính thủ thành lính bên đánh (tốn dân bên đánh); sửa lỗi lính bị Tiên Tri bên thủ thôi miên vẫn còn trong kho bên đánh (bị đếm hai lần) |
+| 0.15.26 | AOE | Lính bị thôi miên có hình riêng: lính bị kéo sang phe mình hiện ở chỗ quân địch, tím nhấp nháy, có 🌀 trên đầu trong 20 giây; lính mình bị Tiên Tri địch kéo đi thì vài lính tím đi từ cổng sang đoàn quân địch. Thêm test cạn kiệt cây, mỏ vàng, mỏ đá, ruộng, đàn cừu |
 
 ## 6. Luật game đã chốt
 
@@ -138,7 +139,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 - Nhà mới luôn cấp 1, chạm nhà để thăng cấp. Cấp nhà không bị cấp thành giới hạn.
 - Giữ rồi kéo để dời nhà. Phá nhà được hoàn tiền đủ.
 - **Tu sĩ (v0.15.16):** chỉ hồi máu như ban đầu, không thôi miên.
-- **Tiên Tri (v0.15.16):** lính không đánh, dùng hình Tu sĩ, chỉ luyện được ở tu viện khi lâu đài đạt 10 sao. Khi Tiên Tri bên thủ đang có trong nhà, cứ mỗi 5 giây một Tiên Tri biến một nhóm lính đánh (số = cấp Tiên Tri) thành lính bên thủ, mỗi con tốn một dân. Không cần lính thủ nào bị thương. Lính bị thôi miên chưa hiện hình trên bản đồ riêng.
+- **Tiên Tri (v0.15.16):** lính không đánh, dùng hình Tu sĩ, chỉ luyện được ở tu viện khi lâu đài đạt 10 sao. Khi Tiên Tri bên thủ đang có trong nhà, cứ mỗi 5 giây một Tiên Tri biến một nhóm lính đánh (số = cấp Tiên Tri) thành lính bên thủ, mỗi con tốn một dân. Không cần lính thủ nào bị thương. **Hình lính bị thôi miên (v0.15.26):** lính bị kéo sang phe mình hiện ngay giữa quân địch, tím nhấp nháy, có 🌀 xoay trên đầu trong 20 giây; lính mình bị Tiên Tri địch kéo đi thì vài lính tím màu nước địch đi từ cổng sang nhập đoàn quân địch.
 - **Tiên Tri bên đánh (v0.15.25):** Tiên Tri đi trong đoàn quân (Tấn công, Cướp, đánh một nhà) cũng thôi miên: mỗi 5 giây một Tiên Tri biến một nhóm lính thủ đang ở nhà (số = cấp Tiên Tri) thành lính trong đoàn quân bên đánh, mỗi con tốn một dân bên đánh; lính đó về nhà cùng đoàn quân. Tiên Tri không thôi miên Tiên Tri. Lính bị thôi miên (cả hai phía) rời hẳn kho nước cũ. Vòng sáng tím hiện ở thủ đô nước bị đánh.
 - **Chỉ số lính (v0.15.14):** phòng thủ và sát thương theo loại (xem bảng trên, hệ số 0.7–1.2 và 0.85–1.25); mỗi sao +15% phòng thủ và +15% sát thương cùng loại.
 - **Rừng (v0.15.13):** mỗi cây cần 4 lần đốn; đổ xong ô thành đất trống. Rừng chưa đốn chưa xây nhà được.

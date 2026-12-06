@@ -120,6 +120,8 @@ public final class SimUnit {
     public var charge = 0.0
     /// Giây còn lại của động tác mừng thắng (nhảy lên) sau khi hạ quái.
     public var cheer = 0.0
+    /// Giây còn lại của dáng "bị thôi miên" (lính vừa bị Tiên Tri kéo sang phe này): vẽ tím, có 🌀 trên đầu.
+    public var charmed = 0.0
     /// Dân làng: việc đang làm; món đang mang về thành (lính mang thịt quái cũng dùng `.hunt`).
     public var job: Job?
     public var carry: Job?
@@ -753,6 +755,7 @@ public final class LocalSim {
             u.swing = max(0, u.swing - dt)
             u.cooldown = max(0, u.cooldown - dt)
             u.cheer = max(0, u.cheer - dt)
+            u.charmed = max(0, u.charmed - dt)
             u.calm += dt
             u.moving = false
             if u.frozen > 0 {

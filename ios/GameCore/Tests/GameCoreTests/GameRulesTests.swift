@@ -766,6 +766,73 @@ final class UnitsTests: XCTestCase {
         XCTAssertNil(s.king?.order)
     }
 
+    /// Ô làm việc đi được gần thành (dùng cho test cạn kiệt).
+    private func workSite(_ m: LocalMap) -> Pt {
+        let cap = m.capital
+        for d in 4...8 where m.walkable(cap.col, cap.row + d) && m.ownerAt(cap.col, cap.row + d) == .own {
+            return Pt(Double(cap.col) + 0.5, Double(cap.row + d) + 0.5)
+        }
+        return Pt(Double(cap.col) + 0.5, Double(cap.row) + 5.5)
+    }
+
+    /// Cây đổ sau `treeHits` lần đốn: ô đó rời danh sách rừng và báo về để dọn hình.
+    func testTreeFallsAfterFourChops() throws {
+        let (s, m) = try sim()
+        let site = workSite(m)
+        s.sites[.wood] = [site]
+        s.houses = [s.gate]
+        s.setVillagers([.wood: 2])
+        var felled: [(c: Int, r: Int)] = []
+        for _ in 0..<12000 where felled.isEmpty { s.step(0.1, war: false); felled += s.takeFelled() }
+        XCTAssertEqual(felled.count, 1)
+        XCTAssertEqual(felled.first?.c, Int(site.x))
+        XCTAssertEqual(felled.first?.r, Int(site.y))
+        XCTAssertTrue(s.sites[.wood]?.isEmpty ?? true)
+    }
+
+    /// Mỏ vàng, mỏ đá cạn sau `mineHits` lượt, ruộng sau `farmHits` lượt: chỗ đó biến mất và báo về.
+    func testMinesAndFarmsRunOut() throws {
+        for job in [Job.gold, .stone, .farm] {
+            let (s, m) = try sim()
+            let site = workSite(m)
+            s.sites[job] = [site]
+            s.houses = [s.gate]
+            s.setVillagers([job: 2])
+            var gone: [(job: Job, x: Double, y: Double)] = []
+            var steps = 0
+            while gone.isEmpty && steps < 60000 {
+                s.step(0.1, war: false)
+                gone += s.takeExhausted()
+                steps += 1
+            }
+            XCTAssertEqual(gone.count, 1, "\(job) phải cạn")
+            XCTAssertEqual(gone.first?.job, job)
+            XCTAssertEqual(gone.first?.x, site.x)
+            XCTAssertEqual(gone.first?.y, site.y)
+            XCTAssertTrue(s.sites[job]?.isEmpty ?? true, "\(job) cạn rồi phải rời danh sách chỗ làm")
+        }
+        XCTAssertGreaterThan(LocalSim.mineHits, LocalSim.farmHits)
+    }
+
+    /// Đàn cừu săn hết thì cả đàn biến mất, không sống lại.
+    func testSheepHerdRunsOut() throws {
+        let (s, m) = try sim()
+        let site = workSite(m)
+        s.addHerd(Int(site.x), Int(site.y), count: 3)
+        XCTAssertEqual(s.units.filter { $0.kind == .sheep }.count, 3)
+        s.houses = [s.gate]
+        s.setVillagers([.hunt: 2])
+        var steps = 0
+        while !s.units.filter({ $0.kind == .sheep }).isEmpty && steps < 30000 {
+            s.step(0.1, war: false)
+            steps += 1
+        }
+        XCTAssertTrue(s.units.filter { $0.kind == .sheep }.isEmpty, "săn hết đàn thì đàn mất")
+        // Chờ lâu hơn thời gian cừu hồi sinh: đàn không quay lại.
+        for _ in 0..<1200 { s.step(0.1, war: false) }
+        XCTAssertTrue(s.units.filter { $0.kind == .sheep }.isEmpty)
+    }
+
     func testVillagersWorkCarryAndHeal() throws {
         let (s, m) = try sim()
         let cap = m.capital
