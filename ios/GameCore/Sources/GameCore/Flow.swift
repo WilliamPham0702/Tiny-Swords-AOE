@@ -159,6 +159,8 @@ public struct Battle: Sendable, Equatable, Codable {
     public var struck: BuildingKind? = nil
     /// Tiến độ thôi miên của Tiên Tri bên thủ (nil = chưa có).
     public var mindTimer: Double? = nil
+    /// Tiến độ thôi miên của Tiên Tri bên đánh (nil = chưa có).
+    public var attackMindTimer: Double? = nil
 
     public var forceLeft: Double { force.values.reduce(0, +) }
     public var fighting: Bool { elapsed >= marchSeconds }
@@ -221,8 +223,8 @@ public enum FlowEvent: Sendable {
     /// Một toán quái kéo tới cướp phá / rút về.
     case goblinBand(GoblinBand)
     case goblinBandEnd(GoblinBand)
-    /// Tiên Tri bên thủ thôi miên `count` lính đánh thành lính bên thủ.
-    case mindControl(by: String, count: Int)
+    /// Tiên Tri của nước `by` thôi miên `count` lính đối phương; trận diễn ra ở nước `at` (bên thủ).
+    case mindControl(by: String, at: String, count: Int)
 }
 
 public final class MatchFlow {
@@ -729,24 +731,25 @@ public final class MatchFlow {
     }
 
     /// Tiên Tri bên thủ thôi miên lính đánh: mỗi `prophetEvery` giây một Tiên Tri biến một nhóm (số = cấp Tiên Tri)
-    /// lính đánh thành lính bên thủ; mỗi con tốn một dân.
+    /// lính đánh thành lính bên thủ; mỗi con tốn một dân của bên thủ. Lính bị thôi miên rời kho bên đánh.
     @discardableResult
     private func mindControl(_ b: inout Battle, _ dt: Double) -> Int {
-        guard let e0 = economy[b.defender] else { return 0 }
-        let prophets = Double(e0.prophets)
+        guard economy[b.defender] != nil else { return 0 }
+        let prophets = Double(homeArmy(b.defender)[.prophet] ?? 0)
         guard prophets > 0 else { b.mindTimer = nil; return 0 }
         var converted = 0
         var t = (b.mindTimer ?? 0) + dt * prophets / Config.prophetEvery
         let group = max(1, towns[b.defender]?.unitLevel(.prophet) ?? 1)
         while t >= 1 {
             t -= 1
-            guard var e = economy[b.defender] else { break }
+            guard var e = economy[b.defender], var a = economy[b.attacker] else { break }
             var need = group
-            for type in SoldierType.allCases.sorted(by: { (b.force[$0] ?? 0) > (b.force[$1] ?? 0) }) where need > 0 {
-                let have = Int((b.force[type] ?? 0).rounded(.down))
+            for type in SoldierType.allCases.sorted(by: { (b.force[$0] ?? 0) > (b.force[$1] ?? 0) }) where need > 0 && type != .prophet {
+                let have = min(Int((b.force[type] ?? 0).rounded(.down)), a.count(type))
                 let k = min(need, have, e.workers)
                 if k > 0 {
                     b.force[type] = (b.force[type] ?? 0) - Double(k)
+                    a.add(type, -k)
                     e.add(type, k)
                     e.workers -= k
                     need -= k
@@ -754,8 +757,50 @@ public final class MatchFlow {
                 }
             }
             economy[b.defender] = e
+            economy[b.attacker] = a
         }
         b.mindTimer = t
+        if converted > 0 {
+            updateStrength(b.attacker)
+            updateStrength(b.defender)
+        }
+        return converted
+    }
+
+    /// Tiên Tri bên đánh (đi trong đoàn quân) thôi miên lính thủ: mỗi `prophetEvery` giây một Tiên Tri biến một nhóm
+    /// (số = cấp Tiên Tri) lính thủ đang ở nhà thành lính trong đoàn quân bên đánh; mỗi con tốn một dân của bên đánh.
+    @discardableResult
+    private func attackMindControl(_ b: inout Battle, _ dt: Double) -> Int {
+        let prophets = (b.force[.prophet] ?? 0).rounded(.down)
+        guard prophets > 0 else { b.attackMindTimer = nil; return 0 }
+        var converted = 0
+        var t = (b.attackMindTimer ?? 0) + dt * prophets / Config.prophetEvery
+        let group = max(1, towns[b.attacker]?.unitLevel(.prophet) ?? 1)
+        while t >= 1 {
+            t -= 1
+            guard var a = economy[b.attacker], var d = economy[b.defender] else { break }
+            let home = homeArmy(b.defender)
+            var need = group
+            for type in SoldierType.allCases.sorted(by: { (home[$0] ?? 0) > (home[$1] ?? 0) }) where need > 0 && type != .prophet {
+                let have = min(home[type] ?? 0, d.count(type))
+                let k = min(need, have, a.workers)
+                if k > 0 {
+                    d.add(type, -k)
+                    a.add(type, k)
+                    a.workers -= k
+                    b.force[type, default: 0] += Double(k)
+                    need -= k
+                    converted += k
+                }
+            }
+            economy[b.attacker] = a
+            economy[b.defender] = d
+        }
+        b.attackMindTimer = t
+        if converted > 0 {
+            updateStrength(b.attacker)
+            updateStrength(b.defender)
+        }
         return converted
     }
 
@@ -851,7 +896,9 @@ public final class MatchFlow {
         let lost = kill(b.attacker, pd * Config.killRate * dt / boost / healFactor(b.force[.monk] ?? 0), from: b.force)
         for (t, n) in lost { b.force[t] = max(0, (b.force[t] ?? 0) - n) }
         let converted = mindControl(&b, dt)
-        if converted > 0 { events.append(.mindControl(by: b.defender, count: converted)) }
+        if converted > 0 { events.append(.mindControl(by: b.defender, at: b.defender, count: converted)) }
+        let taken = attackMindControl(&b, dt)
+        if taken > 0 { events.append(.mindControl(by: b.attacker, at: b.defender, count: taken)) }
         let home = homeArmy(b.defender)
         let defenders = Double(home.values.reduce(0, +))
         let defHeal = healFactor(Double(home[.monk] ?? 0))

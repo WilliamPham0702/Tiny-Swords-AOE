@@ -914,6 +914,68 @@ final class WorldMapTests: XCTestCase {
         }
     }
 
+    /// Tiên Tri đi trong đoàn quân đánh thôi miên lính thủ: lính thủ chuyển sang đoàn quân bên đánh, tốn dân bên đánh.
+    func testAttackingProphetsConvertDefenders() {
+        let match = createMatch(seed: 7, playable: playableCountries.map(\.code))
+        let me = match.viewer
+        let foe = match.countries.map(\.code).first { $0 != me }!
+        let flow = MatchFlow(setup: match, travelTiles: { _, _ in 4 }, rand: Mulberry32(1))
+        flow.economy[me]!.warriors = 30
+        flow.economy[me]!.prophets = 5
+        flow.economy[me]!.workers = 30
+        flow.economy[foe]!.warriors = 40
+        flow.setStance(me, .attack, target: foe)
+        var taken = 0
+        var fromDefender = 0
+        for _ in 0..<4000 {
+            let workers = flow.economy[me]!.workers
+            for e in flow.advance(0.25) {
+                if case let .mindControl(by, at, count) = e {
+                    if by == me {
+                        XCTAssertEqual(at, foe)
+                        taken += count
+                        // Bên đánh trả một dân cho mỗi lính bị thôi miên.
+                        XCTAssertLessThan(flow.economy[me]!.workers, workers)
+                    }
+                    if by == foe { fromDefender += count }
+                }
+            }
+            if flow.battle == nil && taken > 0 { break }
+        }
+        XCTAssertGreaterThanOrEqual(taken, 3)
+        XCTAssertEqual(fromDefender, 0)
+    }
+
+    /// Tiên Tri bên thủ thôi miên lính đánh: lính đó rời kho bên đánh (không bị đếm ở cả hai nước).
+    func testDefendingProphetsTakeSoldiersOutOfAttacker() {
+        let match = createMatch(seed: 7, playable: playableCountries.map(\.code))
+        let me = match.viewer
+        let foe = match.countries.map(\.code).first { $0 != me }!
+        let flow = MatchFlow(setup: match, travelTiles: { _, _ in 4 }, rand: Mulberry32(1))
+        flow.economy[me]!.warriors = 40
+        flow.economy[foe]!.warriors = 3
+        flow.economy[foe]!.prophets = 10
+        flow.economy[foe]!.workers = 30
+        flow.setStance(me, .attack, target: foe)
+        var converted = 0
+        var maxHome = 0
+        for _ in 0..<4000 {
+            for e in flow.advance(0.25) {
+                if case let .mindControl(by, at, count) = e, by == foe {
+                    XCTAssertEqual(at, foe)
+                    converted += count
+                }
+            }
+            if let b = flow.battle, b.attacker == me, b.fighting {
+                maxHome = max(maxHome, flow.homeArmy(me).values.reduce(0, +))
+            }
+            if flow.battle == nil && converted > 0 { break }
+        }
+        XCTAssertGreaterThanOrEqual(converted, 5)
+        // Toàn bộ lính bên đánh đi trận; chỉ còn sai số làm tròn, không có lính "về nhà" do bị thôi miên.
+        XCTAssertLessThanOrEqual(maxHome, SoldierType.allCases.count)
+    }
+
     /// Lưu ván rồi mở lại: trạng thái phải khớp, và chạy tiếp hai bên ra cùng kết quả.
     func testSnapshotRestoresAndContinuesIdentically() throws {
         let match = createMatch(seed: 99, playable: playableCountries.map(\.code))
