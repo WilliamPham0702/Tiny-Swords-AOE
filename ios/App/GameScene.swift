@@ -1005,6 +1005,24 @@ final class GameScene: SKScene {
         }
     }
 
+    /// Cắm cờ trên bản đồ thế giới: lính đang chọn đi tới nước `code`.
+    /// Nước địch: đánh nước đó (giết Vua, phá nhà chính). Thuộc địa của mình: lính ở thủ đô sang đứng bảo vệ.
+    func plantFlag(_ code: String, at p: CGPoint) -> String? {
+        guard let m = match, let flow, let types = pickedTypes, flow.alive.contains(m.viewer) else { return nil }
+        if code == m.viewer { return "🚩 Đây là nước của bạn, chạm nước khác hoặc thuộc địa" }
+        guard flow.alive.contains(code) else { return "🚩 Nước này không có trong ván hoặc đã bị diệt" }
+        if flow.colonyOf[code] == m.viewer {
+            let moved = flow.stationGarrison(code, types: types)
+            let n = moved.values.reduce(0, +)
+            guard n > 0 else { return "🚩 Thủ đô không còn lính loại này để đưa sang \(countryName(code))" }
+            overview.plantFlag(at: p)
+            pushHUD()
+            return "🚩 \(n) lính sang đứng bảo vệ thuộc địa \(countryName(code))"
+        }
+        overview.plantFlag(at: p)
+        return setStance(.attack, target: code, useSelected: true)
+    }
+
     /// Gửi 1/3 lính sang bảo vệ nước `code` (nil = gọi về).
     func protect(_ code: String?) -> String? {
         guard let m = match, let flow, flow.alive.contains(m.viewer) else { return nil }
@@ -1265,6 +1283,14 @@ final class GameScene: SKScene {
     /// Một lần chạm (không kéo) tại điểm `vp` trên màn hình. Tách riêng để bài thử `-demo monkey` gọi được.
     func tap(at vp: CGPoint) {
         let sp = convertPoint(fromView: vp)
+        // Bản đồ thế giới, đang chọn lính: chạm một nước để cắm cờ.
+        if space == "europe", pickedTypes != nil, let m = match, flow?.alive.contains(m.viewer) == true {
+            let p = overview.root.convert(sp, from: self)
+            let c = Int(floor(p.x / OverviewView.px)), r = Int(floor(-p.y / OverviewView.px))
+            guard let code = overview.map.code(at: c, r) else { onFlash?("🚩 Chạm vào một nước để cắm cờ"); return }
+            if let msg = plantFlag(code, at: p) { onFlash?(msg) }
+            return
+        }
         // Chạm (không kéo) khi đang chọn lính, trên bản đồ nước bạn: lính đi tới chỗ chạm.
         if let p = pick, let m = match, space == m.viewer,
            flow?.alive.contains(m.viewer) == true, let lv = locals[m.viewer] {
