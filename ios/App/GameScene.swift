@@ -502,7 +502,7 @@ final class GameScene: SKScene {
     private func handle(_ e: FlowEvent) {
         switch e {
         case let .mindControl(by, at, count):
-            locals[at]?.mindWave(count: count)
+            locals[at]?.mindWave(count: count, ours: by == at)
             onFlash?("🔮 Tiên Tri \(countryName(by)) thôi miên \(count) lính địch")
         case .war:
             onFlash?("Hết giờ chuẩn bị · Chiến tranh bắt đầu!")

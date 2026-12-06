@@ -1457,7 +1457,14 @@ final class LocalView {
             // Lính đang rời nước đi đánh không tính là lính ở nhà.
             var have = sim.soldiers.filter { $0.type == t && $0.leaving == nil }.count
             while have < want {
-                sim.addSoldier(t, stars: level, at: town.flatMap { doorFor(t, $0) })
+                if pendingCharm > 0 {
+                    // Lính vừa bị Tiên Tri nước này thôi miên: hiện ngay ở chỗ quân địch, dáng tím.
+                    pendingCharm -= 1
+                    let u = sim.addSoldier(t, stars: level, at: charmSpot())
+                    u.charmed = Self.charmSeconds
+                } else {
+                    sim.addSoldier(t, stars: level, at: town.flatMap { doorFor(t, $0) })
+                }
                 have += 1
             }
             while have > want { sim.removeSoldier(t); have -= 1 }
@@ -1480,8 +1487,48 @@ final class LocalView {
     /// Đường hành quân trên bản đồ nước: nét đứt từ thủ đô tới mép bản đồ phía địch, lính đi theo đường đó.
     private var roadNodes: [SKNode] = []
 
+    /// Lính vừa bị Tiên Tri nước này thôi miên, chờ `setSoldiers` thêm vào (vẽ tím ở chỗ quân địch).
+    private var pendingCharm = 0
+    static let charmSeconds = 20.0
+
+    /// Chỗ lính bị thôi miên hiện ra: giữa đoàn quân địch đang đánh; không có trận thì trước cổng thành.
+    private func charmSpot() -> Pt? {
+        guard let b = fight, !b.pos.isEmpty else { return nil }
+        let p = b.pos[Int.random(in: 0..<b.pos.count)]
+        let c = Int(p.x / 64), r = Int(p.y / 64)
+        guard c >= 0, r >= 0, c < map.cols, r < map.rows, map.walkable(c, r) else { return nil }
+        return Pt(Double(p.x) / 64, Double(p.y) / 64)
+    }
+
+    /// Tiên Tri bên đánh thôi miên lính nước này: vài lính tím bước ra từ cổng, đi sang đoàn quân địch rồi nhập vào.
+    private func charmedLeave(count: Int) {
+        guard let b = fight else { return }
+        let goal = b.pos.first ?? b.entry
+        let gate = CGPoint(x: castlePos.x, y: castlePos.y + 90)
+        for i in 0..<min(count, 6) {
+            let t = LocalView.armyTypes[i % LocalView.armyTypes.count]
+            let s = soldierSprite(b.attackerColor, t, "run", at: CGPoint(x: gate.x + CGFloat(i * 18 - 45), y: gate.y))
+            s.isHidden = false
+            s.color = SKColor(rgb: 0xB66DFF)
+            s.colorBlendFactor = 0.5
+            s.zPosition = 800
+            let mark = SKLabelNode(text: "🌀")
+            mark.fontSize = 20
+            mark.verticalAlignmentMode = .center
+            mark.position = CGPoint(x: 0, y: 70)
+            mark.run(.repeatForever(.rotate(byAngle: -.pi * 2, duration: 1.4)))
+            s.addChild(mark)
+            if goal.x < gate.x { s.xScale = -abs(s.xScale) }
+            s.run(.sequence([.wait(forDuration: Double(i) * 0.15),
+                             .move(to: pt(goal.x + CGFloat.random(in: -30...30), goal.y + CGFloat.random(in: -20...20)), duration: 2.2),
+                             .fadeOut(withDuration: 0.6), .removeFromParent()]))
+        }
+    }
+
     /// Tiên Tri thôi miên: vòng sáng tím toả ra ở thủ đô, số lính bị thôi miên hiện trên đầu.
-    func mindWave(count: Int) {
+    /// `ours`: Tiên Tri của nước này kéo lính địch sang (lính mới vẽ tím); false: Tiên Tri địch kéo lính nước này đi.
+    func mindWave(count: Int, ours: Bool = true) {
+        if ours { pendingCharm += count } else { charmedLeave(count: count) }
         let ring = SKShapeNode(circleOfRadius: 40)
         ring.strokeColor = SKColor(rgb: 0xB66DFF)
         ring.lineWidth = 8
@@ -1791,8 +1838,18 @@ final class LocalView {
             n.node.addChild(flake)
             flake.run(.repeatForever(.sequence([.rotate(byAngle: .pi / 6, duration: 0.6), .rotate(byAngle: -.pi / 6, duration: 0.6)])))
         }
-        n.sprite.color = SKColor(red: 0.55, green: 0.9, blue: 1, alpha: 1)
-        n.sprite.colorBlendFactor = u.frozen > 0 ? 0.55 : 0
+        if u.frozen > 0 {
+            n.sprite.color = SKColor(red: 0.55, green: 0.9, blue: 1, alpha: 1)
+            n.sprite.colorBlendFactor = 0.55
+        } else if u.charmed > 0 {
+            // Bị thôi miên: tím nhấp nháy, nhạt dần trong 3 giây cuối.
+            n.sprite.color = SKColor(rgb: 0xB66DFF)
+            let pulse = 0.4 + 0.15 * sin(u.charmed * 5)
+            n.sprite.colorBlendFactor = CGFloat(pulse * min(1, u.charmed / 3))
+        } else {
+            n.sprite.colorBlendFactor = 0
+        }
+        n.charmMark.isHidden = !(u.charmed > 0 && !dead)
         if dead { return }
         if n.animKey != key {
             n.animKey = key
@@ -1835,6 +1892,7 @@ final class LocalView {
         n.stars.position = CGPoint(x: 0, y: u.type == .lancer ? 50 : 46)
         n.prophetMark.isHidden = !(u.kind == .soldier && u.type == .prophet)
         n.prophetMark.position = CGPoint(x: 0, y: n.stars.isHidden ? 48 : 64)
+        n.charmMark.position = CGPoint(x: n.prophetMark.isHidden ? 0 : 18, y: n.stars.isHidden ? 52 : 68)
     }
 
     // MARK: - Hiệu ứng đánh nhau
@@ -2732,6 +2790,8 @@ final class UnitNode {
     let stars = SKSpriteNode()
     /// Dấu ⭐️ trên đầu Tiên Tri (hình Tu sĩ, để nhận ra).
     let prophetMark = SKLabelNode(text: "⭐️")
+    /// Dấu 🌀 trên đầu lính vừa bị Tiên Tri thôi miên sang phe này.
+    let charmMark = SKLabelNode(text: "🌀")
     var starCount = 0
     /// Đồ đang vác (đá, thịt).
     let load = SKSpriteNode()
@@ -2764,6 +2824,12 @@ final class UnitNode {
         prophetMark.zPosition = 50
         prophetMark.isHidden = true
         node.addChild(prophetMark)
+        charmMark.fontSize = 18
+        charmMark.verticalAlignmentMode = .center
+        charmMark.zPosition = 51
+        charmMark.isHidden = true
+        charmMark.run(.repeatForever(.rotate(byAngle: -.pi * 2, duration: 1.4)))
+        node.addChild(charmMark)
         load.zPosition = 48
         load.isHidden = true
         node.addChild(load)
