@@ -298,6 +298,39 @@ final class GameRulesTests: XCTestCase {
         XCTAssertEqual(flow.stance(me), .patrol)
     }
 
+    /// Đánh bại Goblin: đúng lúc có sự kiện, tài nguyên của nước thắng tăng đủ phần thưởng (kể cả khi có nhà kho, nước thắng là nước máy).
+    func testGoblinRewardReachesWinner() {
+        for viewerWins in [true, false] {
+            let match = createMatch(seed: 7, playable: playableCountries.map(\.code))
+            let g = match.goblin!
+            let me = match.viewer
+            let winner = viewerWins ? me : match.countries.map(\.code).first { $0 != me && $0 != g }!
+            let flow = MatchFlow(setup: match, travelTiles: { _, _ in 4 }, rand: Mulberry32(1))
+            flow.grant(winner, wood: 3000, meat: 3000, gold: 1000, stone: 1000)
+            flow.perform(winner, .build(.storage))
+            flow.economy[g]!.warriors = 2
+            flow.economy[winner]!.warriors = 40
+            flow.setStance(winner, .attack, target: g)
+            var prev = flow.economy[winner]!
+            var fellAt: (before: Economy, after: Economy)?
+            for _ in 0..<4000 where fellAt == nil {
+                for e in flow.advance(0.25) {
+                    if case .goblinFell = e { fellAt = (prev, flow.economy[winner]!) }
+                }
+                prev = flow.economy[winner]!
+            }
+            guard let f = fellAt else { XCTFail("Goblin không bị đánh bại (viewerWins=\(viewerWins))"); continue }
+            XCTAssertGreaterThanOrEqual(f.after.wood - f.before.wood, Config.goblinRewardWood - 200, "gỗ viewerWins=\(viewerWins)")
+            XCTAssertGreaterThanOrEqual(f.after.meat - f.before.meat, Config.goblinRewardMeat - 200, "thịt viewerWins=\(viewerWins)")
+            XCTAssertGreaterThanOrEqual(f.after.gold - f.before.gold, Config.goblinRewardGold - 200, "vàng viewerWins=\(viewerWins)")
+            XCTAssertGreaterThanOrEqual(f.after.stone - f.before.stone, Config.goblinRewardStone - 200, "đá viewerWins=\(viewerWins)")
+            // Chạy tiếp vài giây: tài nguyên không biến mất.
+            let afterWood = flow.economy[winner]!.wood
+            for _ in 0..<40 { flow.advance(0.25) }
+            XCTAssertGreaterThanOrEqual(flow.economy[winner]!.wood, afterWood - 600, "gỗ sau đó viewerWins=\(viewerWins)")
+        }
+    }
+
     /// Toán quái Goblin đi cướp phá: giết được lính nào thì nước Goblin thêm 1 quái.
     func testGoblinBandsKillAndGrow() {
         let match = createMatch(seed: 7, playable: playableCountries.map(\.code))

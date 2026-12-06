@@ -940,6 +940,26 @@ final class GameScene: SKScene {
         return (Double(q.col - p.col), Double(q.row - p.row))
     }
 
+    /// Lính đi giữa thủ đô và thuộc địa như kéo quân: đi bộ ra mép bản đồ nước đi, đoàn quân hành quân trên bản đồ
+    /// thế giới (nếu đang rảnh), rồi vào từ mép bản đồ nước đến và đi vào thành.
+    private func moveTroops(_ force: [SoldierType: Int], from: String, to: String) {
+        let link = linked(from, to)
+        locals[from]?.sendHome(force, toward: link ? capitalDir(from, to) : nil)
+        locals[to]?.arrive(force, from: link ? capitalDir(to, from) : nil)
+        // Đoàn quân trên bản đồ thế giới (một đoàn một lúc: đang có trận hoặc đoàn khác thì bỏ qua hình).
+        guard flow?.battle == nil, returnElapsed == nil, armyPath.isEmpty,
+              let color = match?.country(colonyOwnerForColor(from, to))?.color else { return }
+        let path = pathBetween(from, to)
+        guard path.count > 1 else { return }
+        overview.beginMarch(color, path, force: force)
+        returnElapsed = 0
+    }
+
+    /// Màu đoàn quân: màu nước chủ (thủ đô) của cặp thủ đô - thuộc địa.
+    private func colonyOwnerForColor(_ a: String, _ b: String) -> String {
+        flow?.colonyOf[a] ?? flow?.colonyOf[b] ?? a
+    }
+
     /// Gọi lính đóng ở thuộc địa đang xem về thủ đô: lính đi bộ ra mép bản đồ thuộc địa phía thủ đô,
     /// rồi vào từ mép bản đồ thủ đô phía thuộc địa và đi về thành.
     func recallColonyTroops() -> String? {
@@ -947,9 +967,7 @@ final class GameScene: SKScene {
         let moved = flow.recallGarrison(c)
         let n = moved.values.reduce(0, +)
         guard n > 0 else { return "\(countryName(c)) không có lính đóng" }
-        let link = linked(c, owner)
-        locals[c]?.sendHome(moved, toward: link ? capitalDir(c, owner) : nil)
-        locals[owner]?.arrive(moved, from: link ? capitalDir(owner, c) : nil)
+        moveTroops(moved, from: c, to: owner)
         pushHUD()
         return "🏃 \(n) lính từ \(countryName(c)) đi bộ về thủ đô \(countryName(owner))"
     }
@@ -1016,6 +1034,7 @@ final class GameScene: SKScene {
             let n = moved.values.reduce(0, +)
             guard n > 0 else { return "🚩 Thủ đô không còn lính loại này để đưa sang \(countryName(code))" }
             overview.plantFlag(at: p)
+            moveTroops(moved, from: m.viewer, to: code)
             pushHUD()
             return "🚩 \(n) lính sang đứng bảo vệ thuộc địa \(countryName(code))"
         }

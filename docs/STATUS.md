@@ -119,6 +119,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 | 0.15.27 | AOE | Gọi lính thuộc địa về thủ đô: đang xem thuộc địa của mình, menu lính có nút "🏠 Về thủ đô (N)"; lính đi bộ ra mép bản đồ thuộc địa phía thủ đô rồi vào từ mép bản đồ thủ đô và đi về thành. Lính đóng ở thuộc địa được lưu vào file lưu ván |
 | 0.15.28 | AOE | Giao diện: thanh trên cùng gọn một dòng (gỗ, thịt, vàng, đá, dân, lính, 💥/🤖, đồng hồ); khôi phục nút 🏡 về nước mình ở thanh dưới; chạm nhà chính lại mở bảng nâng cấp kèm thống kê quốc gia (tài nguyên, dân, lính, số nhà, thuộc địa) và nút "🏘️ Nhà đã xây" mở danh sách nhà. Thêm `MatchFlow.stationGarrison` (đưa lính từ thủ đô sang đóng ở thuộc địa, chuẩn bị cho cắm cờ) |
 | 0.15.29 | AOE | Cắm cờ trên bản đồ thế giới: chọn lính (Quân 🗡️) rồi chạm một nước trên bản đồ thế giới. Nước địch: cắm cờ 🚩 và đánh nước đó bằng đúng loại lính đã chọn (như Tấn công). Thuộc địa của mình: lính loại đã chọn đang ở thủ đô sang đóng ở thuộc địa để bảo vệ |
+| 0.15.30 | AOE | Lính đi giữa thủ đô và thuộc địa (gọi về, cắm cờ bảo vệ) đi như kéo quân: ra mép bản đồ nước đi, đoàn quân hành quân trên bản đồ thế giới, vào từ mép bản đồ nước đến. Thêm test phần thưởng đánh bại Goblin tới đúng nước thắng (viewer và nước máy, có nhà kho) để tìm lỗi "báo nhận 10000 mà không cộng" |
 
 ## 6. Luật game đã chốt
 
