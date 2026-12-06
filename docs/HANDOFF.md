@@ -2,7 +2,7 @@
 
 Dành cho bất kỳ ai (người hoặc AI) làm tiếp dự án. Đọc file này trước, rồi `docs/STATUS.md` (luật game và lịch sử phiên bản). `docs/PLAN.md` chủ yếu là lịch sử thời bản web/TikTok LIVE, đã cũ.
 
-Cập nhật lần cuối: 05/12/2026. Phiên bản mới nhất trên `AOE`: **0.15.28**.
+Cập nhật lần cuối: 05/12/2026. Phiên bản mới nhất trên `AOE`: **0.15.29**.
 
 ## 1. Dự án là gì
 
@@ -84,7 +84,7 @@ Cập nhật lần cuối: 05/12/2026. Phiên bản mới nhất trên `AOE`: **
 - Hình lính bị thôi miên (tím, 🌀); test cạn kiệt `testTreeFallsAfterFourChops`, `testMinesAndFarmsRunOut`, `testSheepHerdRunsOut` (v0.15.26).
 - Gọi lính thuộc địa về thủ đô (nút trong menu lính khi xem thuộc địa), `MatchFlow.recallGarrison`; lính đóng ở thuộc địa được lưu (v0.15.27).
 - Thanh trên một dòng, nút 🏡, bảng nhà chính có thống kê và nút "Nhà đã xây" (v0.15.28).
-- **Còn mở (yêu cầu người dùng):** cắm cờ trên bản đồ thế giới: chọn lính rồi chạm bất kỳ nước nào để cắm cờ, lính đi tới đó; nước địch thì đánh quanh đó, thuộc địa của mình thì đứng bảo vệ. Đã có `stationGarrison` ở GameCore; chưa có giao diện.
+- Cắm cờ trên bản đồ thế giới (v0.15.29). **Còn mở:** cờ mới chọn theo nước, chưa chọn điểm cụ thể để đánh quanh cờ; lính chưa hiện đi bộ ra từ thủ đô sang thuộc địa khi cắm cờ bảo vệ.
 - Cạn kiệt cây rừng, mỏ, ruộng, cừu.
 - Đường hành quân trên bản đồ thế giới.
 

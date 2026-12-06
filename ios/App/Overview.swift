@@ -137,6 +137,24 @@ final class OverviewView {
         return CGPoint(x: CGFloat(p.x) * OverviewView.px, y: -CGFloat(p.y) * OverviewView.px)
     }
 
+    private var flagNode: SKLabelNode?
+
+    /// Cắm cờ 🚩 tại điểm cảnh `p` (chỉ giữ một cờ; cờ vẫy và tự tắt sau 30 giây).
+    func plantFlag(at p: CGPoint) {
+        flagNode?.removeFromParent()
+        let f = SKLabelNode(text: "🚩")
+        f.fontSize = 34
+        f.verticalAlignmentMode = .bottom
+        f.horizontalAlignmentMode = .left
+        f.position = p
+        f.zPosition = 60
+        f.setScale(0.1)
+        f.run(.sequence([.scale(to: 1.3, duration: 0.18), .scale(to: 1, duration: 0.1)]))
+        f.run(.sequence([.wait(forDuration: 30), .fadeOut(withDuration: 1), .removeFromParent()]))
+        root.addChild(f)
+        flagNode = f
+    }
+
     /// Kinh độ, vĩ độ của một điểm cảnh.
     func lonLat(_ p: CGPoint) -> (lon: Double, lat: Double) {
         map.lonLat(x: Double(p.x / OverviewView.px), y: Double(-p.y / OverviewView.px))
