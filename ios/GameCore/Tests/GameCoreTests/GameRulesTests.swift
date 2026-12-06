@@ -979,6 +979,19 @@ final class WorldMapTests: XCTestCase {
             let stood = (flow.stationed(me)[t] ?? 0) + (flow.stationed(foe)[t] ?? 0)
             XCTAssertEqual(stood, flow.economy[me]?.count(t) ?? 0)
         }
+        // Lưu rồi mở lại: lính đóng ở thuộc địa vẫn ở đó.
+        let snap = flow.snapshot()
+        let back = MatchFlow(restoring: snap, travelTiles: { _, _ in 4 })
+        XCTAssertEqual(back.stationed(foe), flow.stationed(foe))
+        // Gọi lính thuộc địa về thủ đô: thuộc địa trống, thủ đô đứng đủ cả kho, tổng không đổi.
+        let total = flow.economy[me]?.soldiers ?? 0
+        let away = flow.stationed(foe).values.reduce(0, +)
+        let moved = flow.recallGarrison(foe)
+        XCTAssertEqual(moved.values.reduce(0, +), away)
+        XCTAssertEqual(flow.stationed(foe).values.reduce(0, +), 0)
+        XCTAssertEqual(flow.stationed(me).values.reduce(0, +), total)
+        XCTAssertEqual(flow.economy[me]?.soldiers, total)
+        XCTAssertTrue(flow.recallGarrison(me).isEmpty, "thủ đô không phải thuộc địa")
     }
 
     /// Tiên Tri đi trong đoàn quân đánh thôi miên lính thủ: lính thủ chuyển sang đoàn quân bên đánh, tốn dân bên đánh.

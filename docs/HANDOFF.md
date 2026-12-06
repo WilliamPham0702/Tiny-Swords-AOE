@@ -2,7 +2,7 @@
 
 Dành cho bất kỳ ai (người hoặc AI) làm tiếp dự án. Đọc file này trước, rồi `docs/STATUS.md` (luật game và lịch sử phiên bản). `docs/PLAN.md` chủ yếu là lịch sử thời bản web/TikTok LIVE, đã cũ.
 
-Cập nhật lần cuối: 05/12/2026. Phiên bản mới nhất trên `AOE`: **0.15.26**.
+Cập nhật lần cuối: 05/12/2026. Phiên bản mới nhất trên `AOE`: **0.15.27**.
 
 ## 1. Dự án là gì
 
@@ -82,11 +82,13 @@ Cập nhật lần cuối: 05/12/2026. Phiên bản mới nhất trên `AOE`: **
 - Lính đóng ở thuộc địa (v0.15.23). Bảng xây theo thuộc địa đang chọn (v0.15.24).
 - Tiên Tri bên đánh thôi miên lính thủ; lính bị thôi miên rời hẳn kho nước cũ (v0.15.25).
 - Hình lính bị thôi miên (tím, 🌀); test cạn kiệt `testTreeFallsAfterFourChops`, `testMinesAndFarmsRunOut`, `testSheepHerdRunsOut` (v0.15.26).
+- Gọi lính thuộc địa về thủ đô (nút trong menu lính khi xem thuộc địa), `MatchFlow.recallGarrison`; lính đóng ở thuộc địa được lưu (v0.15.27).
 - Cạn kiệt cây rừng, mỏ, ruộng, cừu.
 - Đường hành quân trên bản đồ thế giới.
 
 Còn mở:
-- Lính đóng ở thuộc địa chưa đi bộ về thủ đô trên bản đồ.
+- Khi đi đánh, lính đóng ở thuộc địa được huy động (tính vào quân) nhưng trên bản đồ thuộc địa vẫn đứng yên, chưa đi ra mép.
+- Bot (nước máy có thuộc địa) chưa tự gọi lính thuộc địa về khi thủ đô bị đánh.
 - **Chưa kiểm tra trên máy thật.** Hình ảnh và cảm giác chơi chưa được xác nhận.
 
 ## 7. Cách bắt đầu một phiên làm việc mới

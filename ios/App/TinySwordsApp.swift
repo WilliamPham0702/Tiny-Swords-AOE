@@ -103,6 +103,7 @@ final class GameModel: ObservableObject {
 
     func select(_ p: ArmyPick?) { scene.select(p) }
     func gift() { if let msg = scene.gift() { flash(msg) } }
+    func recallColony() { if let msg = scene.recallColonyTroops() { flash(msg) } }
     func demolish(_ id: Int) {
         if let msg = scene.demolish(id) { flash(msg) }
         upgrade = nil
@@ -829,6 +830,13 @@ struct ArmyBar: View {
         // Xếp dọc: cột chọn quân sát mép trái (ngay trên nút thanh kiếm), bên cạnh là lệnh của quân đang chọn.
         HStack(alignment: .bottom, spacing: 8) {
             VStack(spacing: 5) {
+                // Đang xem thuộc địa của mình có lính đóng: gọi hết về thủ đô.
+                if h.garrisonHere > 0 {
+                    Button { model.recallColony() } label: {
+                        Text("🏠 Về thủ đô (\(h.garrisonHere))").font(.system(size: 11, weight: .heavy, design: .rounded)).outlined()
+                    }
+                    .buttonStyle(GameButtonStyle())
+                }
                 chip(.all, count: h.army.reduce(0, +), enabled: h.army.reduce(0, +) > 0 || h.kingAlive) {
                     VStack(spacing: 0) {
                         PixelIcon(image: Art.icon(5), size: 22)

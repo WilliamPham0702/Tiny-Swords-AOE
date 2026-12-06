@@ -1484,6 +1484,22 @@ final class LocalView {
         }
     }
 
+    /// Lính đóng ở thuộc địa về thủ đô: đi bộ ra mép bản đồ phía thủ đô (đường nét đứt mờ dần sau vài giây).
+    func sendHome(_ force: [SoldierType: Int], toward dir: (Double, Double)?) {
+        dispatch(force: force, toward: dir)
+        let roads = roadNodes
+        roadNodes = []
+        for r in roads { r.run(.sequence([.wait(forDuration: 6), .fadeOut(withDuration: 1.5), .removeFromParent()])) }
+    }
+
+    /// Lính từ thuộc địa về tới thủ đô: vào từ mép bản đồ phía thuộc địa rồi đi bộ về thành.
+    func arrive(_ force: [SoldierType: Int], from dir: (Double, Double)?) {
+        let p = exitPoint(dir)
+        for t in SoldierType.allCases where (force[t] ?? 0) > 0 {
+            sim.recall(t, count: force[t] ?? 0, from: p, stars: unitLevelsDrawn[t] ?? 1)
+        }
+    }
+
     /// Đường hành quân trên bản đồ nước: nét đứt từ thủ đô tới mép bản đồ phía địch, lính đi theo đường đó.
     private var roadNodes: [SKNode] = []
 

@@ -503,6 +503,16 @@ public final class MatchFlow {
         }
     }
 
+    /// Gọi toàn bộ lính đóng ở thuộc địa `colony` về thủ đô nước chính (lính vẫn trong kho chung, chỉ đổi chỗ đứng).
+    /// Trả về số lính theo loại đã gọi về; rỗng nếu không phải thuộc địa hoặc không có lính.
+    @discardableResult
+    public func recallGarrison(_ colony: String) -> [SoldierType: Int] {
+        guard colonyOf[colony] != nil, let g = garrison[colony] else { return [:] }
+        let moved = g.filter { $0.value > 0 }
+        garrison[colony] = [:]
+        return moved
+    }
+
     /// Vua nước này đang dẫn quân đi đánh.
     public func kingAway(_ code: String) -> Bool { battle.map { $0.attacker == code && $0.kingLeads } ?? false }
 
@@ -1258,6 +1268,8 @@ public struct MatchSnapshot: Codable, Sendable {
     public var attackBuilding: [String: Int]? = nil
     /// Thuộc địa (file lưu cũ không có).
     public var colonyOf: [String: String]? = nil
+    /// Lính đóng ở thuộc địa (file lưu cũ không có).
+    public var garrison: [String: [SoldierType: Int]]? = nil
 }
 
 extension MatchFlow {
@@ -1271,6 +1283,7 @@ extension MatchFlow {
                       speeds: speeds, rng: rand.state)
         s.attackBuilding = attackBuilding
         s.colonyOf = colonyOf
+        s.garrison = garrison
         return s
     }
 
@@ -1306,5 +1319,6 @@ extension MatchFlow {
         speeds = s.speeds
         attackBuilding = s.attackBuilding ?? [:]
         colonyOf = s.colonyOf ?? [:]
+        garrison = s.garrison ?? [:]
     }
 }

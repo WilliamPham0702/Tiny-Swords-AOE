@@ -119,6 +119,8 @@ struct HUDSnapshot: Equatable {
     var villagersSent = false
     var pick: ArmyPick?
     var canCommand = false
+    /// Đang xem thuộc địa của mình: số lính đóng ở đó (để hiện nút gọi về thủ đô).
+    var garrisonHere = 0
     var myTeam = TeamColor.blue
     var onOwnMap = false
     /// Mức zoom đang xem: 0 Bản đồ vùng game, 1 Quốc gia, 2 Vùng đất 5 nước, 3 Châu lục, 4 Toàn thế giới.
@@ -929,6 +931,26 @@ final class GameScene: SKScene {
     }
 
     /// Quà thử nghiệm: +1000 gỗ, +1000 thịt, +500 vàng, +500 đá cho nước bạn.
+    /// Hướng từ thủ đô nước `a` tới thủ đô nước `b` trên bản đồ châu Âu.
+    private func capitalDir(_ a: String, _ b: String) -> (Double, Double)? {
+        guard let p = europe.info(a)?.capital, let q = europe.info(b)?.capital else { return nil }
+        return (Double(q.col - p.col), Double(q.row - p.row))
+    }
+
+    /// Gọi lính đóng ở thuộc địa đang xem về thủ đô: lính đi bộ ra mép bản đồ thuộc địa phía thủ đô,
+    /// rồi vào từ mép bản đồ thủ đô phía thuộc địa và đi về thành.
+    func recallColonyTroops() -> String? {
+        guard let m = match, let flow, let c = buildTarget, c != m.viewer, let owner = flow.colonyOf[c] else { return nil }
+        let moved = flow.recallGarrison(c)
+        let n = moved.values.reduce(0, +)
+        guard n > 0 else { return "\(countryName(c)) không có lính đóng" }
+        let link = linked(c, owner)
+        locals[c]?.sendHome(moved, toward: link ? capitalDir(c, owner) : nil)
+        locals[owner]?.arrive(moved, from: link ? capitalDir(owner, c) : nil)
+        pushHUD()
+        return "🏃 \(n) lính từ \(countryName(c)) đi bộ về thủ đô \(countryName(owner))"
+    }
+
     func gift() -> String? {
         guard let m = match, let flow, flow.alive.contains(m.viewer) else { return nil }
         flow.grant(m.viewer, wood: 1000, meat: 1000, gold: 500, stone: 500)
@@ -1418,6 +1440,7 @@ final class GameScene: SKScene {
         h.pick = pick
         h.canCommand = flow.alive.contains(me) && flow.phase != .over
         h.onOwnMap = space == me
+        h.garrisonHere = buildTarget.map { $0 == me ? 0 : flow.stationed($0).values.reduce(0, +) } ?? 0
         h.zoom = zoomLevel
         h.dots = m.countries.compactMap { mc in
             europe.info(mc.code).map { MiniDot(code: mc.code, col: Double($0.capital.col), row: Double($0.capital.row), color: mc.color.rgb,
