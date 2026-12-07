@@ -184,6 +184,8 @@ public enum Kingdom {
     public static let survivors = 0.65
     /// Sức chứa mỗi cấp nhà kho (tổng 4 loại tài nguyên).
     public static let storePerLevel = 2000
+    /// Sửa nhà sập tốn bấy nhiêu phần tổng giá xây.
+    public static let repairFraction = 0.5
 }
 
 /// Tài nguyên dạng số thực (kho chứa, chiến lợi phẩm).
@@ -207,6 +209,21 @@ public struct Building: Sendable, Equatable, Identifiable, Codable {
     public let id: Int
     public let kind: BuildingKind
     public var level: Int
+    /// Nhà đã bị đánh sập: vẫn nằm đó (hình đổ nát), mất chức năng cho tới khi chủ sửa lại (tốn một phần giá).
+    public var ruined = false
+
+    enum CodingKeys: String, CodingKey { case id, kind, level, ruined }
+}
+
+extension Building {
+    /// Đọc được cả file lưu cũ (chưa có nhà sập).
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = try c.decode(Int.self, forKey: .id)
+        kind = try c.decode(BuildingKind.self, forKey: .kind)
+        level = try c.decode(Int.self, forKey: .level)
+        ruined = try c.decodeIfPresent(Bool.self, forKey: .ruined) ?? false
+    }
 }
 
 public enum BuildAction: Sendable, Equatable, Hashable {
@@ -234,6 +251,8 @@ public struct BuildOffer: Sendable, Equatable {
     /// Giá lên cấp kế tiếp (nil khi đã tối đa).
     public let cost: Cost?
     public let block: BuildBlock?
+    /// Nhà đang sập: hành động `.upgrade(id)` là sửa nhà (giá là một phần giá xây), không lên cấp.
+    public var ruined = false
 }
 
 /// Công trình và lính của một nước.
@@ -265,7 +284,8 @@ public struct Town: Sendable, Equatable, Codable {
         guard let i = buildings.firstIndex(where: { $0.id == id }), buildings[i].kind != .castle else { return nil }
         let b = buildings[i]
         var wood = 0, meat = 0
-        for l in 1...max(1, b.level) {
+        // Dọn nhà sập: không hoàn tiền (đã mất).
+        for l in 1...max(1, b.level) where !b.ruined {
             if let c = b.kind.cost(level: l) {
                 wood += c.wood
                 meat += c.meat
@@ -284,7 +304,7 @@ public struct Town: Sendable, Equatable, Codable {
 
     /// Sức chứa một nhà kho.
     public func storeCapacity(_ id: Int) -> Double {
-        guard let b = buildings.first(where: { $0.id == id && $0.kind == .storage }) else { return 0 }
+        guard let b = buildings.first(where: { $0.id == id && $0.kind == .storage && !$0.ruined }) else { return 0 }
         return Double(Kingdom.storePerLevel * b.level)
     }
 
@@ -337,13 +357,50 @@ public struct Town: Sendable, Equatable, Codable {
 
     /// Nhà kho bị đánh sập: mất nhà và toàn bộ tài nguyên trong kho. Trả về số tài nguyên bị cướp.
     mutating func destroy(_ id: Int) -> Stock? {
-        guard let i = buildings.firstIndex(where: { $0.id == id }), buildings[i].kind != .castle else { return nil }
+        guard let i = buildings.firstIndex(where: { $0.id == id }), buildings[i].kind != .castle, !buildings[i].ruined else { return nil }
         let loot = stored(id)
-        buildings.remove(at: i)
+        // Nhà sập không biến mất: đổi sang trạng thái sập, mất chức năng (kho trống, hàng chờ luyện lính mất).
+        buildings[i].ruined = true
         stores[id] = nil
         timers[id] = nil
         queues[id] = nil
         return loot
+    }
+
+    /// Giá sửa một nhà sập: một nửa tổng giá xây mọi cấp đã có.
+    public func repairCost(_ id: Int) -> Cost? {
+        guard let b = buildings.first(where: { $0.id == id }), b.ruined else { return nil }
+        var wood = 0, meat = 0, gold = 0, stone = 0
+        for l in 1...max(1, b.level) {
+            if let c = b.kind.cost(level: l) {
+                wood += c.wood; meat += c.meat; gold += c.gold; stone += c.stone
+            }
+        }
+        return Cost(wood, meat, gold: gold, stone: stone).scaled(Kingdom.repairFraction)
+    }
+
+    /// Số nhà còn dùng được (không tính nhà sập) của một loại.
+    public func activeCount(_ kind: BuildingKind) -> Int { buildings.filter { $0.kind == kind && !$0.ruined }.count }
+
+    /// Số nhà đang sập.
+    public var ruinedCount: Int { buildings.filter(\.ruined).count }
+
+    /// Nước bị chiếm thành thuộc địa: mang theo mọi nhà đã sập (chủ mới sửa dần), thành chính dựng lại cấp 1,
+    /// thêm 2 nhà dân mới để có dân làm việc như đầu ván. Kho, hàng chờ, cấp lính đặt lại.
+    func asColony() -> Town {
+        var t = self
+        t.buildings = buildings.map { b in
+            var n = b
+            if b.kind == .castle { n.level = 1 } else { n.ruined = true }
+            return n
+        }
+        t.timers = [:]
+        t.queues = [:]
+        t.stores = [:]
+        t.unitLevels = [:]
+        t.add(.house)
+        t.add(.house)
+        return t
     }
 
     mutating func raise(_ id: Int) {
@@ -354,7 +411,8 @@ public struct Town: Sendable, Equatable, Codable {
 
     public func count(_ kind: BuildingKind) -> Int { buildings.filter { $0.kind == kind }.count }
 
-    public func levels(_ kind: BuildingKind) -> Int { buildings.filter { $0.kind == kind }.reduce(0) { $0 + $1.level } }
+    /// Tổng cấp các nhà còn dùng được (nhà sập không tính).
+    public func levels(_ kind: BuildingKind) -> Int { buildings.filter { $0.kind == kind && !$0.ruined }.reduce(0) { $0 + $1.level } }
 
     public func maxCount(_ kind: BuildingKind) -> Int {
         switch kind {
@@ -392,7 +450,7 @@ public struct Town: Sendable, Equatable, Codable {
     /// Công trình luyện được loại lính này (đủ cấp).
     public func trainers(_ type: SoldierType) -> [Building] {
         if kingStars < type.needsCastleStars { return [] }
-        return buildings.filter { $0.kind == type.trainedAt && $0.level >= type.needsBuildingLevel }
+        return buildings.filter { $0.kind == type.trainedAt && $0.level >= type.needsBuildingLevel && !$0.ruined }
     }
 
     /// Mua được tối đa bao nhiêu lính loại này lúc này (theo chỗ trống, tiền, tối đa một lần).
@@ -435,12 +493,15 @@ public struct Town: Sendable, Equatable, Codable {
     public func offers(_ e: Economy, open: Bool = true) -> [BuildOffer] {
         var out: [BuildOffer] = []
         for b in buildings {
-            let cost = b.kind.cost(level: b.level + 1)
+            // Nhà sập: hành động là sửa nhà, tốn một nửa giá xây.
+            let cost = b.ruined ? repairCost(b.id) : b.kind.cost(level: b.level + 1)
             var block: BuildBlock?
             if !open { block = .closed }
             else if cost == nil { block = .maxed }
             else if !e.afford(cost!) { block = .resources }
-            out.append(BuildOffer(action: .upgrade(b.id), kind: b.kind, level: b.level, cost: cost, block: block))
+            var o = BuildOffer(action: .upgrade(b.id), kind: b.kind, level: b.level, cost: cost, block: block)
+            o.ruined = b.ruined
+            out.append(o)
         }
         // Loại chưa mở vẫn hiện (khóa) để người chơi biết lên cấp thành sẽ có.
         for k in BuildingKind.allCases where k != .castle && count(k) < max(maxCount(k), castleLevel < k.unlockCastle ? 1 : 0) {
@@ -470,7 +531,12 @@ public struct Town: Sendable, Equatable, Codable {
             add(kind)
             return buildings.last
         case let .upgrade(id):
-            raise(id)
+            if let i = buildings.firstIndex(where: { $0.id == id }), buildings[i].ruined {
+                // Sửa nhà sập: dựng lại đúng cấp cũ.
+                buildings[i].ruined = false
+            } else {
+                raise(id)
+            }
             return buildings.first { $0.id == id }
         }
     }
@@ -498,7 +564,7 @@ public struct Town: Sendable, Equatable, Codable {
     /// Luyện lính theo hàng chờ: mỗi công trình luyện lần lượt từng lính, cấp càng cao càng nhanh. `k` là hệ số Tốc độ.
     mutating func step(_ dt: Double, _ k: Double, _ e: inout Economy) {
         rebalanceQueues()
-        for b in buildings where b.kind.trains {
+        for b in buildings where b.kind.trains && !b.ruined {
             guard let q = queues[b.id], let type = q.first else {
                 timers[b.id] = 0
                 continue
@@ -525,7 +591,7 @@ public struct Town: Sendable, Equatable, Codable {
     /// Thời gian còn lại để luyện xong toàn bộ hàng chờ (giây game).
     public func queueSeconds(_ type: SoldierType? = nil) -> Double {
         var worst = 0.0
-        for b in buildings where b.kind.trains {
+        for b in buildings where b.kind.trains && !b.ruined {
             let q = queues[b.id] ?? []
             if q.isEmpty { continue }
             if let type, !q.contains(type) { continue }
@@ -551,6 +617,8 @@ public struct Town: Sendable, Equatable, Codable {
     /// Máy tự xây: mua món đầu tiên đủ tiền theo thứ tự ưu tiên, nhưng chừa tiền để lên cấp thành.
     func aiChoice(_ e: Economy) -> BuildAction? {
         let list = offers(e)
+        // Nhà sập sửa trước (rẻ hơn xây mới).
+        if let r = list.first(where: { $0.ruined && $0.block == nil }) { return r.action }
         let castle = list.first { $0.kind == .castle }
         let reserve = castle?.cost.map { castle?.block == .maxed ? 0 : Double($0.wood) * 0.5 } ?? 0
         // Chưa có doanh trại thì xây ngay (đầu ván chưa có lính).

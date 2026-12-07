@@ -327,7 +327,7 @@ public final class MatchFlow {
     public func perform(_ code: String, _ action: BuildAction) -> Building? {
         guard canBuild(code), var t = towns[code], var e = economy[realm(code)] else { return nil }
         guard let b = t.perform(action, &e) else { return nil }
-        e.houses = t.count(.house)
+        e.houses = t.activeCount(.house)
         towns[code] = t
         economy[realm(code)] = e
         updateStrength(code)
@@ -339,7 +339,7 @@ public final class MatchFlow {
     public func demolish(_ code: String, _ id: Int) -> Cost? {
         guard canBuild(code), var t = towns[code], var e = economy[realm(code)] else { return nil }
         guard let refund = t.demolish(id, &e) else { return nil }
-        e.houses = t.count(.house)
+        e.houses = t.activeCount(.house)
         e.workers = min(e.workers, t.workerCap)
         towns[code] = t
         economy[realm(code)] = e
@@ -592,7 +592,7 @@ public final class MatchFlow {
             }
             workerTimer[code] = wt
             t.step(dt, k, &e)
-            e.houses = t.count(.house)
+            e.houses = t.activeCount(.house)
             towns[code] = t
             economy[code] = e
             updateStrength(code)
@@ -716,13 +716,13 @@ public final class MatchFlow {
         if defender == setup.viewer, stance(defender) == .attack || stance(defender) == .raid { setStance(defender, .patrol) }
         // Lệnh đánh một nhà mà nhà đó đã mất: bỏ lệnh, tránh đánh nhầm sang nhà khác.
         if let bid = attackBuilding[attacker], attackTarget[attacker] == defender,
-           towns[defender]?.buildings.contains(where: { $0.id == bid && $0.kind != .castle }) != true {
+           towns[defender]?.buildings.contains(where: { $0.id == bid && $0.kind != .castle && !$0.ruined }) != true {
             attackBuilding[attacker] = nil
         }
         // Chọn lính rồi chạm một nhà (không phải nhà chính) nước khác: chỉ đánh đúng nhà đó.
         var strikeId: Int?
         if kind == .conquer, let bid = attackBuilding[attacker], attackTarget[attacker] == defender,
-           towns[defender]?.buildings.contains(where: { $0.id == bid && $0.kind != .castle }) == true {
+           towns[defender]?.buildings.contains(where: { $0.id == bid && $0.kind != .castle && !$0.ruined }) == true {
             kind = .strike
             strikeId = bid
         }
@@ -937,10 +937,10 @@ public final class MatchFlow {
         let hit = pa * Config.siegeDamage * dt * boost
         if b.kind == .raid {
             // Cướp: bỏ qua lính thủ, lao thẳng vào nhà kho đầy nhất.
-            if case let .storage(id) = b.stage, towns[b.defender]?.buildings.contains(where: { $0.id == id }) == true {
+            if case let .storage(id) = b.stage, towns[b.defender]?.buildings.contains(where: { $0.id == id && !$0.ruined }) == true {
                 b.storeHP -= hit
                 if b.storeHP <= 0 { raidStore(&b, id) }
-            } else if let id = towns[b.defender]?.buildings.filter({ $0.kind == .storage })
+            } else if let id = towns[b.defender]?.buildings.filter({ $0.kind == .storage && !$0.ruined })
                         .max(by: { (towns[b.defender]?.stored($0.id).total ?? 0) < (towns[b.defender]?.stored($1.id).total ?? 0) })?.id {
                 let lv = towns[b.defender]?.buildings.first { $0.id == id }?.level ?? 1
                 b.stage = .storage(id)
@@ -957,7 +957,7 @@ public final class MatchFlow {
             if troopsLeft {
                 b.stage = .troops
                 _ = kill(b.defender, pa * Config.killRate * dt * boost / defHeal, from: home.mapValues { Double($0) })
-            } else if let id = b.targetId, let tb = towns[b.defender]?.buildings.first(where: { $0.id == id }) {
+            } else if let id = b.targetId, let tb = towns[b.defender]?.buildings.first(where: { $0.id == id && !$0.ruined }) {
                 if b.stage != .building(id) {
                     b.stage = .building(id)
                     b.storeMax = Config.buildingHP * Double(tb.level)
@@ -985,7 +985,7 @@ public final class MatchFlow {
             var guardSteps = 0
             while dmg > 0 && guardSteps < 500 {
                 guardSteps += 1
-                if case let .building(id) = b.stage, towns[b.defender]?.buildings.contains(where: { $0.id == id }) == true {
+                if case let .building(id) = b.stage, towns[b.defender]?.buildings.contains(where: { $0.id == id && !$0.ruined }) == true {
                     let d = min(dmg, max(0, b.storeHP))
                     b.storeHP -= d
                     dmg -= d
@@ -1035,7 +1035,7 @@ public final class MatchFlow {
     /// Nhà đầu tiên (không phải thành chính, không thuộc các loại giữ lại khi thắng) còn đứng của nước `code`. nil = hết.
     /// Nhà bắn ra (tháp canh, đồn gác, tu viện) bị đánh sập trước, rồi tới các nhà khác theo thứ tự xây.
     private func nextRuin(_ code: String) -> Int? {
-        let list = towns[code]?.buildings.filter { $0.kind != .castle && !Kingdom.keptOnWin.contains($0.kind) } ?? []
+        let list = towns[code]?.buildings.filter { $0.kind != .castle && !$0.ruined && !Kingdom.keptOnWin.contains($0.kind) } ?? []
         // Đánh từ ngoài vào trong: nhà xa nhà chính nhất sập trước.
         if let far = buildingDistance {
             return list.max { far(code, $0.id) < far(code, $1.id) }?.id
@@ -1060,7 +1060,7 @@ public final class MatchFlow {
         e.meat = max(0, e.meat - lost.meat)
         e.gold = max(0, e.gold - lost.gold)
         e.stone = max(0, e.stone - lost.stone)
-        e.houses = t.count(.house)
+        e.houses = t.activeCount(.house)
         e.workers = min(e.workers, t.workerCap)
         towns[b.defender] = t
         economy[b.defender] = e
@@ -1123,8 +1123,8 @@ public final class MatchFlow {
         economy[loser]?.prophets = 0
         eliminated.append(loser)
         colonyOf[loser] = b.attacker
-        // Thuộc địa dựng lại như lúc đầu ván: thành chính + 2 nhà dân, kho trống; bot của nước thuộc địa tự chơi.
-        towns[loser] = Town()
+        // Thuộc địa: thành chính cấp 1 + 2 nhà dân mới, mang theo mọi nhà đã sập (chủ sửa dần); bot của nước thuộc địa tự chơi.
+        towns[loser] = (towns[loser] ?? Town()).asColony()
         economy[loser] = Economy()
         guards[loser] = nil
         for (k, v) in guards where v == loser { guards[k] = nil }

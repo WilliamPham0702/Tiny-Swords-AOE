@@ -58,6 +58,8 @@ struct BuildRow: Identifiable, Equatable {
     var kind = BuildingKind.house
     /// Phá dỡ thì được hoàn lại bấy nhiêu (nil = không phá được: thành chính, hoặc chưa xây).
     var refund: Cost?
+    /// Nhà đã bị đánh sập: mất chức năng, bảng hiện nút Sửa nhà (giá trong `cost`).
+    var ruined = false
 }
 
 /// Một loại lính của nước bạn: số lượng, hàng chờ, cấp (sao), mua, nâng cấp.
@@ -1373,7 +1375,12 @@ final class GameScene: SKScene {
         case .closed: status = "Không xây được nữa"
         case .resources, .none: status = nil
         }
-        let title = o.level == 0 ? "\(o.kind.title)\(built)" : "\(o.kind.title) · Cấp \(o.level)/\(o.kind.maxLevel)"
+        var title = o.level == 0 ? "\(o.kind.title)\(built)" : "\(o.kind.title) · Cấp \(o.level)/\(o.kind.maxLevel)"
+        if o.ruined {
+            title = "\(o.kind.title) · SẬP"
+            detail = "Nhà đã bị đánh sập: mất chức năng cho tới khi sửa (tốn một nửa giá xây, giữ nguyên cấp \(o.level))"
+            status = nil
+        }
         let id: String
         switch o.action {
         case let .build(k): id = "new-\(k.rawValue)-\(o.block == .limit ? "limit" : "ok")"
@@ -1383,10 +1390,13 @@ final class GameScene: SKScene {
                            cost: o.block == .maxed ? nil : o.cost, status: status, enabled: o.block == nil, isNew: o.level == 0)
         row.kind = o.kind
         row.name = o.level == 0 ? title : o.kind.title
+        if o.ruined {
+            row.ruined = true
+        }
         row.level = o.level
         row.maxLevel = o.kind.maxLevel
         if case let .needCastle(n) = o.block { row.needCastle = n }
-        if o.kind != .castle, o.level > 0 {
+        if o.kind != .castle, o.level > 0, !o.ruined {
             let spent = (1...o.level).compactMap { o.kind.cost(level: $0) }
             row.refund = Cost(spent.reduce(0) { $0 + $1.wood }, spent.reduce(0) { $0 + $1.meat })
         }

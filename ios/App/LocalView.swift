@@ -84,6 +84,8 @@ final class LocalView {
     private var buildingNodes: [Int: (node: SKNode, level: Int)] = [:]
     /// Phế tích sau trận: nhà đổ giữ chỗ và hình tới hết ván (không gắn với id công trình để id mới không đụng).
     private var ruins: [(node: SKNode, col: Int, row: Int, w: Int, h: Int)] = []
+    /// Nhà đang ở trạng thái sập (nhà vẫn còn, hình đổ nát, chờ chủ sửa).
+    private var ruinedIds: Set<Int> = []
     /// Nhà đang hiện hư hại (để xoá khi trận kết thúc).
     private var damagedIds: Set<Int> = []
     private var castleLevel = 1
@@ -464,13 +466,22 @@ final class LocalView {
             }
             if lifted?.id == id { lifted = nil }
         }
-        sim.houses = town.buildings.filter { $0.kind == .house }.compactMap { spotOf[$0.id] }.map { sp in
+        sim.houses = town.buildings.filter { $0.kind == .house && !$0.ruined }.compactMap { spotOf[$0.id] }.map { sp in
             let q = at(sp.col, sp.row)
             return Pt(Double(q.x - 32) / 64, Double(q.y) / 64 + 0.25)
         }
         for b in town.buildings where b.kind != .castle {
             built[b.id] = b
-            if let have = buildingNodes[b.id], have.level == b.level { continue }
+            let wasRuined = ruinedIds.contains(b.id)
+            // Vừa bị đánh sập: đổ xuống thành đống đổ nát nhưng nhà vẫn còn đó (sửa được).
+            if b.ruined, !wasRuined, let have = buildingNodes[b.id] {
+                ruinedIds.insert(b.id)
+                collapse(have.node, remove: false)
+                makeRuin(have.node)
+                if lifted?.id == b.id { lifted = nil }
+                continue
+            }
+            if let have = buildingNodes[b.id], have.level == b.level, wasRuined == b.ruined { continue }
             if lifted?.id == b.id { continue }
             let fp = LocalView.footprint[LocalView.footKey(b.kind)]!
             let spot: (col: Int, row: Int)
@@ -486,7 +497,20 @@ final class LocalView {
             buildingNodes[b.id]?.node.removeFromParent()
             let n = drawBuilding(b, at: spot)
             buildingNodes[b.id] = (n, b.level)
-            if before == nil {
+            if b.ruined {
+                // Nhà sập có sẵn (mở ván lưu, nước mới thành thuộc địa): vẽ thẳng dáng đổ nát.
+                ruinedIds.insert(b.id)
+                n.yScale = 0.45
+                n.zRotation = 0.3
+                makeRuin(n)
+                continue
+            }
+            ruinedIds.remove(b.id)
+            if wasRuined {
+                if onScreen { Sound.shared.play("build", volume: 0.7) }
+                let q = at(spot.col, spot.row)
+                celebrate(at: CGPoint(x: q.x, y: q.y - 70), text: "Đã sửa \(b.kind.title)", big: false)
+            } else if before == nil {
                 n.alpha = 0
                 n.run(.fadeIn(withDuration: 0.5))
                 if onScreen && ProcessInfo.processInfo.systemUptime - bornAt > 3 { Sound.shared.play("build", volume: 0.7) }
@@ -2686,6 +2710,7 @@ final class LocalView {
             unclaim(r.col, r.row, r.w, r.h, pad: 2)
         }
         ruins = []
+        ruinedIds = []
         for (id, have) in buildingNodes {
             have.node.removeFromParent()
             if let sp = spotOf.removeValue(forKey: id), let b = built.removeValue(forKey: id) {
@@ -2717,17 +2742,7 @@ final class LocalView {
         eliminated = false
         colonyOwner = owner
         color = team
-        for (id, have) in buildingNodes {
-            collapse(have.node, remove: false)
-            makeRuin(have.node)
-            if let sp = spotOf[id], let b = built[id] {
-                let fp = LocalView.footprint[LocalView.footKey(b.kind)]!
-                ruins.append((have.node, sp.col, sp.row, fp.0, fp.1))
-            }
-        }
-        buildingNodes = [:]
-        spotOf = [:]
-        built = [:]
+        // Nhà đã sập giữ nguyên tại chỗ (thuộc địa mang theo, chủ mới sửa dần); chỉ làm lại thành chính.
         lifted = nil
         castle?.removeFromParent()
         castle = still(path(LocalView.buildingImage(.castle, 1, team)), castlePos.x, castlePos.y, origin: CGPoint(x: 0.5, y: 0.9),
