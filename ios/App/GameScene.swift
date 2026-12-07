@@ -558,7 +558,7 @@ final class GameScene: SKScene {
             }
         case let .goblinFell(by, reward):
             if let g = match?.goblin { locals[g]?.resetTown() }
-            onFlash?("\(countryName(by)) đánh bại Goblin · nhận \(Int(reward.total)) tài nguyên · Goblin xây lại từ đầu")
+            onFlash?("\(countryName(by)) đánh bại Goblin · nhận \(Int(reward.wood)) gỗ, \(Int(reward.meat)) thịt, \(Int(reward.gold)) vàng, \(Int(reward.stone)) đá (tổng \(Int(reward.total))) · Goblin xây lại từ đầu")
         case let .goblinBand(band):
             locals[band.target]?.goblinRaid(min(Config.goblinBandMax, band.start))
             if band.target == match?.viewer { onFlash?("👹 \(band.start) quái Goblin kéo tới cướp phá nước bạn!") }
