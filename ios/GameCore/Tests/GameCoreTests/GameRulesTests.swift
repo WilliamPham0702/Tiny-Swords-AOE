@@ -241,8 +241,9 @@ final class GameRulesTests: XCTestCase {
         XCTAssertEqual(kind, .strike)
         XCTAssertEqual(result, .struck(target.kind))
         XCTAssertTrue(flow.alive.contains(foe))
-        XCTAssertFalse(flow.towns[foe]!.buildings.contains { $0.id == target.id })
-        _ = before
+        // Nhà bị đánh sập vẫn còn đó, chỉ ở trạng thái sập.
+        XCTAssertEqual(flow.towns[foe]!.buildings.count, before)
+        XCTAssertEqual(flow.towns[foe]!.buildings.first { $0.id == target.id }?.ruined, true)
         XCTAssertTrue(flow.towns[foe]!.buildings.contains { $0.kind == .castle })
         // Xong thì kéo quân về, thôi tấn công.
         XCTAssertEqual(flow.stance(me), .patrol)
@@ -407,7 +408,8 @@ final class GameRulesTests: XCTestCase {
         // Cướp được phần đang nằm trong kho (nước kia vẫn tiêu dần trong lúc quân hành quân).
         XCTAssertGreaterThan(got.total, 0)
         XCTAssertLessThanOrEqual(got.total, cap + 0.01)
-        XCTAssertNil(flow.towns[foe]!.buildings.first { $0.id == store.id })
+        XCTAssertEqual(flow.towns[foe]!.buildings.first { $0.id == store.id }?.ruined, true)
+        XCTAssertEqual(flow.towns[foe]!.storeCapacity(store.id), 0)
         XCTAssertTrue(flow.alive.contains(foe))
         let myGain = (flow.economy[me]!.wood + flow.economy[me]!.meat + flow.economy[me]!.gold + flow.economy[me]!.stone)
             - (myBefore.wood + myBefore.meat + myBefore.gold + myBefore.stone)
@@ -977,8 +979,10 @@ final class WorldMapTests: XCTestCase {
         }
         XCTAssertTrue(blocked)
         XCTAssertEqual(result, .conquered)
-        // Thuộc địa dựng lại như lúc đầu ván: thành chính + 2 nhà dân, và thuộc nước thắng.
-        XCTAssertEqual(flow.towns[foe]?.buildings.map(\.kind), [.castle, .house, .house])
+        // Thuộc địa: nhà cũ giữ nguyên nhưng sập hết (chỉ thành chính được dựng lại), thêm 2 nhà dân mới.
+        let col = flow.towns[foe]!
+        XCTAssertTrue(col.buildings.contains { $0.ruined })
+        XCTAssertEqual(col.buildings.filter { !$0.ruined }.map(\.kind), [.castle, .house, .house])
         XCTAssertEqual(flow.colonyOf[foe], me)
     }
 
@@ -1137,5 +1141,38 @@ final class CombatStatsTests: XCTestCase {
         for (a, b) in zip(order, order.dropFirst()) {
             XCTAssertGreaterThan(a.power, b.power, "\(a) phải đánh mạnh hơn \(b)")
         }
+    }
+
+    /// Nhà bị phá chuyển sang trạng thái sập: còn nguyên chỗ, mất chức năng, sửa được bằng nửa giá.
+    func testRuinedBuildingStaysAndCanBeRepaired() throws {
+        var t = Town()
+        var e = Economy()
+        e.wood = 100000; e.meat = 100000; e.gold = 100000; e.stone = 100000
+        for _ in 0..<3 { t.perform(.upgrade(t.buildings.first { $0.kind == .castle }!.id), &e) }
+        t.perform(.build(.barracks), &e)
+        let id = try XCTUnwrap(t.buildings.first { $0.kind == .barracks }?.id)
+        let n = t.buildings.count
+        let trainersBefore = t.trainers(.warrior).count
+        XCTAssertNotNil(t.destroy(id))
+        XCTAssertEqual(t.buildings.count, n)
+        XCTAssertEqual(t.buildings.first { $0.id == id }?.ruined, true)
+        XCTAssertEqual(t.trainers(.warrior).count, trainersBefore - 1)
+        XCTAssertNil(t.destroy(id))
+        XCTAssertNil(t.destroy(t.buildings.first { $0.kind == .castle }!.id))
+        let offer = try XCTUnwrap(t.offers(e).first { $0.action == .upgrade(id) })
+        XCTAssertTrue(offer.ruined)
+        let wood = e.wood
+        XCTAssertNotNil(t.perform(.upgrade(id), &e))
+        XCTAssertLessThan(e.wood, wood)
+        XCTAssertEqual(t.buildings.first { $0.id == id }?.ruined, false)
+        XCTAssertEqual(t.trainers(.warrior).count, trainersBefore)
+    }
+
+    /// Bản lưu cũ (không có trường ruined) vẫn đọc được, nhà coi như lành.
+    func testOldBuildingSaveDecodes() throws {
+        let json = #"{"id":3,"kind":"house","level":2}"#
+        let b = try JSONDecoder().decode(Building.self, from: Data(json.utf8))
+        XCTAssertFalse(b.ruined)
+        XCTAssertEqual(b.level, 2)
     }
 }

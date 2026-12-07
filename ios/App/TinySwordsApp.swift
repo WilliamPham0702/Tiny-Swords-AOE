@@ -1130,6 +1130,9 @@ struct UpgradePanel: View {
                         .scaledToFit()
                         .frame(width: 78, height: 78)
                     VStack(alignment: .leading, spacing: 4) {
+                        if row.ruined {
+                            Text("🏚️ Nhà đã sập").font(.system(size: 15, weight: .heavy, design: .rounded)).foregroundStyle(Ink.bad)
+                        }
                         HStack(spacing: 6) {
                             Text("Cấp \(row.level)/\(row.maxLevel)")
                                 .font(.system(size: 15, weight: .heavy, design: .rounded))
@@ -1140,7 +1143,7 @@ struct UpgradePanel: View {
                             .font(.system(size: 12, weight: .semibold, design: .rounded))
                             .foregroundStyle(Ink.soft)
                             .fixedSize(horizontal: false, vertical: true)
-                        if let u = row.unlock, !u.isEmpty {
+                        if let u = row.unlock, !u.isEmpty, !row.ruined {
                             Text("Lên cấp \(row.level + 1) mở: \(u)")
                                 .font(.system(size: 12, weight: .heavy, design: .rounded))
                                 .foregroundStyle(Ink.good)
@@ -1166,7 +1169,7 @@ struct UpgradePanel: View {
                     }
                     Spacer(minLength: 0)
                     Button { model.perform(row.action) } label: {
-                        Text("Thăng cấp \(row.level + 1)").font(.system(size: 14, weight: .heavy, design: .rounded)).outlined()
+                        Text(row.ruined ? "🔨 Sửa nhà" : "Thăng cấp \(row.level + 1)").font(.system(size: 14, weight: .heavy, design: .rounded)).outlined()
                             .lineLimit(1).fixedSize()
                     }
                     .buttonStyle(GameButtonStyle(enabled: row.enabled))
@@ -1193,7 +1196,7 @@ struct UpgradePanel: View {
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
             // Nhà luyện lính: mua lính bằng thanh trượt, nâng cấp loại lính.
-            if row.kind.trains {
+            if row.kind.trains && !row.ruined {
                 let units = h.units.filter { $0.type.trainedAt == row.kind }
                 ScrollView {
                     VStack(spacing: 6) {

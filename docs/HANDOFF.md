@@ -2,7 +2,7 @@
 
 Dành cho bất kỳ ai (người hoặc AI) làm tiếp dự án. Đọc file này trước, rồi `docs/STATUS.md` (luật game và lịch sử phiên bản). `docs/PLAN.md` chủ yếu là lịch sử thời bản web/TikTok LIVE, đã cũ.
 
-Cập nhật lần cuối: 05/12/2026. Phiên bản mới nhất trên `AOE`: **0.15.30**.
+Cập nhật lần cuối: 05/12/2026. Phiên bản mới nhất trên `AOE`: **0.15.31**.
 
 ## 1. Dự án là gì
 
@@ -86,6 +86,7 @@ Cập nhật lần cuối: 05/12/2026. Phiên bản mới nhất trên `AOE`: **
 - Thanh trên một dòng, nút 🏡, bảng nhà chính có thống kê và nút "Nhà đã xây" (v0.15.28).
 - Cắm cờ trên bản đồ thế giới (v0.15.29). **Còn mở:** cờ mới chọn theo nước, chưa chọn điểm cụ thể để đánh quanh cờ; (đã sửa v0.15.30: lính đi như kéo quân).
 - **Lỗi người dùng báo:** đánh bại Goblin báo nhận 10000 nhưng tài nguyên không cộng vào nước thắng. Chưa tìm ra nguyên nhân bằng đọc mã; test `testGoblinRewardReachesWinner` (v0.15.30) kiểm tra cả viewer và nước máy.
+- Nhà sập thay vì biến mất, thuộc địa giữ nhà sập, sửa bằng nửa giá (v0.15.31).
 - Cạn kiệt cây rừng, mỏ, ruộng, cừu.
 - Đường hành quân trên bản đồ thế giới.
 
