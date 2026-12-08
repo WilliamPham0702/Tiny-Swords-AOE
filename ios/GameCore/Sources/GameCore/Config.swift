@@ -93,10 +93,10 @@ public enum Config {
 
     // Nước Goblin (user 2026-12-02 11:19).
     /// Đánh bại nước Goblin: bên thắng nhận chừng này tài nguyên.
-    public static let goblinRewardWood = 4000.0
-    public static let goblinRewardMeat = 3000.0
-    public static let goblinRewardGold = 1500.0
-    public static let goblinRewardStone = 1500.0
+    public static let goblinRewardWood = 10000.0
+    public static let goblinRewardMeat = 10000.0
+    public static let goblinRewardGold = 10000.0
+    public static let goblinRewardStone = 10000.0
     /// Toán quái đầu tiên đi cướp sau bấy nhiêu giây, rồi cứ mỗi `goblinBandEvery` giây một toán.
     public static let goblinBandFirst = 120.0
     public static let goblinBandEvery = 45.0

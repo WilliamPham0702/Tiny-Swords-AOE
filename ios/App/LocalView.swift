@@ -1010,7 +1010,7 @@ final class LocalView {
         let p = n.parent.map { $0.convert(n.position, to: root) } ?? n.position
         let dir: CGFloat = Bool.random() ? 1 : -1
         let shake = SKAction.repeat(.sequence([.moveBy(x: 3, y: 0, duration: 0.04), .moveBy(x: -6, y: 0, duration: 0.08), .moveBy(x: 3, y: 0, duration: 0.04)]), count: 6)
-        let fall = SKAction.group([.rotate(toAngle: dir * 0.45, duration: 0.8), .scaleY(to: 0.3, duration: 0.8), .fadeAlpha(to: 0.15, duration: 0.8)])
+        let fall = SKAction.group([.rotate(toAngle: dir * 0.45, duration: 0.8), .scaleY(to: remove ? 0.3 : 0.5, duration: 0.8), .fadeAlpha(to: remove ? 0.15 : 0.6, duration: 0.8)])
         n.run(.sequence(remove ? [shake, fall, .removeFromParent()] : [shake, fall]))
         let boom = Art.strip("free/Particle_FX/Explosion_01.png", size: 192)
         let puff = SKSpriteNode(texture: boom[0])
@@ -1041,7 +1041,7 @@ final class LocalView {
             node.children.forEach(tint)
         }
         tint(n)
-        n.run(.sequence([.wait(forDuration: 1.0), .fadeAlpha(to: 0.7, duration: 0.4)]))
+        n.run(.sequence([.wait(forDuration: 1.0), .fadeAlpha(to: 0.9, duration: 0.4)]))
     }
 
     /// Cửa mở: ô cửa tối mở ra rồi đóng lại, kèm chút bụi (toạ độ kiểu web, chân cửa).

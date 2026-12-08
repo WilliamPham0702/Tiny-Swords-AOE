@@ -558,7 +558,7 @@ final class GameScene: SKScene {
             }
         case let .goblinFell(by, reward):
             if let g = match?.goblin { locals[g]?.resetTown() }
-            onFlash?("\(countryName(by)) đánh bại Goblin · nhận \(Int(reward.wood)) gỗ, \(Int(reward.meat)) thịt, \(Int(reward.gold)) vàng, \(Int(reward.stone)) đá (tổng \(Int(reward.total))) · Goblin xây lại từ đầu")
+            onFlash?("\(countryName(by)) đánh bại Goblin · nhận \(Int(reward.wood)) gỗ, \(Int(reward.meat)) thịt, \(Int(reward.gold)) vàng, \(Int(reward.stone)) đá · Goblin xây lại từ đầu")
         case let .goblinBand(band):
             locals[band.target]?.goblinRaid(min(Config.goblinBandMax, band.start))
             if band.target == match?.viewer { onFlash?("👹 \(band.start) quái Goblin kéo tới cướp phá nước bạn!") }
@@ -1030,7 +1030,6 @@ final class GameScene: SKScene {
     func plantFlag(_ code: String, at p: CGPoint) -> String? {
         guard let m = match, let flow, let types = pickedTypes, flow.alive.contains(m.viewer) else { return nil }
         if code == m.viewer { return "🚩 Đây là nước của bạn, chạm nước khác hoặc thuộc địa" }
-        guard flow.alive.contains(code) else { return "🚩 Nước này không có trong ván hoặc đã bị diệt" }
         if flow.colonyOf[code] == m.viewer {
             let moved = flow.stationGarrison(code, types: types)
             let n = moved.values.reduce(0, +)
@@ -1040,6 +1039,7 @@ final class GameScene: SKScene {
             pushHUD()
             return "🚩 \(n) lính sang đứng bảo vệ thuộc địa \(countryName(code))"
         }
+        guard flow.alive.contains(code) else { return "🚩 Nước này không có trong ván hoặc đã bị diệt" }
         overview.plantFlag(at: p)
         return setStance(.attack, target: code, useSelected: true)
     }

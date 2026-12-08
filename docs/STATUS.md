@@ -121,7 +121,7 @@ File này là nguồn chính để làm tiếp. Đọc file này trước, rồi
 | 0.15.29 | AOE | Cắm cờ trên bản đồ thế giới: chọn lính (Quân 🗡️) rồi chạm một nước trên bản đồ thế giới. Nước địch: cắm cờ 🚩 và đánh nước đó bằng đúng loại lính đã chọn (như Tấn công). Thuộc địa của mình: lính loại đã chọn đang ở thủ đô sang đóng ở thuộc địa để bảo vệ |
 | 0.15.30 | AOE | Lính đi giữa thủ đô và thuộc địa (gọi về, cắm cờ bảo vệ) đi như kéo quân: ra mép bản đồ nước đi, đoàn quân hành quân trên bản đồ thế giới, vào từ mép bản đồ nước đến. Thêm test phần thưởng đánh bại Goblin tới đúng nước thắng (viewer và nước máy, có nhà kho) để tìm lỗi "báo nhận 10000 mà không cộng" |
 | 0.15.31 | AOE | Viết lại cơ chế đánh chiếm: nhà bị đánh phá không biến mất mà chuyển sang trạng thái **sập** (mất chức năng: không luyện lính, không chứa kho, không tính vào bậc/dân; giữ chỗ và cấp). Chủ sửa bằng nút "🔨 Sửa nhà" tốn nửa giá xây (cộng dồn các cấp đã có), sửa xong lại như cũ. Thành chính không sập. Nước bị chiếm thành thuộc địa: nhà cũ giữ nguyên ở trạng thái sập, thành chính dựng lại cấp 1, thêm 2 nhà dân mới; chủ mới sửa dần, bot ưu tiên sửa trước khi xây mới. Bản lưu cũ vẫn đọc được |
-| 0.15.32 | AOE | Tin đánh bại Goblin ghi rõ từng loại tài nguyên nhận (4000 gỗ, 3000 thịt, 1500 vàng, 1500 đá; tổng 10000) vì người chơi tưởng nhận 10000 mỗi loại. Phần thưởng đã cộng đúng vào kho nước thắng |
+| 0.15.32 | AOE | Thưởng đánh bại Goblin là 10000 mỗi loại (gỗ, thịt, vàng, đá), tin báo ghi rõ từng loại. Sửa cắm cờ ở thuộc địa: trước đây báo "không có trong ván" vì thuộc địa không còn trong danh sách nước sống, nay đưa lính sang đóng được. Nhà sập hiện rõ hơn (đậm hơn, ít xẹp hơn) |
 
 ## 6. Luật game đã chốt
 
