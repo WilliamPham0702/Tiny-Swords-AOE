@@ -1027,20 +1027,20 @@ final class GameScene: SKScene {
 
     /// Cắm cờ trên bản đồ thế giới: lính đang chọn đi tới nước `code`.
     /// Nước địch: đánh nước đó (giết Vua, phá nhà chính). Thuộc địa của mình: lính ở thủ đô sang đứng bảo vệ.
-    func plantFlag(_ code: String, at p: CGPoint) -> String? {
+    func plantFlag(_ code: String, at p: CGPoint?) -> String? {
         guard let m = match, let flow, let types = pickedTypes, flow.alive.contains(m.viewer) else { return nil }
         if code == m.viewer { return "🚩 Đây là nước của bạn, chạm nước khác hoặc thuộc địa" }
         if flow.colonyOf[code] == m.viewer {
             let moved = flow.stationGarrison(code, types: types)
             let n = moved.values.reduce(0, +)
             guard n > 0 else { return "🚩 Thủ đô không còn lính loại này để đưa sang \(countryName(code))" }
-            overview.plantFlag(at: p)
+            if let p { overview.plantFlag(at: p) }
             moveTroops(moved, from: m.viewer, to: code)
             pushHUD()
             return "🚩 \(n) lính sang đứng bảo vệ thuộc địa \(countryName(code))"
         }
         guard flow.alive.contains(code) else { return "🚩 Nước này không có trong ván hoặc đã bị diệt" }
-        overview.plantFlag(at: p)
+        if let p { overview.plantFlag(at: p) }
         return setStance(.attack, target: code, useSelected: true)
     }
 
@@ -1310,6 +1310,11 @@ final class GameScene: SKScene {
             let c = Int(floor(p.x / OverviewView.px)), r = Int(floor(-p.y / OverviewView.px))
             guard let code = overview.map.code(at: c, r) else { onFlash?("🚩 Chạm vào một nước để cắm cờ"); return }
             if let msg = plantFlag(code, at: p) { onFlash?(msg) }
+            return
+        }
+        // Đang chọn lính và xem bản đồ riêng của thuộc địa / nước khác: chạm vào đó cũng là cắm cờ (đóng quân / đánh).
+        if pickedTypes != nil, let m = match, space != m.viewer, locals[space] != nil, flow?.alive.contains(m.viewer) == true {
+            if let msg = plantFlag(space, at: nil) { onFlash?(msg) }
             return
         }
         // Chạm (không kéo) khi đang chọn lính, trên bản đồ nước bạn: lính đi tới chỗ chạm.
