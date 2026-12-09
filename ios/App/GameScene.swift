@@ -202,6 +202,9 @@ final class GameScene: SKScene {
     private var sentCount: [SoldierType: Int] = [:]
     private static let returnSeconds = 4.0
     private var hudTimer = 0.0
+    private var patrolTimer = 0.0
+    private var patrolStep = 0
+    private var localFlag: SKNode?
     private var nextMatchAt: Double?
     private var touchStart: CGPoint?
     private var lastTouch: CGPoint?
@@ -499,6 +502,7 @@ final class GameScene: SKScene {
             overview.updateDetail(view: CGRect(x: cam.position.x - w / 2, y: cam.position.y - h / 2, width: w, height: h),
                                   camScale: cam.xScale, screenScale: screenScale)
         }
+        patrolRound(dt * speed)
         hudTimer += dt
         if hudTimer >= 0.25 {
             hudTimer = 0
@@ -1025,6 +1029,42 @@ final class GameScene: SKScene {
         }
     }
 
+    /// Tuần tra: khi bật, cứ mỗi 40 giây một nửa lính thủ đô đi sang một thuộc địa, lượt sau lính thuộc địa đó về thủ đô;
+    /// lần lượt qua từng thuộc địa nên lính đi khắp cả nước (thủ đô và thuộc địa).
+    private func patrolRound(_ dt: Double) {
+        guard let m = match, let flow, flow.phase != .over, flow.battle == nil, flow.alive.contains(m.viewer),
+              flow.stance(m.viewer) == .patrol else { patrolTimer = 0; return }
+        let mine = flow.colonies.filter { flow.colonyOf[$0] == m.viewer }
+        guard !mine.isEmpty else { return }
+        patrolTimer += dt
+        guard patrolTimer >= 40 else { return }
+        patrolTimer = 0
+        let c = mine[(patrolStep / 2) % mine.count]
+        if patrolStep % 2 == 0 {
+            let moved = flow.stationGarrison(c, types: Set(SoldierType.allCases.filter { $0 != .prophet }), share: 0.5)
+            if moved.values.reduce(0, +) > 0 { moveTroops(moved, from: m.viewer, to: c) }
+        } else {
+            let moved = flow.recallGarrison(c)
+            if moved.values.reduce(0, +) > 0 { moveTroops(moved, from: c, to: m.viewer) }
+        }
+        patrolStep += 1
+        pushHUD()
+    }
+
+    /// Cờ cắm tại chỗ chạm trên bản đồ riêng của một nước (một cờ một lúc, tự tắt sau 30 giây).
+    private func dropFlag(in code: String, at sp: CGPoint) {
+        guard let lv = locals[code] else { return }
+        localFlag?.removeFromParent()
+        let l = SKLabelNode(text: "🚩")
+        l.fontSize = 44
+        l.position = lv.root.convert(sp, from: self)
+        l.zPosition = 9000
+        lv.root.addChild(l)
+        l.setScale(0.2)
+        l.run(.sequence([.scale(to: 1.2, duration: 0.15), .scale(to: 1, duration: 0.1), .wait(forDuration: 30), .fadeOut(withDuration: 0.5), .removeFromParent()]))
+        localFlag = l
+    }
+
     /// Cắm cờ trên bản đồ thế giới: lính đang chọn đi tới nước `code`.
     /// Nước địch: đánh nước đó (giết Vua, phá nhà chính). Thuộc địa của mình: lính ở thủ đô sang đứng bảo vệ.
     func plantFlag(_ code: String, at p: CGPoint?) -> String? {
@@ -1314,7 +1354,7 @@ final class GameScene: SKScene {
         }
         // Đang chọn lính và xem bản đồ riêng của thuộc địa / nước khác: chạm vào đó cũng là cắm cờ (đóng quân / đánh).
         if pickedTypes != nil, let m = match, space != m.viewer, locals[space] != nil, flow?.alive.contains(m.viewer) == true {
-            if let msg = plantFlag(space, at: nil) { onFlash?(msg) }
+            if let msg = plantFlag(space, at: nil) { onFlash?(msg); if msg.contains("sang đứng bảo vệ") || msg.hasPrefix("⚔️") { dropFlag(in: space, at: sp) } }
             return
         }
         // Chạm (không kéo) khi đang chọn lính, trên bản đồ nước bạn: lính đi tới chỗ chạm.
