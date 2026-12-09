@@ -86,6 +86,7 @@ final class LocalView {
     private var ruins: [(node: SKNode, col: Int, row: Int, w: Int, h: Int)] = []
     /// Nhà đang ở trạng thái sập (nhà vẫn còn, hình đổ nát, chờ chủ sửa).
     private var ruinedIds: Set<Int> = []
+    private var ruinMarks: [Int: SKNode] = [:]
     /// Nhà đang hiện hư hại (để xoá khi trận kết thúc).
     private var damagedIds: Set<Int> = []
     private var castleLevel = 1
@@ -478,6 +479,7 @@ final class LocalView {
                 ruinedIds.insert(b.id)
                 collapse(have.node, remove: false)
                 makeRuin(have.node)
+                markRuin(b.id, on: have.node)
                 if lifted?.id == b.id { lifted = nil }
                 continue
             }
@@ -503,9 +505,11 @@ final class LocalView {
                 n.yScale = 0.45
                 n.zRotation = 0.3
                 makeRuin(n)
+                markRuin(b.id, on: n)
                 continue
             }
             ruinedIds.remove(b.id)
+            ruinMarks.removeValue(forKey: b.id)?.removeFromParent()
             if wasRuined {
                 if onScreen { Sound.shared.play("build", volume: 0.7) }
                 let q = at(spot.col, spot.row)
@@ -1034,6 +1038,18 @@ final class LocalView {
         ]))
     }
 
+    /// Biển 🏚️ nằm trên nhà sập (không bị hiệu ứng đổ làm mờ), gỡ khi nhà được sửa.
+    private func markRuin(_ id: Int, on n: SKNode) {
+        ruinMarks[id]?.removeFromParent()
+        guard let parent = n.parent else { return }
+        let l = SKLabelNode(text: "🏚️")
+        l.fontSize = 30
+        l.position = CGPoint(x: n.position.x, y: n.position.y + 46)
+        l.zPosition = n.zPosition + 500
+        parent.addChild(l)
+        ruinMarks[id] = l
+    }
+
     /// Nhà sập trong trận thì không mất: thành phế tích (tối, xẹp, mờ) nằm lại tới hết ván.
     private func makeRuin(_ n: SKNode) {
         func tint(_ node: SKNode) {
@@ -1041,7 +1057,7 @@ final class LocalView {
             node.children.forEach(tint)
         }
         tint(n)
-        n.run(.sequence([.wait(forDuration: 1.0), .fadeAlpha(to: 0.9, duration: 0.4)]))
+        n.run(.sequence([.wait(forDuration: 1.0), .fadeAlpha(to: 1, duration: 0.4)]))
     }
 
     /// Cửa mở: ô cửa tối mở ra rồi đóng lại, kèm chút bụi (toạ độ kiểu web, chân cửa).
@@ -2711,6 +2727,8 @@ final class LocalView {
         }
         ruins = []
         ruinedIds = []
+        for m in ruinMarks.values { m.removeFromParent() }
+        ruinMarks = [:]
         for (id, have) in buildingNodes {
             have.node.removeFromParent()
             if let sp = spotOf.removeValue(forKey: id), let b = built.removeValue(forKey: id) {
