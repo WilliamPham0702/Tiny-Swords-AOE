@@ -98,6 +98,11 @@ final class GameModel: ObservableObject {
 
     func select(_ p: ArmyPick?) { scene.select(p) }
     func gift() { if let msg = scene.gift() { flash(msg) } }
+    func scout() { if let msg = scene.scoutFoe() { flash(msg) } }
+    func treaty(_ k: TreatyKind) { if let msg = scene.proposeTreaty(k) { flash(msg) } }
+    func tribute() { if let msg = scene.demandTribute() { flash(msg) } }
+    func breakTreaty() { if let msg = scene.breakTreatyFoe() { flash(msg) } }
+    func rescue() { if let msg = scene.rescueAll() { flash(msg) } }
     func recallColony() { if let msg = scene.recallColonyTroops() { flash(msg) } }
     func demolish(_ id: Int) {
         if let msg = scene.demolish(id) { flash(msg) }
@@ -829,6 +834,27 @@ struct ArmyBar: View {
         // Xếp dọc: cột chọn quân sát mép trái (ngay trên nút thanh kiếm), bên cạnh là lệnh của quân đang chọn.
         HStack(alignment: .bottom, spacing: 8) {
             VStack(spacing: 5) {
+                // Đang xem một nước khác: do thám và ngoại giao.
+                if !h.foeName.isEmpty {
+                    Text(h.relation.isEmpty ? h.foeName : "\(h.foeName) · \(h.relation)").font(.system(size: 10, weight: .heavy, design: .rounded)).outlined()
+                    Button { model.scout() } label: { Text("🔍 Do thám").font(.system(size: 11, weight: .heavy, design: .rounded)).outlined() }.buttonStyle(GameButtonStyle())
+                    if h.relation.isEmpty {
+                        Button { model.treaty(.truce) } label: { Text("🕊️ Hòa hoãn").font(.system(size: 11, weight: .heavy, design: .rounded)).outlined() }.buttonStyle(GameButtonStyle())
+                        Button { model.tribute() } label: { Text("💰 Đòi cống").font(.system(size: 11, weight: .heavy, design: .rounded)).outlined() }.buttonStyle(GameButtonStyle())
+                    } else {
+                        if !h.relation.hasPrefix("🤝") {
+                            Button { model.treaty(.alliance) } label: { Text("🤝 Liên minh").font(.system(size: 11, weight: .heavy, design: .rounded)).outlined() }.buttonStyle(GameButtonStyle())
+                        }
+                        Button { model.breakTreaty() } label: { Text("💢 Hủy hiệp ước").font(.system(size: 11, weight: .heavy, design: .rounded)).outlined() }.buttonStyle(GameButtonStyle())
+                    }
+                }
+                // Nước bạn đang bị đánh mà còn lính ở thuộc địa: cứu viện một chạm.
+                if h.rescue > 0 {
+                    Button { model.rescue() } label: {
+                        Text("🛡️ Cứu viện (\(h.rescue))").font(.system(size: 11, weight: .heavy, design: .rounded)).outlined()
+                    }
+                    .buttonStyle(GameButtonStyle())
+                }
                 // Đang xem thuộc địa của mình có lính đóng: gọi hết về thủ đô.
                 if h.garrisonHere > 0 {
                     Button { model.recallColony() } label: {

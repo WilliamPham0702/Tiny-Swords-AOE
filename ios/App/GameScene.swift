@@ -126,6 +126,11 @@ struct HUDSnapshot: Equatable {
     /// Thống kê quốc gia (bảng nhà chính): số nhà đã xây, số thuộc địa.
     var buildingCount = 0
     var colonyCount = 0
+    /// Nước bạn đang bị đánh và còn lính ở thuộc địa.
+    var rescue = 0
+    /// Nước đang xem để ngoại giao / do thám (rỗng = không có) và quan hệ hiện tại.
+    var foeName = ""
+    var relation = ""
     var myTeam = TeamColor.blue
     var onOwnMap = false
     /// Mức zoom đang xem: 0 Bản đồ vùng game, 1 Quốc gia, 2 Vùng đất 5 nước, 3 Châu lục, 4 Toàn thế giới.
@@ -203,6 +208,8 @@ final class GameScene: SKScene {
     private static let returnSeconds = 4.0
     private var hudTimer = 0.0
     private var patrolTimer = 0.0
+    /// Hết giờ báo động (giây game) khi nước bạn bị đánh.
+    private var alarmUntil = 0.0
     private var patrolStep = 0
     private var localFlag: SKNode?
     private var nextMatchAt: Double?
@@ -523,6 +530,11 @@ final class GameScene: SKScene {
             if b.attacker != match?.viewer, b.defender != match?.viewer {
                 onFlash?("⚔️ \(countryName(b.attacker)) đánh \(countryName(b.defender))")
             }
+            if b.defender == match?.viewer {
+                alarmUntil = now + 60
+                let away = flow?.colonies.filter { flow?.colonyOf[$0] == b.defender }.reduce(0) { $0 + (flow?.stationed($1).values.reduce(0, +) ?? 0) } ?? 0
+                onFlash?("⚠️ \(countryName(b.attacker)) đang tấn công nước bạn!" + (away > 0 ? " Còn \(away) lính ở thuộc địa: bấm 🛡️ Cứu viện" : ""))
+            }
             spawnArmy(b)
             director.onBattle()
             if b.attacker == match?.viewer || b.defender == match?.viewer {
@@ -566,6 +578,8 @@ final class GameScene: SKScene {
         case let .goblinBand(band):
             locals[band.target]?.goblinRaid(min(Config.goblinBandMax, band.start))
             if band.target == match?.viewer { onFlash?("👹 \(band.start) quái Goblin kéo tới cướp phá nước bạn!") }
+        case let .diplomacy(msg):
+            onFlash?(msg)
         case let .goblinBandEnd(band):
             locals[band.target]?.sim.trimRaiders(to: nil)
             if band.target == match?.viewer { onFlash?("Quái Goblin rút đi · nước bạn mất \(band.kills) lính") }
@@ -968,6 +982,60 @@ final class GameScene: SKScene {
 
     /// Gọi lính đóng ở thuộc địa đang xem về thủ đô: lính đi bộ ra mép bản đồ thuộc địa phía thủ đô,
     /// rồi vào từ mép bản đồ thủ đô phía thuộc địa và đi về thành.
+    /// Nước đang xem (khác nước mình, còn sống, không phải Goblin / thuộc địa): đối tượng của ngoại giao và do thám.
+    private var foeCode: String? {
+        guard let m = match, let flow, let f = focusCode, f != m.viewer, flow.alive.contains(f), f != flow.setup.goblin else { return nil }
+        return f
+    }
+
+    /// Do thám nước đang xem: tốn vàng, hiện quân số, nhà, Vua, thành, tài nguyên.
+    func scoutFoe() -> String? {
+        guard let m = match, let flow, let f = foeCode else { return "Chọn một nước khác để do thám (chạm vào nước đó)" }
+        guard let i = flow.scout(by: m.viewer, target: f) else { return "Cần \(Int(Config.scoutGold)) vàng để do thám" }
+        pushHUD()
+        let army = SoldierType.allCases.compactMap { t -> String? in
+            let n = i.army[t] ?? 0
+            return n > 0 ? "\(n) \(t.title)" : nil
+        }.joined(separator: ", ")
+        return "🔍 \(countryName(f)): \(i.total) lính (\(army.isEmpty ? "không có" : army)) · \(i.houses) nhà (\(i.ruined) sập) · Vua \(i.kingStars)★ · thành cấp \(i.castleLevel) · kho \(i.wood) gỗ, \(i.meat) thịt, \(i.gold) vàng, \(i.stone) đá"
+    }
+
+    func proposeTreaty(_ kind: TreatyKind) -> String? {
+        guard let m = match, let flow, let f = foeCode else { return "Chọn một nước khác (chạm vào nước đó)" }
+        switch flow.propose(from: m.viewer, to: f, kind: kind) {
+        case .accepted:
+            pushHUD()
+            return kind == .truce ? "🕊️ \(countryName(f)) đồng ý hòa hoãn 5 phút" : "🤝 \(countryName(f)) trở thành đồng minh"
+        case let .refused(why): return "❌ " + why
+        }
+    }
+
+    func demandTribute() -> String? {
+        guard let m = match, let flow, let f = foeCode else { return "Chọn một nước khác (chạm vào nước đó)" }
+        switch flow.demandTribute(from: m.viewer, to: f) {
+        case .accepted: pushHUD(); return "💰 \(countryName(f)) chịu nộp cống 5 phút"
+        case let .refused(why): return "❌ " + why
+        }
+    }
+
+    func breakTreatyFoe() -> String? {
+        guard let m = match, let flow, let f = foeCode else { return nil }
+        guard flow.breakTreaty(m.viewer, f) else { return "Không có hiệp ước nào" }
+        pushHUD()
+        return "💢 Đã hủy hiệp ước với \(countryName(f))"
+    }
+
+    /// Cứu viện: gọi toàn bộ lính đóng ở mọi thuộc địa về thủ đô.
+    func rescueAll() -> String? {
+        guard let m = match, let flow else { return nil }
+        let moved = flow.recallAllGarrisons(m.viewer)
+        guard !moved.isEmpty else { return "Không có lính đóng ở thuộc địa" }
+        var n = 0
+        for (c, force) in moved { moveTroops(force, from: c, to: m.viewer); n += force.values.reduce(0, +) }
+        pushHUD()
+        return "🛡️ Cứu viện: \(n) lính từ \(moved.count) thuộc địa về thủ đô"
+    }
+
     func recallColonyTroops() -> String? {
         guard let m = match, let flow, let c = buildTarget, c != m.viewer, let owner = flow.colonyOf[c] else { return nil }
         let moved = flow.recallGarrison(c)
@@ -1545,6 +1613,11 @@ final class GameScene: SKScene {
         h.onOwnMap = space == me
         h.buildingCount = flow.towns[me]?.buildings.count ?? 0
         h.colonyCount = flow.colonies.filter { flow.colonyOf[$0] == me }.count
+        if let f = foeCode {
+            h.foeName = countryName(f)
+            if let t = flow.treaty(me, f) { h.relation = t.kind == .alliance ? "🤝 Đồng minh" : "🕊️ Hòa hoãn \(max(0, Int(t.until - flow.time)))s" } else { h.relation = "" }
+        } else { h.foeName = ""; h.relation = "" }
+        h.rescue = (flow.battle?.defender == me) ? flow.colonies.filter { flow.colonyOf[$0] == me }.reduce(0) { $0 + flow.stationed($1).values.reduce(0, +) } : 0
         h.garrisonHere = buildTarget.map { $0 == me ? 0 : flow.stationed($0).values.reduce(0, +) } ?? 0
         h.zoom = zoomLevel
         h.dots = m.countries.compactMap { mc in

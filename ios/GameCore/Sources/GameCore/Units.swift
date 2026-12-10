@@ -54,6 +54,40 @@ extension SoldierType {
     }
 }
 
+extension SoldierType {
+    /// Vòng khắc chế: Kỵ thương > Cung thủ > Kiếm sĩ > Kỵ thương (bên khắc +30% sức đánh, bên bị khắc -20%). Các loại khác trung tính.
+    public static let counterBonus = 1.3
+    public static let counterPenalty = 0.8
+
+    /// Loại bị loại này khắc.
+    public var beats: SoldierType? {
+        switch self {
+        case .lancer: return .archer
+        case .archer: return .warrior
+        case .warrior: return .lancer
+        default: return nil
+        }
+    }
+
+    /// Hệ số sức đánh của loại này khi đối đầu loại `other`.
+    public func counterFactor(vs other: SoldierType) -> Double {
+        if beats == other { return SoldierType.counterBonus }
+        if other.beats == self { return SoldierType.counterPenalty }
+        return 1
+    }
+
+    /// Hệ số khắc chế trung bình của đội `mine` khi đánh đội `theirs` (theo tỉ lệ số lính từng loại; không có lính thì 1).
+    public static func counterMultiplier(_ mine: [SoldierType: Double], vs theirs: [SoldierType: Double]) -> Double {
+        let m = mine.values.reduce(0, +), t = theirs.values.reduce(0, +)
+        guard m > 0, t > 0 else { return 1 }
+        var f = 0.0
+        for (a, na) in mine where na > 0 {
+            for (b, nb) in theirs where nb > 0 { f += (na / m) * (nb / t) * a.counterFactor(vs: b) }
+        }
+        return f
+    }
+}
+
 /// Phép vừa thi triển trên bản đồ riêng (để vẽ): hồi máu ở chỗ `pos`, hoặc lửa từ trời rơi xuống `pos`.
 public struct Spell: Sendable {
     public let pos: Pt

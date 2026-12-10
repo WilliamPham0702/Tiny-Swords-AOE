@@ -1175,4 +1175,88 @@ final class CombatStatsTests: XCTestCase {
         XCTAssertFalse(b.ruined)
         XCTAssertEqual(b.level, 2)
     }
+
+    /// Vòng khắc chế: Kỵ thương > Cung thủ > Kiếm sĩ > Kỵ thương; loại khác trung tính.
+    func testCounterCycle() {
+        XCTAssertEqual(SoldierType.lancer.counterFactor(vs: .archer), SoldierType.counterBonus)
+        XCTAssertEqual(SoldierType.archer.counterFactor(vs: .warrior), SoldierType.counterBonus)
+        XCTAssertEqual(SoldierType.warrior.counterFactor(vs: .lancer), SoldierType.counterBonus)
+        XCTAssertEqual(SoldierType.archer.counterFactor(vs: .lancer), SoldierType.counterPenalty)
+        XCTAssertEqual(SoldierType.monk.counterFactor(vs: .warrior), 1)
+        XCTAssertEqual(SoldierType.counterMultiplier([.lancer: 10], vs: [.archer: 10]), SoldierType.counterBonus, accuracy: 1e-9)
+        XCTAssertEqual(SoldierType.counterMultiplier([.lancer: 10], vs: [:]), 1)
+        // Nửa khắc, nửa bị khắc: trung bình.
+        XCTAssertEqual(SoldierType.counterMultiplier([.lancer: 5], vs: [.archer: 1, .warrior: 1]),
+                       (SoldierType.counterBonus + 1) / 2, accuracy: 1e-9)
+    }
+
+    private func diploFlow() -> (MatchFlow, String, String) {
+        let match = createMatch(seed: 11, playable: playableCountries.map(\.code))
+        let flow = MatchFlow(setup: match, travelTiles: { _, _ in 20 }, rand: Mulberry32(3))
+        let other = flow.rivals.first { $0 != match.viewer }!
+        return (flow, match.viewer, other)
+    }
+
+    func testScoutCostsGoldAndReportsArmy() {
+        let (flow, me, foe) = diploFlow()
+        flow.economy[foe]!.warriors = 7
+        flow.grant(me, gold: 500)
+        let before = flow.economy[me]!.gold
+        let intel = flow.scout(by: me, target: foe)
+        XCTAssertNotNil(intel)
+        XCTAssertEqual(intel?.army[.warrior], 7)
+        XCTAssertEqual(flow.economy[me]!.gold, before - Config.scoutGold, accuracy: 0.001)
+        XCTAssertEqual(flow.scouted[foe], intel)
+        flow.economy[me]!.gold = 5
+        XCTAssertNil(flow.scout(by: me, target: foe))
+    }
+
+    func testTruceStopsAttacksAndExpires() {
+        let (flow, me, foe) = diploFlow()
+        flow.economy[me]!.warriors = 30
+        XCTAssertEqual(flow.propose(from: me, to: foe, kind: .truce), .accepted)
+        XCTAssertTrue(flow.isFriendly(me, foe))
+        XCTAssertEqual(flow.propose(from: me, to: foe, kind: .truce), .refused("Đang hòa hoãn"))
+        flow.setStance(me, .attack, target: foe)
+        for _ in 0..<400 {
+            for e in flow.advance(0.25) { if case let .battle(b) = e { XCTAssertFalse(b.attacker == me && b.defender == foe) } }
+        }
+        // Hết hạn sau 300 giây game.
+        for _ in 0..<(Int(Config.truceSeconds) * 4) { flow.advance(0.25) }
+        XCTAssertFalse(flow.isFriendly(me, foe))
+    }
+
+    func testTributeMovesResourcesAndNeedsWeakerNation() {
+        let (flow, me, foe) = diploFlow()
+        flow.economy[me]!.warriors = 200
+        flow.updateStrengthForTests(me)
+        flow.economy[foe]!.warriors = 0
+        flow.updateStrengthForTests(foe)
+        XCTAssertEqual(flow.demandTribute(from: me, to: foe), .accepted)
+        let before = flow.economy[me]!.wood
+        flow.economy[foe]!.wood = 4000
+        for _ in 0..<80 { flow.advance(0.25) }
+        XCTAssertGreaterThan(flow.economy[me]!.wood, before)
+        // Mạnh hơn mình thì không chịu nộp.
+        XCTAssertNotEqual(flow.demandTribute(from: foe, to: me), .accepted)
+    }
+
+    func testBreakTreatyAndAllianceNeedsTrust() {
+        let (flow, me, foe) = diploFlow()
+        XCTAssertEqual(flow.propose(from: me, to: foe, kind: .truce), .accepted)
+        XCTAssertEqual(flow.propose(from: me, to: foe, kind: .alliance), .accepted)
+        XCTAssertEqual(flow.treaty(me, foe)?.kind, .alliance)
+        XCTAssertTrue(flow.breakTreaty(me, foe))
+        XCTAssertFalse(flow.isFriendly(me, foe))
+        XCTAssertNotEqual(flow.propose(from: me, to: foe, kind: .truce), .accepted)
+    }
+
+    func testTreatiesSurviveSaveAndLoad() throws {
+        let (flow, me, foe) = diploFlow()
+        flow.propose(from: me, to: foe, kind: .truce)
+        let data = try JSONEncoder().encode(flow.snapshot())
+        let snap = try JSONDecoder().decode(MatchSnapshot.self, from: data)
+        let back = MatchFlow(restoring: snap, travelTiles: { _, _ in 20 })
+        XCTAssertTrue(back.isFriendly(me, foe))
+    }
 }
