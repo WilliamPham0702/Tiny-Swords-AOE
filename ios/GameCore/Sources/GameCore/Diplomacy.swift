@@ -42,6 +42,12 @@ extension Config {
 }
 
 extension MatchFlow {
+    /// Bộ số ngẫu nhiên riêng của ngoại giao (không làm lệch dãy số ngẫu nhiên của trận).
+    func dipRoll() -> Double {
+        dipSeed = dipSeed &* 1664525 &+ 1013904223
+        return Double(dipSeed >> 8) / Double(1 << 24)
+    }
+
     static func pairKey(_ a: String, _ b: String) -> String { a < b ? "\(a)|\(b)" : "\(b)|\(a)" }
 
     /// Hiệp ước đang có giữa hai nước (chưa hết hạn).
@@ -144,14 +150,14 @@ extension MatchFlow {
         if rivals.count <= 2 { for (k, t) in treaties where t.kind == .alliance { treaties[k] = nil } }
         // Nước máy tự ký hòa hoãn với nhau (nước yếu đề nghị nước mạnh).
         diplomacyTimer += dt
-        if diplomacyTimer >= 90 {
+        if botDiplomacy && diplomacyTimer >= 90 {
             diplomacyTimer = 0
             let bots = rivals.filter { $0 != setup.viewer && $0 != setup.goblin }
             if bots.count >= 2 {
-                let a = bots[Int(rand.next() * Double(bots.count)) % bots.count]
+                let a = bots[Int(dipRoll() * Double(bots.count)) % bots.count]
                 let others = bots.filter { $0 != a && treaty(a, $0) == nil }
                 if !others.isEmpty {
-                    let b = others[Int(rand.next() * Double(others.count)) % others.count]
+                    let b = others[Int(dipRoll() * Double(others.count)) % others.count]
                     let (weak, strong) = (strength[a] ?? 0) <= (strength[b] ?? 0) ? (a, b) : (b, a)
                     if propose(from: weak, to: strong, kind: .truce) == .accepted {
                         events.append(.diplomacy("🕊️ \(weak) và \(strong) ký hòa hoãn"))

@@ -99,6 +99,9 @@ struct HUDSnapshot: Equatable {
     var myMeat = 0
     var myGold = 0
     var myStone = 0
+    /// Cấp công nghệ theo thứ tự `Tech.allCases`, và cấp thành chính của bạn.
+    var techLevels: [Int] = []
+    var myCastle = 1
     /// Số dân từng việc (theo Job.allCases).
     var jobs = [0, 0, 0, 0, 0]
     /// Dân đang tự chia việc (ưu tiên tài nguyên ít).
@@ -982,6 +985,16 @@ final class GameScene: SKScene {
 
     /// Gọi lính đóng ở thuộc địa đang xem về thủ đô: lính đi bộ ra mép bản đồ thuộc địa phía thủ đô,
     /// rồi vào từ mép bản đồ thủ đô phía thuộc địa và đi về thành.
+    func researchTech(_ t: Tech) -> String? {
+        guard let m = match, let flow else { return nil }
+        let next = flow.techLevel(m.viewer, t) + 1
+        guard next <= Tech.maxLevel else { return "\(t.title) đã tối đa" }
+        guard (flow.towns[m.viewer]?.castleLevel ?? 1) >= Tech.needsCastle(level: next) else { return "Cần thành chính cấp \(Tech.needsCastle(level: next))" }
+        guard flow.researchTech(m.viewer, t) != nil else { return "Không đủ tài nguyên" }
+        pushHUD()
+        return "\(t.icon) \(t.title) lên cấp \(next)"
+    }
+
     /// Nước đang xem (khác nước mình, còn sống, không phải Goblin / thuộc địa): đối tượng của ngoại giao và do thám.
     private var foeCode: String? {
         guard let m = match, let flow, let f = focusCode, f != m.viewer, flow.alive.contains(f), f != flow.setup.goblin else { return nil }
@@ -1569,6 +1582,8 @@ final class GameScene: SKScene {
             h.myMeat = Int(e.meat)
             h.myGold = Int(e.gold)
             h.myStone = Int(e.stone)
+            h.techLevels = Tech.allCases.map { flow.techLevel(me, $0) }
+            h.myCastle = flow.towns[me]?.castleLevel ?? 1
             let jobs = e.jobs()
             h.jobs = Job.allCases.map { jobs[$0] ?? 0 }
             h.jobsAuto = e.jobPlan == nil

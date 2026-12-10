@@ -487,7 +487,12 @@ public final class MatchFlow {
     /// Tình báo lần do thám gần nhất theo nước.
     public internal(set) var scouted: [String: Intel] = [:]
     var cooldown: [String: Double] = [:]
+    /// Công nghệ đã nghiên cứu theo nước.
+    public internal(set) var techs: [String: [Tech: Int]] = [:]
     var diplomacyTimer = 0.0
+    var dipSeed: UInt32 = 12345
+    /// Nước máy tự ký hòa hoãn với nhau (tắt trong vài bài thử cần dãy diễn biến cố định).
+    public var botDiplomacy = true
 
     /// Lính đang đứng ở chỗ `code`: thủ đô = kho trừ lính đóng ở thuộc địa; thuộc địa = lính đóng ở đó.
     public func stationed(_ code: String) -> [SoldierType: Int] {
@@ -586,7 +591,14 @@ public final class MatchFlow {
             // Mỗi dân làm một việc: đốn củi, trồng trọt, săn cừu, đào vàng, đục đá.
             var gained = Stock()
             for (job, n) in e.jobs() where n > 0 {
-                let got = Double(n) * job.yield * k * dt * (code == setup.viewer ? Config.viewerYield : 1)
+                let got0 = Double(n) * job.yield * k * dt * (code == setup.viewer ? Config.viewerYield : 1)
+                let tk: Tech
+                switch job {
+                case .wood: tk = .logging
+                case .farm, .hunt: tk = .farming
+                case .gold, .stone: tk = .mining
+                }
+                let got = got0 * (1 + Tech.yieldPerLevel * Double(techLevel(code, tk)))
                 switch job {
                 case .wood: e.wood += got; gained.wood += got
                 case .farm, .hunt: e.meat += got; gained.meat += got
@@ -628,6 +640,7 @@ public final class MatchFlow {
             aiTimer = 0
             for code in alive where code != setup.viewer || viewerAuto {
                 if let t = towns[code], let a = t.aiChoice(economy[code] ?? Economy()) { perform(code, a) }
+                if code != setup.goblin, let tk = aiTech(code) { researchTech(code, tk) }
                 if let t = towns[code] {
                     let plan = t.aiArmy(economy[code] ?? Economy()) { rand.next() }
                     if let r = plan.research { research(code, r) }
@@ -772,7 +785,7 @@ public final class MatchFlow {
         }
         let dt = towns[defender] ?? Town()
         let kMax = Config.kingHP + Config.kingHPPerStar * Double(dt.kingStars)
-        let cMax = Config.castleHP * Double(dt.castleLevel + 1)
+        let cMax = Config.castleHP * Double(dt.castleLevel + 1) * (1 + Tech.wallHPPerLevel * Double(techLevel(defender, .walls)))
         var b = Battle(attacker: attacker, defender: defender, kind: kind, tiles: tiles, marchSeconds: march, fightSeconds: Config.fightSeconds,
                        elapsed: 0, force: force, forceStart: max(1, start), kingLeads: true,
                        kingHP: kMax, kingMax: kMax, castleHP: cMax, castleMax: cMax)
@@ -945,6 +958,11 @@ public final class MatchFlow {
         let defMix = homeArmy(b.defender).mapValues { Double($0) }
         pa *= SoldierType.counterMultiplier(b.force, vs: defMix)
         pd *= SoldierType.counterMultiplier(defMix, vs: b.force)
+        // Công nghệ: rèn vũ khí (sức đánh), rèn giáp (bớt thiệt hại), tường thành (quân đánh yếu đi), canh gác (phe thủ bắn mạnh hơn).
+        pa *= (1 + Tech.attackPerLevel * Double(techLevel(b.attacker, .forging))) * (1 - Tech.armorPerLevel * Double(techLevel(b.defender, .armoring)))
+        pd *= (1 + Tech.attackPerLevel * Double(techLevel(b.defender, .forging))) * (1 - Tech.armorPerLevel * Double(techLevel(b.attacker, .armoring)))
+        pa *= 1 - Tech.wallPerLevel * Double(techLevel(b.defender, .walls))
+        pd *= 1 + Tech.watchPerLevel * Double(techLevel(b.defender, .watch))
         // Phù thuỷ đóng băng lính địch: mỗi Phù thuỷ băng tối đa `witchTargets` lính đối phương (sức đánh của phe bị băng giảm, tối đa 60%).
         let atkWitch = b.force[.witch] ?? 0
         let defHomeNow = homeArmy(b.defender)
@@ -1326,6 +1344,10 @@ public struct MatchSnapshot: Codable, Sendable {
     public var treaties: [String: Treaty]? = nil
     public var tributes: [Tribute]? = nil
     public var scouted: [String: Intel]? = nil
+    public var techs: [String: [Tech: Int]]? = nil
+    public var diplomacyTimer: Double? = nil
+    public var dipSeed: UInt32? = nil
+    public var cooldown: [String: Double]? = nil
 }
 
 extension MatchFlow {
@@ -1343,6 +1365,10 @@ extension MatchFlow {
         s.treaties = treaties
         s.tributes = tributes
         s.scouted = scouted
+        s.techs = techs
+        s.diplomacyTimer = diplomacyTimer
+        s.dipSeed = dipSeed
+        s.cooldown = cooldown
         return s
     }
 
@@ -1382,5 +1408,9 @@ extension MatchFlow {
         treaties = s.treaties ?? [:]
         tributes = s.tributes ?? []
         scouted = s.scouted ?? [:]
+        techs = s.techs ?? [:]
+        diplomacyTimer = s.diplomacyTimer ?? 0
+        dipSeed = s.dipSeed ?? 12345
+        cooldown = s.cooldown ?? [:]
     }
 }

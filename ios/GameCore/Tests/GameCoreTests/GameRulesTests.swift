@@ -340,6 +340,7 @@ final class GameRulesTests: XCTestCase {
         let g = match.goblin!
         let flow = MatchFlow(setup: match, travelTiles: { _, _ in 400 }, rand: Mulberry32(1))
         flow.setWar(true)  // Chiến tranh bật: nước máy đánh nhau như cũ.
+        flow.botDiplomacy = false
         flow.economy[g]!.warriors = 12
         for c in flow.rivals { flow.economy[c]!.warriors = 2 }
         var started: GoblinBand?
@@ -1187,7 +1188,7 @@ final class CombatStatsTests: XCTestCase {
         XCTAssertEqual(SoldierType.counterMultiplier([.lancer: 10], vs: [:]), 1)
         // Nửa khắc, nửa bị khắc: trung bình.
         XCTAssertEqual(SoldierType.counterMultiplier([.lancer: 5], vs: [.archer: 1, .warrior: 1]),
-                       (SoldierType.counterBonus + 1) / 2, accuracy: 1e-9)
+                       (SoldierType.counterBonus + SoldierType.counterPenalty) / 2, accuracy: 1e-9)
     }
 
     private func diploFlow() -> (MatchFlow, String, String) {
@@ -1258,5 +1259,33 @@ final class CombatStatsTests: XCTestCase {
         let snap = try JSONDecoder().decode(MatchSnapshot.self, from: data)
         let back = MatchFlow(restoring: snap, travelTiles: { _, _ in 20 })
         XCTAssertTrue(back.isFriendly(me, foe))
+    }
+
+    func testTechNeedsCastleAndMoneyAndBoostsYield() {
+        let (flow, me, _) = diploFlow()
+        flow.grant(me, wood: 100000, meat: 100000, gold: 100000, stone: 100000)
+        // Cấp 1 cần thành chính cấp 2.
+        XCTAssertEqual(flow.towns[me]!.castleLevel, 1)
+        XCTAssertNil(flow.researchTech(me, .forging))
+        for _ in 0..<3 { flow.perform(me, .upgrade(flow.towns[me]!.buildings.first { $0.kind == .castle }!.id)) }
+        let before = flow.economy[me]!.gold
+        XCTAssertEqual(flow.researchTech(me, .forging), 1)
+        XCTAssertLessThan(flow.economy[me]!.gold, before)
+        XCTAssertEqual(flow.techLevel(me, .forging), 1)
+        // Cấp 2 cần thành cấp 4.
+        XCTAssertNil(flow.researchTech(me, .forging))
+        // Không đủ tiền.
+        flow.economy[me]!.wood = 0
+        XCTAssertNil(flow.researchTech(me, .logging))
+    }
+
+    func testTechSurvivesSaveAndLoad() throws {
+        let (flow, me, _) = diploFlow()
+        flow.grant(me, wood: 100000, meat: 100000, gold: 100000, stone: 100000)
+        for _ in 0..<3 { flow.perform(me, .upgrade(flow.towns[me]!.buildings.first { $0.kind == .castle }!.id)) }
+        flow.researchTech(me, .walls)
+        let snap = try JSONDecoder().decode(MatchSnapshot.self, from: JSONEncoder().encode(flow.snapshot()))
+        let back = MatchFlow(restoring: snap, travelTiles: { _, _ in 20 })
+        XCTAssertEqual(back.techLevel(me, .walls), 1)
     }
 }

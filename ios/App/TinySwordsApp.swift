@@ -102,6 +102,7 @@ final class GameModel: ObservableObject {
     func treaty(_ k: TreatyKind) { if let msg = scene.proposeTreaty(k) { flash(msg) } }
     func tribute() { if let msg = scene.demandTribute() { flash(msg) } }
     func breakTreaty() { if let msg = scene.breakTreatyFoe() { flash(msg) } }
+    func tech(_ t: Tech) { if let msg = scene.researchTech(t) { flash(msg) } }
     func rescue() { if let msg = scene.rescueAll() { flash(msg) } }
     func recallColony() { if let msg = scene.recallColonyTroops() { flash(msg) } }
     func demolish(_ id: Int) {
@@ -1254,6 +1255,32 @@ extension UpgradePanel {
                     statItem(PixelIcon(image: Art.icon(5), size: 15), h.army.reduce(0, +), "lính")
                     statItem(Text("🏠").font(.system(size: 13)), h.buildingCount, "nhà")
                     if h.colonyCount > 0 { statItem(Text("🚩").font(.system(size: 13)), h.colonyCount, "thuộc địa") }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        PaperCard {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("🔬 Công nghệ").font(.system(size: 13, weight: .heavy, design: .rounded)).foregroundStyle(Ink.dark)
+                ForEach(Array(Tech.allCases.enumerated()), id: \.offset) { i, t in
+                    let lv = i < h.techLevels.count ? h.techLevels[i] : 0
+                    let next = lv + 1
+                    let cost = t.cost(level: next)
+                    HStack(spacing: 6) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("\(t.icon) \(t.title) \(lv)/\(Tech.maxLevel)").font(.system(size: 12, weight: .heavy, design: .rounded)).foregroundStyle(Ink.dark)
+                            Text(t.effect).font(.system(size: 9, weight: .semibold, design: .rounded)).foregroundStyle(Ink.dark.opacity(0.7))
+                        }
+                        Spacer(minLength: 4)
+                        if let c = cost {
+                            let ok = h.myCastle >= Tech.needsCastle(level: next)
+                            Button { model.tech(t) } label: {
+                                Text(ok ? "\(c.wood)🪵 \(c.meat)🍖 \(c.gold)🪙 \(c.stone)🪨" : "Thành cấp \(Tech.needsCastle(level: next))")
+                                    .font(.system(size: 10, weight: .heavy, design: .rounded)).outlined().lineLimit(1).fixedSize()
+                            }
+                            .buttonStyle(GameButtonStyle())
+                        }
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
