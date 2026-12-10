@@ -490,6 +490,13 @@ public final class MatchFlow {
     /// Công nghệ đã nghiên cứu theo nước.
     public internal(set) var techs: [String: [Tech: Int]] = [:]
     var diplomacyTimer = 0.0
+    var aiWonderTimer = 0.0
+    var missionTimer = 0.0
+    var pendingNotices: [String] = []
+    /// Thống kê, nhiệm vụ đã xong, Kỳ quan đang xây (giây đã xây).
+    public internal(set) var stats: [String: NationStats] = [:]
+    public internal(set) var missionsDone: Set<String> = []
+    public internal(set) var wonder: [String: Double] = [:]
     var dipSeed: UInt32 = 12345
     /// Nước máy tự ký hòa hoãn với nhau (tắt trong vài bài thử cần dãy diễn biến cố định).
     public var botDiplomacy = true
@@ -583,6 +590,9 @@ public final class MatchFlow {
     private func step(_ dt: Double, _ events: inout [FlowEvent]) {
         time += dt
         diplomacyStep(dt, &events)
+        wonderStep(dt, &events)
+        missionTimer += dt
+        if missionTimer >= 2 { missionTimer = 0; missionStep(&events) }
         for code in alive {
             let k = (speeds[code] ?? 100) / 100
             growth[code, default: Config.baseStrength] += Config.strengthPerSec * k * dt
@@ -606,6 +616,7 @@ public final class MatchFlow {
                 case .stone: e.stone += got; gained.stone += got
                 }
             }
+            recordGather(code, gained)
             // Tiền đã tiêu thì rút ở nhà chính trước, rồi mới tới kho; tài nguyên mới bỏ vào kho trước.
             // Thuộc địa đem tài nguyên về cho nước chủ.
             let owned = Double(colonyOf.values.filter { $0 == code }.count)
@@ -744,6 +755,8 @@ public final class MatchFlow {
         var aiPick = rand.next() < 0.6 ? weakest : nil
         // Nước Goblin là kho báu: máy hay nhắm vào để lấy tài nguyên.
         if let g = setup.goblin, others.contains(g), rand.next() < 0.3 { aiPick = g }
+        // Có nước đang xây Kỳ quan thì máy dồn đánh nước đó.
+        if let w = wonderBuilder, w != attacker, others.contains(w) { aiPick = w }
         let defender = chosen ?? (forced != nil ? (others.min { travelTiles(attacker, $0) < travelTiles(attacker, $1) } ?? pick(others)) : (aiPick ?? pick(others)))
         // Nước máy bị đánh thì gọi lính đóng ở thuộc địa về giữ thủ đô.
         if defender != setup.viewer { for c in colonies where colonyOf[c] == defender { recallGarrison(c) } }
@@ -940,6 +953,7 @@ public final class MatchFlow {
         lossAcc[code] = acc
         economy[code] = e
         updateStrength(code)
+        recordLoss(code, out.values.reduce(0, +))
         return out
     }
 
@@ -1138,6 +1152,7 @@ public final class MatchFlow {
             grant(b.attacker, wood: loot.wood, meat: loot.meat, gold: loot.gold, stone: loot.stone)
             towns[b.attacker]?.deposit(loot)
         }
+        recordBattle(b, result)
         events.append(.battleEnd(b, result))
         if b.kind == .strike {
             // Đánh xong một nhà (thắng hay thua): kéo quân về, thôi tấn công.
@@ -1156,10 +1171,10 @@ public final class MatchFlow {
         alive.removeAll { $0 == loser }
         if let le = economy[loser] {
             var we = economy[b.attacker] ?? Economy()
-            we.wood += le.wood
-            we.meat += le.meat
-            we.gold += le.gold
-            we.stone += le.stone
+            we.wood += le.wood * Config.conquestLootShare
+            we.meat += le.meat * Config.conquestLootShare
+            we.gold += le.gold * Config.conquestLootShare
+            we.stone += le.stone * Config.conquestLootShare
             we.workers += le.workers
             for t in SoldierType.allCases { we.add(t, le.count(t)) }
             economy[b.attacker] = we
@@ -1293,7 +1308,7 @@ public final class MatchFlow {
         events.append(.goblinBand(band))
     }
 
-    private func finish(_ winner: String, _ events: inout [FlowEvent]) {
+    func finish(_ winner: String, _ events: inout [FlowEvent]) {
         phase = .over
         self.winner = winner
         battle = nil
@@ -1348,6 +1363,9 @@ public struct MatchSnapshot: Codable, Sendable {
     public var diplomacyTimer: Double? = nil
     public var dipSeed: UInt32? = nil
     public var cooldown: [String: Double]? = nil
+    public var stats: [String: NationStats]? = nil
+    public var missionsDone: Set<String>? = nil
+    public var wonder: [String: Double]? = nil
 }
 
 extension MatchFlow {
@@ -1369,6 +1387,9 @@ extension MatchFlow {
         s.diplomacyTimer = diplomacyTimer
         s.dipSeed = dipSeed
         s.cooldown = cooldown
+        s.stats = stats
+        s.missionsDone = missionsDone
+        s.wonder = wonder
         return s
     }
 
@@ -1412,5 +1433,8 @@ extension MatchFlow {
         diplomacyTimer = s.diplomacyTimer ?? 0
         dipSeed = s.dipSeed ?? 12345
         cooldown = s.cooldown ?? [:]
+        stats = s.stats ?? [:]
+        missionsDone = s.missionsDone ?? []
+        wonder = s.wonder ?? [:]
     }
 }

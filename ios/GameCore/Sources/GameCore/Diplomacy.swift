@@ -90,9 +90,11 @@ extension MatchFlow {
             // Nước mạnh hơn nhiều thì không cần hòa.
             guard theirs <= mine * 1.3 else { return .refused("\(to) mạnh hơn nhiều, không muốn hòa") }
             treaties[MatchFlow.pairKey(from, to)] = Treaty(kind: .truce, until: time + Config.truceSeconds)
+            stats[from, default: NationStats()].treaties += 1
         case .alliance:
             guard treaty(from, to)?.kind == .truce || theirs <= mine * 1.0 else { return .refused("\(to) chưa tin bạn: hãy hòa hoãn trước") }
             treaties[MatchFlow.pairKey(from, to)] = Treaty(kind: .alliance, until: 1e12)
+            stats[from, default: NationStats()].treaties += 1
         }
         return .accepted
     }

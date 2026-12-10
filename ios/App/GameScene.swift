@@ -102,6 +102,11 @@ struct HUDSnapshot: Equatable {
     /// Cấp công nghệ theo thứ tự `Tech.allCases`, và cấp thành chính của bạn.
     var techLevels: [Int] = []
     var myCastle = 1
+    var statKills = 0, statLosses = 0, statGathered = 0, statWon = 0, statLost = 0
+    var missionTitles: [String] = [], missionProgress: [Int] = [], missionGoals: [Int] = []
+    /// Kỳ quan của bạn: -1 chưa xây, 0...100 phần trăm; và tên nước khác đang xây (nếu có).
+    var wonderPct = -1
+    var wonderFoe = ""
     /// Số dân từng việc (theo Job.allCases).
     var jobs = [0, 0, 0, 0, 0]
     /// Dân đang tự chia việc (ưu tiên tài nguyên ít).
@@ -123,6 +128,9 @@ struct HUDSnapshot: Equatable {
     var kingOrdered = false
     var villagersSent = false
     var pick: ArmyPick?
+    /// Nhãn 3 ô đội hình (rỗng = ô trống) và ô đang chọn (-1 = không).
+    var squadLabels: [String] = ["", "", ""]
+    var squadActive = -1
     var canCommand = false
     /// Đang xem thuộc địa của mình: số lính đóng ở đó (để hiện nút gọi về thủ đô).
     var garrisonHere = 0
@@ -231,6 +239,8 @@ final class GameScene: SKScene {
     private var focusCode: String?
     /// Lính đang chọn để ra lệnh (chạm bản đồ để đi tới).
     private(set) var pick: ArmyPick?
+    /// 3 ô đội hình lưu nhanh: chạm ô trống để lưu lựa chọn lính hiện tại, chạm ô có đội để chọn lại, chạm lần nữa để xóa.
+    private var squads: [ArmyPick?] = [nil, nil, nil]
 
     init(viewSize: CGSize) {
         // Bản đồ thế giới (dựng như bản đồ châu Âu, châu Âu trùng khít từng ô).
@@ -985,6 +995,41 @@ final class GameScene: SKScene {
 
     /// Gọi lính đóng ở thuộc địa đang xem về thủ đô: lính đi bộ ra mép bản đồ thuộc địa phía thủ đô,
     /// rồi vào từ mép bản đồ thủ đô phía thuộc địa và đi về thành.
+    func squadTap(_ i: Int) -> String? {
+        guard squads.indices.contains(i) else { return nil }
+        if let saved = squads[i] {
+            if pick == saved {
+                squads[i] = nil
+                pushHUD()
+                return "Đã xóa đội \(i + 1)"
+            }
+            select(saved)
+            return "Chọn đội \(i + 1)"
+        }
+        guard let p = pick else { return "Chọn lính trước rồi chạm ô để lưu đội" }
+        squads[i] = p
+        pushHUD()
+        return "Đã lưu đội \(i + 1)"
+    }
+
+    private func squadName(_ p: ArmyPick?) -> String {
+        switch p {
+        case nil: return ""
+        case .all?: return "Tất cả"
+        case .king?: return "Vua"
+        case .villagers?: return "Dân"
+        case let .type(t)?: return t.title
+        }
+    }
+
+    func buildWonder() -> String? {
+        guard let m = match, let flow else { return nil }
+        guard (flow.towns[m.viewer]?.castleLevel ?? 1) >= Config.wonderCastle else { return "Cần thành chính cấp \(Config.wonderCastle) để xây Kỳ quan" }
+        guard flow.startWonder(m.viewer) else { return "Không đủ tài nguyên hoặc đã xây rồi" }
+        pushHUD()
+        return "🏛️ Bắt đầu xây Kỳ quan: giữ thủ đô \(Int(Config.wonderSeconds / 60)) phút để thắng!"
+    }
+
     func researchTech(_ t: Tech) -> String? {
         guard let m = match, let flow else { return nil }
         let next = flow.techLevel(m.viewer, t) + 1
@@ -1582,7 +1627,17 @@ final class GameScene: SKScene {
             h.myMeat = Int(e.meat)
             h.myGold = Int(e.gold)
             h.myStone = Int(e.stone)
+            h.squadLabels = squads.map { squadName($0) }
+            h.squadActive = squads.firstIndex { $0 != nil && $0 == pick } ?? -1
             h.techLevels = Tech.allCases.map { flow.techLevel(me, $0) }
+            let st = flow.nationStats(me)
+            h.statKills = Int(st.kills); h.statLosses = Int(st.losses); h.statGathered = Int(st.gathered)
+            h.statWon = st.battlesWon; h.statLost = st.battlesLost
+            h.missionTitles = MatchFlow.missions.map { flow.missionsDone.contains($0.id) ? "✅ \($0.title)" : $0.title }
+            h.missionProgress = MatchFlow.missions.map { min($0.goal, flow.missionProgress(me, $0)) }
+            h.missionGoals = MatchFlow.missions.map(\.goal)
+            if let w = flow.wonder[me] { h.wonderPct = min(100, Int(w / Config.wonderSeconds * 100)) } else { h.wonderPct = -1 }
+            h.wonderFoe = flow.wonderBuilder.flatMap { $0 == me ? nil : countryName($0) } ?? ""
             h.myCastle = flow.towns[me]?.castleLevel ?? 1
             let jobs = e.jobs()
             h.jobs = Job.allCases.map { jobs[$0] ?? 0 }

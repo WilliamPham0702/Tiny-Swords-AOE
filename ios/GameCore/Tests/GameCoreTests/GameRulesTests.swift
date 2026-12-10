@@ -1267,12 +1267,13 @@ final class CombatStatsTests: XCTestCase {
         // Cấp 1 cần thành chính cấp 2.
         XCTAssertEqual(flow.towns[me]!.castleLevel, 1)
         XCTAssertNil(flow.researchTech(me, .forging))
-        for _ in 0..<3 { flow.perform(me, .upgrade(flow.towns[me]!.buildings.first { $0.kind == .castle }!.id)) }
+        for _ in 0..<2 { flow.perform(me, .upgrade(flow.towns[me]!.buildings.first { $0.kind == .castle }!.id)) }
+        XCTAssertEqual(flow.towns[me]!.castleLevel, 3)
         let before = flow.economy[me]!.gold
         XCTAssertEqual(flow.researchTech(me, .forging), 1)
         XCTAssertLessThan(flow.economy[me]!.gold, before)
         XCTAssertEqual(flow.techLevel(me, .forging), 1)
-        // Cấp 2 cần thành cấp 4.
+        // Cấp 2 cần thành cấp 4 (đang cấp 3).
         XCTAssertNil(flow.researchTech(me, .forging))
         // Không đủ tiền.
         flow.economy[me]!.wood = 0
@@ -1287,5 +1288,48 @@ final class CombatStatsTests: XCTestCase {
         let snap = try JSONDecoder().decode(MatchSnapshot.self, from: JSONEncoder().encode(flow.snapshot()))
         let back = MatchFlow(restoring: snap, travelTiles: { _, _ in 20 })
         XCTAssertEqual(back.techLevel(me, .walls), 1)
+    }
+
+    func testWonderWinsAfterTimeAndFallsWithCapital() {
+        let (flow, me, foe) = diploFlow()
+        flow.grant(me, wood: 100000, meat: 100000, gold: 100000, stone: 100000)
+        XCTAssertFalse(flow.startWonder(me), "chưa đủ cấp thành")
+        for _ in 0..<7 { flow.perform(me, .upgrade(flow.towns[me]!.buildings.first { $0.kind == .castle }!.id)) }
+        XCTAssertGreaterThanOrEqual(flow.towns[me]!.castleLevel, Config.wonderCastle)
+        flow.botDiplomacy = false
+        let before = flow.economy[me]!.wood
+        XCTAssertTrue(flow.startWonder(me))
+        XCTAssertEqual(flow.economy[me]!.wood, before - Double(Config.wonderCost.wood), accuracy: 0.001)
+        XCTAssertFalse(flow.startWonder(me), "chỉ một Kỳ quan")
+        XCTAssertEqual(flow.wonderBuilder, me)
+        _ = foe
+        var winner: String?
+        for _ in 0..<(Int(Config.prepSeconds + Config.wonderSeconds + 60) * 4) where winner == nil {
+            for e in flow.advance(0.25) { if case let .over(w, _) = e { winner = w } }
+        }
+        XCTAssertEqual(winner ?? flow.winner, me)
+    }
+
+    func testMissionsPayOnceAndStatsCount() {
+        let (flow, me, foe) = diploFlow()
+        flow.botDiplomacy = false
+        flow.addSoldiers(me, .warrior, 25)
+        let before = flow.economy[me]!.wood
+        var notices = 0
+        for _ in 0..<40 { for e in flow.advance(0.25) { if case .diplomacy = e { notices += 1 } } }
+        XCTAssertGreaterThanOrEqual(notices, 1)
+        XCTAssertTrue(flow.missionsDone.contains("army20"))
+        XCTAssertGreaterThan(flow.economy[me]!.wood, before + 200)
+        // Chỉ thưởng một lần.
+        let once = flow.economy[me]!.wood
+        for _ in 0..<40 { flow.advance(0.25) }
+        XCTAssertLessThan(flow.economy[me]!.wood - once, 300)
+        _ = foe
+        XCTAssertGreaterThan(flow.nationStats(me).gathered, 0)
+    }
+
+    func testConquestOnlyKeepsPartOfLoserResources() {
+        XCTAssertLessThan(Config.conquestLootShare, 1)
+        XCTAssertGreaterThan(Config.conquestLootShare, 0)
     }
 }
