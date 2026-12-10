@@ -39,6 +39,7 @@ final class GameRulesTests: XCTestCase {
         // Luật trận đã khác bản web (xây dựng, ra lính theo công trình): chỉ kiểm trận kết thúc đúng cách.
         let flow = MatchFlow(setup: match, travelTiles: path, rand: Mulberry32(seed: match.seed ^ 0x5EED))
         flow.setWar(true)  // Chiến tranh bật: nước máy đánh nhau như cũ.
+        flow.botDiplomacy = false  // Không hòa hoãn / xây Kỳ quan: ván kết thúc bằng chinh phục.
         var ends = 0
         var i = 0
         var logged = 0
@@ -1321,9 +1322,9 @@ final class CombatStatsTests: XCTestCase {
         XCTAssertTrue(flow.missionsDone.contains("army20"))
         XCTAssertGreaterThan(flow.economy[me]!.wood, before + 200)
         // Chỉ thưởng một lần.
-        let once = flow.economy[me]!.wood
-        for _ in 0..<40 { flow.advance(0.25) }
-        XCTAssertLessThan(flow.economy[me]!.wood - once, 300)
+        var again = 0
+        for _ in 0..<80 { for e in flow.advance(0.25) { if case let .diplomacy(m) = e, m.contains("Có 20 lính") { again += 1 } } }
+        XCTAssertEqual(again, 0)
         _ = foe
         XCTAssertGreaterThan(flow.nationStats(me).gathered, 0)
     }
