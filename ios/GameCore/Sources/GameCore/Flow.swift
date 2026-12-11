@@ -312,7 +312,7 @@ public final class MatchFlow {
     }
 
     /// Được xây / nâng cấp không (còn sống, chưa hết trận).
-    public func canBuild(_ code: String) -> Bool { phase != .over && (alive.contains(code) || colonyOf[code] != nil) && !underSiege(code) }
+    public func canBuild(_ code: String) -> Bool { phase != .over && (alive.contains(code) || colonyOf[code] != nil) }
 
     /// Các nước thuộc địa (đã bị thắng, nay do nước khác quản): tự xây, luyện lính bằng bot.
     public var colonies: [String] { colonyOf.keys.sorted() }
@@ -489,6 +489,12 @@ public final class MatchFlow {
     var cooldown: [String: Double] = [:]
     /// Công nghệ đã nghiên cứu theo nước.
     public internal(set) var techs: [String: [Tech: Int]] = [:]
+    /// Chuyến đi xa của Vua người chơi (nil = Vua ở nhà).
+    public internal(set) var kingTrip: KingTrip?
+    /// Giây còn lại Vua dưỡng thương sau khi bị đánh lui, chưa đi xa được.
+    public internal(set) var kingRest = 0.0
+    /// Vòng vũ khí quanh Vua của người chơi đang bật (chế độ Chiến đấu của loại Vua). App cập nhật mỗi khung hình.
+    public var ringOn = false
     var diplomacyTimer = 0.0
     var aiWonderTimer = 0.0
     var missionTimer = 0.0
@@ -566,7 +572,7 @@ public final class MatchFlow {
     }
 
     /// Vua nước này đang dẫn quân đi đánh.
-    public func kingAway(_ code: String) -> Bool { battle.map { $0.attacker == code && $0.kingLeads } ?? false }
+    public func kingAway(_ code: String) -> Bool { (battle.map { $0.attacker == code && $0.kingLeads } ?? false) || kingOnTrip(code) }
 
     public var remaining: Double { max(0, Config.matchSeconds - time) }
     public var prepRemaining: Double { max(0, Config.prepSeconds - time) }
@@ -591,6 +597,7 @@ public final class MatchFlow {
         time += dt
         diplomacyStep(dt, &events)
         wonderStep(dt, &events)
+        kingTripStep(dt, &events)
         missionTimer += dt
         if missionTimer >= 2 { missionTimer = 0; missionStep(&events) }
         for code in alive {
@@ -800,7 +807,7 @@ public final class MatchFlow {
         let kMax = Config.kingHP + Config.kingHPPerStar * Double(dt.kingStars)
         let cMax = Config.castleHP * Double(dt.castleLevel + 1) * (1 + Tech.wallHPPerLevel * Double(techLevel(defender, .walls)))
         var b = Battle(attacker: attacker, defender: defender, kind: kind, tiles: tiles, marchSeconds: march, fightSeconds: Config.fightSeconds,
-                       elapsed: 0, force: force, forceStart: max(1, start), kingLeads: true,
+                       elapsed: 0, force: force, forceStart: max(1, start), kingLeads: !kingOnTrip(attacker),
                        kingHP: kMax, kingMax: kMax, castleHP: cMax, castleMax: cMax)
         b.defendStart = defendTroops(b)
         b.targetId = strikeId
@@ -914,11 +921,11 @@ public final class MatchFlow {
     private func powers(_ b: Battle) -> (attack: Double, defend: Double) {
         var a = 0.0
         for (t, n) in b.force { a += n * unitPower(b.attacker, t) }
-        if b.kingLeads { a += kingPower(b.attacker) }
+        if b.kingLeads { a += kingPower(b.attacker) + ringBonus(b.attacker) }
         var d = 0.0
         for (t, n) in homeArmy(b.defender) { d += Double(n) * unitPower(b.defender, t) }
         if posture(b.defender) == .defend { d *= 1.25 }
-        if b.kingHP > 0 { d += kingPower(b.defender) }
+        if b.kingHP > 0 && !kingOnTrip(b.defender) { d += kingPower(b.defender) + ringBonus(b.defender) }
         // Tháp canh, tu viện, đồn gác, thành chính bắn ra.
         d += (towns[b.defender]?.bonusStrength ?? 0) / 25
         // Đồng minh của bên thủ gửi 1/4 lính giúp.
@@ -1366,6 +1373,8 @@ public struct MatchSnapshot: Codable, Sendable {
     public var stats: [String: NationStats]? = nil
     public var missionsDone: Set<String>? = nil
     public var wonder: [String: Double]? = nil
+    public var kingTrip: KingTrip? = nil
+    public var kingRest: Double? = nil
 }
 
 extension MatchFlow {
@@ -1390,6 +1399,8 @@ extension MatchFlow {
         s.stats = stats
         s.missionsDone = missionsDone
         s.wonder = wonder
+        s.kingTrip = kingTrip
+        s.kingRest = kingRest
         return s
     }
 
@@ -1434,7 +1445,126 @@ extension MatchFlow {
         dipSeed = s.dipSeed ?? 12345
         cooldown = s.cooldown ?? [:]
         stats = s.stats ?? [:]
+        kingTrip = s.kingTrip
+        kingRest = s.kingRest ?? 0
         missionsDone = s.missionsDone ?? []
         wonder = s.wonder ?? [:]
+    }
+}
+
+
+// MARK: - Vua đi xa và vòng vũ khí
+
+public enum TripPhase: String, Codable, Sendable { case out, there, back }
+
+/// Chuyến Vua hành quân sang một nước (cắm cờ trên bản đồ thế giới khi không chọn gì).
+public struct KingTrip: Codable, Sendable, Equatable {
+    public var from: String
+    public var dest: String
+    public var phase: TripPhase
+    public var elapsed: Double
+    public var travel: Double
+    public var hp: Double
+    public var maxHp: Double
+    /// Tỉ lệ đường đã đi (0...1) của chặng đang đi.
+    public var progress: Double { travel > 0 ? min(1, elapsed / travel) : 1 }
+}
+
+extension MatchFlow {
+    public func kingOnTrip(_ code: String) -> Bool { code == setup.viewer && kingTrip != nil }
+
+    /// Sức đánh thêm của vòng vũ khí (đơn vị lính chuẩn): tỉ lệ với diện tích vòng.
+    func ringBonus(_ code: String) -> Double {
+        guard code == setup.viewer, ringOn else { return 0 }
+        let r = Config.ringRadius(stars: towns[code]?.kingStars ?? 1)
+        return Config.ringPower * (r / Config.ringBaseRadius) * (r / Config.ringBaseRadius)
+    }
+
+    private func tripSeconds(_ a: String, _ b: String) -> Double {
+        max(3, Double(travelTiles(a, b)) / Config.kingTripTilesPerSec)
+    }
+
+    /// Cắm cờ cho Vua trên bản đồ thế giới: Vua rời thủ đô hành quân tới nước `dest`. Trả về lời nhắn cho người chơi.
+    @discardableResult
+    public func sendKing(to dest: String) -> String {
+        let me = setup.viewer
+        guard phase != .over, alive.contains(me) else { return "👑 Nước bạn không còn" }
+        if dest == me { return recallKing() }
+        if let b = battle, b.attacker == me, b.kingLeads { return "👑 Vua đang dẫn quân đi đánh" }
+        if let b = battle, b.defender == me { return "👑 Nước đang bị đánh, Vua phải ở lại giữ thành" }
+        guard alive.contains(dest) || colonyOf[dest] != nil else { return "👑 Nước này không có trong ván hoặc đã bị diệt" }
+        if var t = kingTrip {
+            // Đang đi: đổi hướng sang nước khác.
+            let from = t.phase == .out ? t.from : (t.phase == .there ? t.dest : me)
+            if from == dest && t.phase == .there { return "👑 Vua đang ở đó rồi" }
+            t.from = from
+            t.dest = dest
+            t.phase = .out
+            t.elapsed = 0
+            t.travel = tripSeconds(from, dest)
+            kingTrip = t
+            return "👑 Vua đổi hướng sang \(dest)"
+        }
+        if kingRest > 0 { return "👑 Vua đang dưỡng thương, còn \(Int(kingRest.rounded(.up))) giây" }
+        let mx = Config.kingHP + Config.kingHPPerStar * Double(towns[me]?.kingStars ?? 1)
+        kingTrip = KingTrip(from: me, dest: dest, phase: .out, elapsed: 0, travel: tripSeconds(me, dest), hp: mx, maxHp: mx)
+        return "👑 Vua hành quân sang \(dest)"
+    }
+
+    /// Gọi Vua về thủ đô.
+    @discardableResult
+    public func recallKing() -> String {
+        guard var t = kingTrip else { return "👑 Vua đang ở thủ đô" }
+        let at = t.phase == .there ? t.dest : (t.phase == .out ? t.dest : setup.viewer)
+        guard t.phase != .back else { return "👑 Vua đang trên đường về" }
+        t.phase = .back
+        t.elapsed = 0
+        t.travel = tripSeconds(at, setup.viewer)
+        kingTrip = t
+        return "👑 Vua quay về thủ đô"
+    }
+
+    func kingTripStep(_ dt: Double, _ events: inout [FlowEvent]) {
+        kingRest = max(0, kingRest - dt)
+        guard var t = kingTrip else { return }
+        let me = setup.viewer
+        guard alive.contains(me), phase != .over else { kingTrip = nil; return }
+        switch t.phase {
+        case .out:
+            t.elapsed += dt
+            if t.elapsed >= t.travel {
+                t.phase = .there
+                t.elapsed = 0
+                events.append(.diplomacy("👑 Vua đã tới nơi"))
+            }
+        case .back:
+            t.elapsed += dt
+            if t.elapsed >= t.travel {
+                kingTrip = nil
+                events.append(.diplomacy("👑 Vua đã về thủ đô"))
+                return
+            }
+        case .there:
+            let d = t.dest
+            guard alive.contains(d), colonyOf[d] == nil, !isFriendly(me, d) else { break }
+            // Một mình giao chiến với quân nước đó: Vua và vòng vũ khí hạ lính, lính đánh trả Vua.
+            let army = homeArmy(d)
+            let foes = Double(army.values.reduce(0, +))
+            guard foes >= 1 else { break }
+            var pd = 0.0
+            for (ty, n) in army { pd += Double(n) * unitPower(d, ty) }
+            pd += (towns[d]?.bonusStrength ?? 0) / 25
+            let pa = kingPower(me) + ringBonus(me)
+            _ = kill(d, pa * Config.killRate * dt / healFactor(Double(army[.monk] ?? 0)), from: army.mapValues { Double($0) })
+            t.hp -= pd * Config.siegeDamage * Config.kingTripHurt * dt
+            if t.hp <= t.maxHp * 0.2 {
+                t.phase = .back
+                t.elapsed = 0
+                t.travel = tripSeconds(d, me)
+                kingRest = Config.kingRestSeconds
+                events.append(.diplomacy("👑 Vua bị thương nặng, rút về thủ đô"))
+            }
+        }
+        kingTrip = t
     }
 }

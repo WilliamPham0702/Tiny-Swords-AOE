@@ -971,11 +971,9 @@ final class WorldMapTests: XCTestCase {
         var blocked = false
         for _ in 0..<8000 where result == nil {
             for e in flow.advance(0.25) { if case let .battleEnd(_, r) = e { result = r } }
-            // Vua bên thủ đã chết: không xây, không luyện lính được nữa.
+            // Vua bên thủ đã chết: nước vẫn xây và luyện lính bình thường (từ v0.18.0).
             if let b = flow.battle, b.kingHP <= 0, b.fighting {
-                flow.grant(foe, wood: 5000, meat: 5000)
-                XCTAssertNil(flow.perform(foe, .build(.house)))
-                XCTAssertEqual(flow.train(foe, .warrior, count: 3), 0)
+                XCTAssertTrue(flow.canBuild(foe))
                 blocked = true
             }
         }
@@ -1332,5 +1330,89 @@ final class CombatStatsTests: XCTestCase {
     func testConquestOnlyKeepsPartOfLoserResources() {
         XCTAssertLessThan(Config.conquestLootShare, 1)
         XCTAssertGreaterThan(Config.conquestLootShare, 0)
+    }
+}
+
+final class KingTripTests: XCTestCase {
+    private func tripFlow() -> (MatchFlow, String, String) {
+        let match = createMatch(seed: 11, playable: playableCountries.map(\.code))
+        let flow = MatchFlow(setup: match, travelTiles: { _, _ in 24 }, rand: Mulberry32(3))
+        flow.botDiplomacy = false
+        let other = flow.rivals.first { $0 != match.viewer }!
+        return (flow, match.viewer, other)
+    }
+
+    func testKingMarchesAndStandsAtFriendlyCountry() {
+        let (flow, me, foe) = tripFlow()
+        _ = flow.sendKing(to: foe)
+        XCTAssertTrue(flow.kingAway(me))
+        XCTAssertEqual(flow.kingTrip?.phase, .out)
+        XCTAssertEqual(flow.kingTrip?.travel ?? 0, 4, accuracy: 0.01)
+        flow.advance(5, unscaled: true)
+        XCTAssertEqual(flow.kingTrip?.phase, .there)
+        _ = flow.recallKing()
+        flow.advance(5, unscaled: true)
+        XCTAssertNil(flow.kingTrip)
+        XCTAssertFalse(flow.kingAway(me))
+    }
+
+    func testRingMakesLoneKingKillMoreEnemies() {
+        func run(ring: Bool) -> Int {
+            let (flow, _, foe) = tripFlow()
+            flow.economy[foe]!.warriors = 10
+            flow.ringOn = ring
+            flow.sendKing(to: foe)
+            for _ in 0..<40 { flow.advance(1, unscaled: true) }
+            return 10 - (flow.economy[foe]?.warriors ?? 10)
+        }
+        XCTAssertGreaterThan(run(ring: true), run(ring: false))
+    }
+
+    func testKingRetreatsWhenHurtAndRests() {
+        let (flow, me, foe) = tripFlow()
+        flow.economy[foe]!.warriors = 400
+        flow.sendKing(to: foe)
+        for _ in 0..<200 { flow.advance(1, unscaled: true); if flow.kingTrip?.phase == .back { break } }
+        XCTAssertEqual(flow.kingTrip?.phase, .back)
+        XCTAssertGreaterThan(flow.kingRest, 0)
+        for _ in 0..<30 { flow.advance(1, unscaled: true) }
+        XCTAssertNil(flow.kingTrip)
+        XCTAssertTrue(flow.sendKing(to: foe).contains("dưỡng thương"))
+        XCTAssertFalse(flow.kingAway(me))
+    }
+
+    func testKingTripSnapshotRoundTrip() {
+        let (flow, _, foe) = tripFlow()
+        flow.sendKing(to: foe)
+        flow.advance(2, unscaled: true)
+        let snap = flow.snapshot()
+        let back = MatchFlow(restoring: snap, travelTiles: { _, _ in 24 })
+        XCTAssertEqual(back.kingTrip, flow.kingTrip)
+    }
+
+    func testNoKingStillTrainsUnderSiege() {
+        let (flow, me, _) = tripFlow()
+        XCTAssertTrue(flow.canBuild(me))
+    }
+
+    func testRingFollowsFightModeAndGrowsWithStars() {
+        let match = createMatch(seed: 7, playable: playableCountries.map(\.code))
+        let map = LocalMaps.all[match.viewer]!
+        let sim = LocalSim(grid: SimGrid(cols: map.cols, rows: map.rows, step: { map.step($0, $1, $2, $3) }, own: { map.ownerAt($0, $1) == .own && map.walkable($0, $1) }),
+                           castle: map.capital, rand: Mulberry32(5))
+        let k = sim.addKing(.warrior, strength: 5)
+        sim.modes[.warrior] = .patrol
+        XCTAssertFalse(sim.ringOn)
+        sim.modes[.warrior] = .fight
+        XCTAssertTrue(sim.ringOn)
+        sim.kingAway = true
+        XCTAssertFalse(sim.ringOn)
+        sim.kingAway = false
+        k.stars = 1
+        let small = sim.ringRadius
+        sim.setKingStars(10)
+        XCTAssertGreaterThan(sim.ringRadius, small)
+        XCTAssertEqual(small, 2.0, accuracy: 0.001)
+        XCTAssertEqual(sim.ringRadius, 5.6, accuracy: 0.001)
     }
 }

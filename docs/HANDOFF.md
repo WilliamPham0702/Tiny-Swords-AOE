@@ -2,7 +2,7 @@
 
 Dành cho bất kỳ ai (người hoặc AI) làm tiếp dự án. Đọc file này trước, rồi `docs/STATUS.md` (luật game và lịch sử phiên bản). `docs/PLAN.md` chủ yếu là lịch sử thời bản web/TikTok LIVE, đã cũ.
 
-Cập nhật lần cuối: 11/12/2026. Phiên bản mới nhất trên `AOE`: **0.17.0**.
+Cập nhật lần cuối: 11/12/2026. Phiên bản mới nhất trên `AOE`: **0.18.0**.
 
 ## 1. Dự án là gì
 
@@ -106,3 +106,8 @@ Còn mở:
 - `worldCountries` (WorldLocal.swift) là danh sách nước ngoài 15 nước châu Âu; `EuropeMap.pool` = 15 nước + các nước này (chỉ bản đồ thế giới). `playable` vẫn là 15 nước (test dùng).
 - `LocalMaps.map(for:)`: dữ liệu thật nếu có, không thì `generate` từ world-grid (24x32, độ cao thấp hết, không cầu, sông → đất).
 - Muốn bản đồ thật cho nước mới: mở rộng scripts/build_local_maps.py (cần mạng).
+
+## Vua và vòng vũ khí (0.18.0)
+- `KingTrip`/`sendKing`/`recallKing`/`kingTripStep` (cuối Flow.swift): chỉ Vua người chơi đi xa; `kingAway` đã gồm cả đi xa. `ringOn` do app gán mỗi khung hình từ `LocalSim.ringEnabled`.
+- Vòng: `LocalSim.ringStep` (Units.swift) đánh quái; `MatchFlow.ringBonus` cộng sức đánh trong trận; hình vẽ ở `App/Ring.swift` (`RingFX`), Vua ghé bản đồ khác chỉ là hình (`LocalView.guest`).
+- Chạm bản đồ khi không chọn gì: `GameScene.kingFlagTap`. `canBuild` không còn chặn khi Vua chết (theo yêu cầu).
