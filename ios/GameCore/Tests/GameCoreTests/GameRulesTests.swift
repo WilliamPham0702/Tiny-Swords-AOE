@@ -971,11 +971,9 @@ final class WorldMapTests: XCTestCase {
         var blocked = false
         for _ in 0..<8000 where result == nil {
             for e in flow.advance(0.25) { if case let .battleEnd(_, r) = e { result = r } }
-            // Vua bên thủ đã chết: không xây, không luyện lính được nữa.
+            // Vua bên thủ đã chết: nước vẫn xây và luyện lính bình thường (từ v0.18.0).
             if let b = flow.battle, b.kingHP <= 0, b.fighting {
-                flow.grant(foe, wood: 5000, meat: 5000)
-                XCTAssertNil(flow.perform(foe, .build(.house)))
-                XCTAssertEqual(flow.train(foe, .warrior, count: 3), 0)
+                XCTAssertTrue(flow.canBuild(foe))
                 blocked = true
             }
         }
@@ -1361,12 +1359,11 @@ final class KingTripTests: XCTestCase {
     func testRingMakesLoneKingKillMoreEnemies() {
         func run(ring: Bool) -> Int {
             let (flow, _, foe) = tripFlow()
-            flow.economy[foe]!.warriors = 40
+            flow.economy[foe]!.warriors = 10
             flow.ringOn = ring
             flow.sendKing(to: foe)
-            flow.advance(6, unscaled: true)
-            flow.advance(3, unscaled: true)
-            return 40 - (flow.economy[foe]?.warriors ?? 40)
+            for _ in 0..<40 { flow.advance(1, unscaled: true) }
+            return 10 - (flow.economy[foe]?.warriors ?? 10)
         }
         XCTAssertGreaterThan(run(ring: true), run(ring: false))
     }
