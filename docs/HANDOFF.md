@@ -2,7 +2,7 @@
 
 Dành cho bất kỳ ai (người hoặc AI) làm tiếp dự án. Đọc file này trước, rồi `docs/STATUS.md` (luật game và lịch sử phiên bản). `docs/PLAN.md` chủ yếu là lịch sử thời bản web/TikTok LIVE, đã cũ.
 
-Cập nhật lần cuối: 05/12/2026. Phiên bản mới nhất trên `AOE`: **0.16.0**.
+Cập nhật lần cuối: 05/12/2026. Phiên bản mới nhất trên `AOE`: **0.16.1**.
 
 ## 1. Dự án là gì
 
