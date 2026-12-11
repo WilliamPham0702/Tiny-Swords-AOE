@@ -98,6 +98,14 @@ final class GameModel: ObservableObject {
 
     func select(_ p: ArmyPick?) { scene.select(p) }
     func gift() { if let msg = scene.gift() { flash(msg) } }
+    func scout() { if let msg = scene.scoutFoe() { flash(msg) } }
+    func treaty(_ k: TreatyKind) { if let msg = scene.proposeTreaty(k) { flash(msg) } }
+    func tribute() { if let msg = scene.demandTribute() { flash(msg) } }
+    func breakTreaty() { if let msg = scene.breakTreatyFoe() { flash(msg) } }
+    func tech(_ t: Tech) { if let msg = scene.researchTech(t) { flash(msg) } }
+    func wonder() { if let msg = scene.buildWonder() { flash(msg) } }
+    func squad(_ i: Int) { if let msg = scene.squadTap(i) { flash(msg) } }
+    func rescue() { if let msg = scene.rescueAll() { flash(msg) } }
     func recallColony() { if let msg = scene.recallColonyTroops() { flash(msg) } }
     func demolish(_ id: Int) {
         if let msg = scene.demolish(id) { flash(msg) }
@@ -829,6 +837,38 @@ struct ArmyBar: View {
         // Xếp dọc: cột chọn quân sát mép trái (ngay trên nút thanh kiếm), bên cạnh là lệnh của quân đang chọn.
         HStack(alignment: .bottom, spacing: 8) {
             VStack(spacing: 5) {
+                // Đang xem một nước khác: do thám và ngoại giao.
+                if !h.foeName.isEmpty {
+                    Text(h.relation.isEmpty ? h.foeName : "\(h.foeName) · \(h.relation)").font(.system(size: 10, weight: .heavy, design: .rounded)).outlined()
+                    Button { model.scout() } label: { Text("🔍 Do thám").font(.system(size: 11, weight: .heavy, design: .rounded)).outlined() }.buttonStyle(GameButtonStyle())
+                    if h.relation.isEmpty {
+                        Button { model.treaty(.truce) } label: { Text("🕊️ Hòa hoãn").font(.system(size: 11, weight: .heavy, design: .rounded)).outlined() }.buttonStyle(GameButtonStyle())
+                        Button { model.tribute() } label: { Text("💰 Đòi cống").font(.system(size: 11, weight: .heavy, design: .rounded)).outlined() }.buttonStyle(GameButtonStyle())
+                    } else {
+                        if !h.relation.hasPrefix("🤝") {
+                            Button { model.treaty(.alliance) } label: { Text("🤝 Liên minh").font(.system(size: 11, weight: .heavy, design: .rounded)).outlined() }.buttonStyle(GameButtonStyle())
+                        }
+                        Button { model.breakTreaty() } label: { Text("💢 Hủy hiệp ước").font(.system(size: 11, weight: .heavy, design: .rounded)).outlined() }.buttonStyle(GameButtonStyle())
+                    }
+                }
+                // Đội hình lưu nhanh 1-2-3.
+                HStack(spacing: 4) {
+                    ForEach(0..<3, id: \.self) { i in
+                        let label = i < h.squadLabels.count ? h.squadLabels[i] : ""
+                        Button { model.squad(i) } label: {
+                            Text(label.isEmpty ? "\(i + 1)" : "\(i + 1)·\(label)").font(.system(size: 10, weight: .heavy, design: .rounded)).outlined().lineLimit(1).fixedSize()
+                        }
+                        .buttonStyle(GameButtonStyle())
+                        .opacity(h.squadActive == i ? 1 : 0.85)
+                    }
+                }
+                // Nước bạn đang bị đánh mà còn lính ở thuộc địa: cứu viện một chạm.
+                if h.rescue > 0 {
+                    Button { model.rescue() } label: {
+                        Text("🛡️ Cứu viện (\(h.rescue))").font(.system(size: 11, weight: .heavy, design: .rounded)).outlined()
+                    }
+                    .buttonStyle(GameButtonStyle())
+                }
                 // Đang xem thuộc địa của mình có lính đóng: gọi hết về thủ đô.
                 if h.garrisonHere > 0 {
                     Button { model.recallColony() } label: {
@@ -1228,6 +1268,62 @@ extension UpgradePanel {
                     statItem(PixelIcon(image: Art.icon(5), size: 15), h.army.reduce(0, +), "lính")
                     statItem(Text("🏠").font(.system(size: 13)), h.buildingCount, "nhà")
                     if h.colonyCount > 0 { statItem(Text("🚩").font(.system(size: 13)), h.colonyCount, "thuộc địa") }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        PaperCard {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("🏛️ Kỳ quan").font(.system(size: 13, weight: .heavy, design: .rounded)).foregroundStyle(Ink.dark)
+                if h.wonderPct >= 0 {
+                    Text("Đang xây: \(h.wonderPct)% · giữ thủ đô để thắng ván").font(.system(size: 11, weight: .heavy, design: .rounded)).foregroundStyle(Ink.dark)
+                } else {
+                    Text("Thành cấp \(Config.wonderCastle), tốn \(Config.wonderCost.wood) gỗ, \(Config.wonderCost.meat) thịt, \(Config.wonderCost.gold) vàng, \(Config.wonderCost.stone) đá. Xây \(Int(Config.wonderSeconds / 60)) phút mà thủ đô còn đứng là thắng ván.")
+                        .font(.system(size: 9, weight: .semibold, design: .rounded)).foregroundStyle(Ink.dark.opacity(0.7))
+                    Button { model.wonder() } label: { Text("🏛️ Xây Kỳ quan").font(.system(size: 11, weight: .heavy, design: .rounded)).outlined().lineLimit(1).fixedSize() }
+                        .buttonStyle(GameButtonStyle())
+                }
+                if !h.wonderFoe.isEmpty {
+                    Text("⚠️ \(h.wonderFoe) đang xây Kỳ quan!").font(.system(size: 11, weight: .heavy, design: .rounded)).foregroundStyle(.red)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        PaperCard {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("🎯 Nhiệm vụ").font(.system(size: 13, weight: .heavy, design: .rounded)).foregroundStyle(Ink.dark)
+                ForEach(Array(h.missionTitles.enumerated()), id: \.offset) { i, title in
+                    let p = i < h.missionProgress.count ? h.missionProgress[i] : 0
+                    let g = i < h.missionGoals.count ? h.missionGoals[i] : 1
+                    Text(title.hasPrefix("✅") ? title : "\(title) (\(p)/\(g))").font(.system(size: 11, weight: .semibold, design: .rounded)).foregroundStyle(Ink.dark)
+                }
+                Text("📊 Hạ \(h.statKills) lính · mất \(h.statLosses) · thắng \(h.statWon) / thua \(h.statLost) trận · khai thác \(Amount.short(h.statGathered))")
+                    .font(.system(size: 10, weight: .heavy, design: .rounded)).foregroundStyle(Ink.dark.opacity(0.8))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        PaperCard {
+            VStack(alignment: .leading, spacing: 5) {
+                Text("🔬 Công nghệ").font(.system(size: 13, weight: .heavy, design: .rounded)).foregroundStyle(Ink.dark)
+                ForEach(Array(Tech.allCases.enumerated()), id: \.offset) { i, t in
+                    let lv = i < h.techLevels.count ? h.techLevels[i] : 0
+                    let next = lv + 1
+                    let cost = t.cost(level: next)
+                    HStack(spacing: 6) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("\(t.icon) \(t.title) \(lv)/\(Tech.maxLevel)").font(.system(size: 12, weight: .heavy, design: .rounded)).foregroundStyle(Ink.dark)
+                            Text(t.effect).font(.system(size: 9, weight: .semibold, design: .rounded)).foregroundStyle(Ink.dark.opacity(0.7))
+                        }
+                        Spacer(minLength: 4)
+                        if let c = cost {
+                            let ok = h.myCastle >= Tech.needsCastle(level: next)
+                            Button { model.tech(t) } label: {
+                                Text(ok ? "\(c.wood)🪵 \(c.meat)🍖 \(c.gold)🪙 \(c.stone)🪨" : "Thành cấp \(Tech.needsCastle(level: next))")
+                                    .font(.system(size: 10, weight: .heavy, design: .rounded)).outlined().lineLimit(1).fixedSize()
+                            }
+                            .buttonStyle(GameButtonStyle())
+                        }
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

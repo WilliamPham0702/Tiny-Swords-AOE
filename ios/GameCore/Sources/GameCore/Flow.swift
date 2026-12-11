@@ -225,6 +225,8 @@ public enum FlowEvent: Sendable {
     case goblinBandEnd(GoblinBand)
     /// Tiên Tri của nước `by` thôi miên `count` lính đối phương; trận diễn ra ở nước `at` (bên thủ).
     case mindControl(by: String, at: String, count: Int)
+    /// Tin ngoại giao (ký / hết hạn hiệp ước).
+    case diplomacy(String)
 }
 
 public final class MatchFlow {
@@ -276,7 +278,7 @@ public final class MatchFlow {
     public private(set) var goblinFalls = 0
     private var speeds: [String: Double] = [:]
     private let travelTiles: (String, String) -> Int
-    private let rand: Mulberry32
+    let rand: Mulberry32
 
     public init(setup: MatchSetup, travelTiles: @escaping (String, String) -> Int, rand: Mulberry32) {
         self.setup = setup
@@ -297,6 +299,8 @@ public final class MatchFlow {
     public func isGoblin(_ code: String) -> Bool { code == setup.goblin }
     /// Các nước tranh thắng thua (trừ nước Goblin).
     public var rivals: [String] { alive.filter { $0 != setup.goblin } }
+
+    func refreshStrength(_ code: String) { updateStrength(code) }
 
     private func updateStrength(_ code: String) {
         let e = economy[code] ?? Economy()
@@ -477,6 +481,26 @@ public final class MatchFlow {
     /// Lính đóng ở từng thuộc địa (theo mã thuộc địa). Vẫn nằm trong kho nước chính; chỉ là chỗ đứng.
     public private(set) var garrison: [String: [SoldierType: Int]] = [:]
 
+    /// Hiệp ước giữa các nước (khóa = hai mã nước sắp xếp, ngăn bởi "|").
+    public internal(set) var treaties: [String: Treaty] = [:]
+    public internal(set) var tributes: [Tribute] = []
+    /// Tình báo lần do thám gần nhất theo nước.
+    public internal(set) var scouted: [String: Intel] = [:]
+    var cooldown: [String: Double] = [:]
+    /// Công nghệ đã nghiên cứu theo nước.
+    public internal(set) var techs: [String: [Tech: Int]] = [:]
+    var diplomacyTimer = 0.0
+    var aiWonderTimer = 0.0
+    var missionTimer = 0.0
+    var pendingNotices: [String] = []
+    /// Thống kê, nhiệm vụ đã xong, Kỳ quan đang xây (giây đã xây).
+    public internal(set) var stats: [String: NationStats] = [:]
+    public internal(set) var missionsDone: Set<String> = []
+    public internal(set) var wonder: [String: Double] = [:]
+    var dipSeed: UInt32 = 12345
+    /// Nước máy tự ký hòa hoãn với nhau (tắt trong vài bài thử cần dãy diễn biến cố định).
+    public var botDiplomacy = true
+
     /// Lính đang đứng ở chỗ `code`: thủ đô = kho trừ lính đóng ở thuộc địa; thuộc địa = lính đóng ở đó.
     public func stationed(_ code: String) -> [SoldierType: Int] {
         if colonyOf[code] != nil { return garrison[code] ?? [:] }
@@ -511,6 +535,17 @@ public final class MatchFlow {
         let moved = g.filter { $0.value > 0 }
         garrison[colony] = [:]
         return moved
+    }
+
+    /// Gọi lính đóng ở mọi thuộc địa của `owner` về thủ đô (cứu viện). Trả về {thuộc địa: lính đã gọi về}.
+    @discardableResult
+    public func recallAllGarrisons(_ owner: String) -> [String: [SoldierType: Int]] {
+        var out: [String: [SoldierType: Int]] = [:]
+        for c in colonies where colonyOf[c] == owner {
+            let m = recallGarrison(c)
+            if !m.isEmpty { out[c] = m }
+        }
+        return out
     }
 
     /// Cắm cờ ở thuộc địa: đưa lính các loại `types` đang đứng ở thủ đô sang đóng ở thuộc địa `colony` để bảo vệ.
@@ -554,6 +589,10 @@ public final class MatchFlow {
 
     private func step(_ dt: Double, _ events: inout [FlowEvent]) {
         time += dt
+        diplomacyStep(dt, &events)
+        wonderStep(dt, &events)
+        missionTimer += dt
+        if missionTimer >= 2 { missionTimer = 0; missionStep(&events) }
         for code in alive {
             let k = (speeds[code] ?? 100) / 100
             growth[code, default: Config.baseStrength] += Config.strengthPerSec * k * dt
@@ -562,7 +601,14 @@ public final class MatchFlow {
             // Mỗi dân làm một việc: đốn củi, trồng trọt, săn cừu, đào vàng, đục đá.
             var gained = Stock()
             for (job, n) in e.jobs() where n > 0 {
-                let got = Double(n) * job.yield * k * dt * (code == setup.viewer ? Config.viewerYield : 1)
+                let got0 = Double(n) * job.yield * k * dt * (code == setup.viewer ? Config.viewerYield : 1)
+                let tk: Tech
+                switch job {
+                case .wood: tk = .logging
+                case .farm, .hunt: tk = .farming
+                case .gold, .stone: tk = .mining
+                }
+                let got = got0 * (1 + Tech.yieldPerLevel * Double(techLevel(code, tk)))
                 switch job {
                 case .wood: e.wood += got; gained.wood += got
                 case .farm, .hunt: e.meat += got; gained.meat += got
@@ -570,6 +616,7 @@ public final class MatchFlow {
                 case .stone: e.stone += got; gained.stone += got
                 }
             }
+            recordGather(code, gained)
             // Tiền đã tiêu thì rút ở nhà chính trước, rồi mới tới kho; tài nguyên mới bỏ vào kho trước.
             // Thuộc địa đem tài nguyên về cho nước chủ.
             let owned = Double(colonyOf.values.filter { $0 == code }.count)
@@ -604,6 +651,7 @@ public final class MatchFlow {
             aiTimer = 0
             for code in alive where code != setup.viewer || viewerAuto {
                 if let t = towns[code], let a = t.aiChoice(economy[code] ?? Economy()) { perform(code, a) }
+                if code != setup.goblin, let tk = aiTech(code) { researchTech(code, tk) }
                 if let t = towns[code] {
                     let plan = t.aiArmy(economy[code] ?? Economy()) { rand.next() }
                     if let r = plan.research { research(code, r) }
@@ -698,7 +746,8 @@ public final class MatchFlow {
         // Tự động: nước mạnh đi đánh chiếm, nước yếu ở nhà phòng thủ.
         let strong = ais.filter { posture($0) != .defend }
         let attacker = forced ?? pick(strong.isEmpty ? ais : strong)
-        let others = alive.filter { $0 != attacker }
+        let others = alive.filter { $0 != attacker && !isFriendly(attacker, $0) }
+        guard !others.isEmpty else { gap = 30; return }
         // Nước chủ động đánh thì đánh nước gần nhất.
         let chosen = attackTarget[attacker].flatMap { others.contains($0) ? $0 : nil }
         // Máy tự đánh: nhắm nước yếu nhất (nhiều khi là nước đã bị đánh tơi tả).
@@ -706,7 +755,11 @@ public final class MatchFlow {
         var aiPick = rand.next() < 0.6 ? weakest : nil
         // Nước Goblin là kho báu: máy hay nhắm vào để lấy tài nguyên.
         if let g = setup.goblin, others.contains(g), rand.next() < 0.3 { aiPick = g }
+        // Có nước đang xây Kỳ quan thì máy dồn đánh nước đó.
+        if let w = wonderBuilder, w != attacker, others.contains(w) { aiPick = w }
         let defender = chosen ?? (forced != nil ? (others.min { travelTiles(attacker, $0) < travelTiles(attacker, $1) } ?? pick(others)) : (aiPick ?? pick(others)))
+        // Nước máy bị đánh thì gọi lính đóng ở thuộc địa về giữ thủ đô.
+        if defender != setup.viewer { for c in colonies where colonyOf[c] == defender { recallGarrison(c) } }
         let tiles = travelTiles(attacker, defender)
         let march = Double(tiles) / (Config.marchTilesPerSec * ((speeds[attacker] ?? 100) / 100))
         // Cướp: người chơi chọn thế Cướp; máy đôi khi đi cướp nước có kho đầy.
@@ -745,7 +798,7 @@ public final class MatchFlow {
         }
         let dt = towns[defender] ?? Town()
         let kMax = Config.kingHP + Config.kingHPPerStar * Double(dt.kingStars)
-        let cMax = Config.castleHP * Double(dt.castleLevel + 1)
+        let cMax = Config.castleHP * Double(dt.castleLevel + 1) * (1 + Tech.wallHPPerLevel * Double(techLevel(defender, .walls)))
         var b = Battle(attacker: attacker, defender: defender, kind: kind, tiles: tiles, marchSeconds: march, fightSeconds: Config.fightSeconds,
                        elapsed: 0, force: force, forceStart: max(1, start), kingLeads: true,
                        kingHP: kMax, kingMax: kMax, castleHP: cMax, castleMax: cMax)
@@ -868,6 +921,11 @@ public final class MatchFlow {
         if b.kingHP > 0 { d += kingPower(b.defender) }
         // Tháp canh, tu viện, đồn gác, thành chính bắn ra.
         d += (towns[b.defender]?.bonusStrength ?? 0) / 25
+        // Đồng minh của bên thủ gửi 1/4 lính giúp.
+        for ally in allies(of: b.defender) where ally != b.attacker && !isFriendly(ally, b.attacker) {
+            let he = economy[ally] ?? Economy()
+            for t in SoldierType.allCases { d += Double(he.count(t)) / 4 * unitPower(ally, t) }
+        }
         for (helper, target) in guards where target == b.defender && helper != b.attacker && alive.contains(helper) {
             let he = economy[helper] ?? Economy()
             for t in SoldierType.allCases { d += Double(he.count(t)) / 3 * unitPower(helper, t) }
@@ -895,6 +953,7 @@ public final class MatchFlow {
         lossAcc[code] = acc
         economy[code] = e
         updateStrength(code)
+        recordLoss(code, out.values.reduce(0, +))
         return out
     }
 
@@ -909,6 +968,15 @@ public final class MatchFlow {
         // Quá giờ: bên đánh mạnh dần lên (mỗi 5 phút game thêm 1 lần sức) để ván chắc chắn kết thúc.
         let boost = 1 + max(0, time - Config.matchSeconds) / 300
         var (pa, pd) = powers(b)
+        // Khắc chế giữa các loại lính (Kỵ thương > Cung thủ > Kiếm sĩ > Kỵ thương).
+        let defMix = homeArmy(b.defender).mapValues { Double($0) }
+        pa *= SoldierType.counterMultiplier(b.force, vs: defMix)
+        pd *= SoldierType.counterMultiplier(defMix, vs: b.force)
+        // Công nghệ: rèn vũ khí (sức đánh), rèn giáp (bớt thiệt hại), tường thành (quân đánh yếu đi), canh gác (phe thủ bắn mạnh hơn).
+        pa *= (1 + Tech.attackPerLevel * Double(techLevel(b.attacker, .forging))) * (1 - Tech.armorPerLevel * Double(techLevel(b.defender, .armoring)))
+        pd *= (1 + Tech.attackPerLevel * Double(techLevel(b.defender, .forging))) * (1 - Tech.armorPerLevel * Double(techLevel(b.attacker, .armoring)))
+        pa *= 1 - Tech.wallPerLevel * Double(techLevel(b.defender, .walls))
+        pd *= 1 + Tech.watchPerLevel * Double(techLevel(b.defender, .watch))
         // Phù thuỷ đóng băng lính địch: mỗi Phù thuỷ băng tối đa `witchTargets` lính đối phương (sức đánh của phe bị băng giảm, tối đa 60%).
         let atkWitch = b.force[.witch] ?? 0
         let defHomeNow = homeArmy(b.defender)
@@ -1084,6 +1152,7 @@ public final class MatchFlow {
             grant(b.attacker, wood: loot.wood, meat: loot.meat, gold: loot.gold, stone: loot.stone)
             towns[b.attacker]?.deposit(loot)
         }
+        recordBattle(b, result)
         events.append(.battleEnd(b, result))
         if b.kind == .strike {
             // Đánh xong một nhà (thắng hay thua): kéo quân về, thôi tấn công.
@@ -1102,10 +1171,10 @@ public final class MatchFlow {
         alive.removeAll { $0 == loser }
         if let le = economy[loser] {
             var we = economy[b.attacker] ?? Economy()
-            we.wood += le.wood
-            we.meat += le.meat
-            we.gold += le.gold
-            we.stone += le.stone
+            we.wood += le.wood * Config.conquestLootShare
+            we.meat += le.meat * Config.conquestLootShare
+            we.gold += le.gold * Config.conquestLootShare
+            we.stone += le.stone * Config.conquestLootShare
             we.workers += le.workers
             for t in SoldierType.allCases { we.add(t, le.count(t)) }
             economy[b.attacker] = we
@@ -1239,7 +1308,7 @@ public final class MatchFlow {
         events.append(.goblinBand(band))
     }
 
-    private func finish(_ winner: String, _ events: inout [FlowEvent]) {
+    func finish(_ winner: String, _ events: inout [FlowEvent]) {
         phase = .over
         self.winner = winner
         battle = nil
@@ -1287,6 +1356,16 @@ public struct MatchSnapshot: Codable, Sendable {
     public var colonyOf: [String: String]? = nil
     /// Lính đóng ở thuộc địa (file lưu cũ không có).
     public var garrison: [String: [SoldierType: Int]]? = nil
+    public var treaties: [String: Treaty]? = nil
+    public var tributes: [Tribute]? = nil
+    public var scouted: [String: Intel]? = nil
+    public var techs: [String: [Tech: Int]]? = nil
+    public var diplomacyTimer: Double? = nil
+    public var dipSeed: UInt32? = nil
+    public var cooldown: [String: Double]? = nil
+    public var stats: [String: NationStats]? = nil
+    public var missionsDone: Set<String>? = nil
+    public var wonder: [String: Double]? = nil
 }
 
 extension MatchFlow {
@@ -1301,6 +1380,16 @@ extension MatchFlow {
         s.attackBuilding = attackBuilding
         s.colonyOf = colonyOf
         s.garrison = garrison
+        s.treaties = treaties
+        s.tributes = tributes
+        s.scouted = scouted
+        s.techs = techs
+        s.diplomacyTimer = diplomacyTimer
+        s.dipSeed = dipSeed
+        s.cooldown = cooldown
+        s.stats = stats
+        s.missionsDone = missionsDone
+        s.wonder = wonder
         return s
     }
 
@@ -1337,5 +1426,15 @@ extension MatchFlow {
         attackBuilding = s.attackBuilding ?? [:]
         colonyOf = s.colonyOf ?? [:]
         garrison = s.garrison ?? [:]
+        treaties = s.treaties ?? [:]
+        tributes = s.tributes ?? []
+        scouted = s.scouted ?? [:]
+        techs = s.techs ?? [:]
+        diplomacyTimer = s.diplomacyTimer ?? 0
+        dipSeed = s.dipSeed ?? 12345
+        cooldown = s.cooldown ?? [:]
+        stats = s.stats ?? [:]
+        missionsDone = s.missionsDone ?? []
+        wonder = s.wonder ?? [:]
     }
 }
