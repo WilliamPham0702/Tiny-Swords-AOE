@@ -32,6 +32,8 @@ public final class EuropeMap {
     /// Ô có cầu (chỉ số r * cols + c).
     public let bridges: Set<Int>
     public private(set) var playable: [CountryInfo] = []
+    /// Cả thế giới: 15 nước có dữ liệu thật + các nước dựng từ bản đồ thế giới (chỉ có ở bản đồ thế giới).
+    public private(set) var pool: [CountryInfo] = []
     public let lonMin: Double
     public let latMax: Double
     public let tilesPerDeg: Double
@@ -106,15 +108,27 @@ public final class EuropeMap {
         self.country = country
         self.terrain = terrain
         bridges = Set(f.bridges.map { $0.row * f.cols + $0.col })
+        var buckets = [[Int]](repeating: [], count: f.codes.count)
+        for (i, k) in country.enumerated() where k >= 0 { buckets[k].append(i) }
+        byCountry = buckets
         playable = playableCountries.compactMap { describe(code: $0.code, name: $0.name) }
+        pool = playable
+        if !names.isEmpty {
+            let have = Set(playable.map(\.code))
+            for (code, name) in worldCountries where !have.contains(code) {
+                if let info = describe(code: code, name: name) { pool.append(info) }
+            }
+        }
     }
+
+    private var byCountry: [[Int]] = []
 
     func inside(_ c: Int, _ r: Int) -> Bool { c >= 0 && r >= 0 && c < cols && r < rows }
 
     public func terrainAt(_ c: Int, _ r: Int) -> Terrain { inside(c, r) ? terrain[r * cols + c] : .sea }
     public func countryAt(_ c: Int, _ r: Int) -> Int { inside(c, r) ? country[r * cols + c] : -1 }
 
-    public func info(_ code: String) -> CountryInfo? { playable.first { $0.code == code } }
+    public func info(_ code: String) -> CountryInfo? { pool.first { $0.code == code } }
 
     /// Đất châu Âu không phải núi, sông, hồ.
     public func isBuildable(_ c: Int, _ r: Int) -> Bool {
@@ -136,31 +150,39 @@ public final class EuropeMap {
     }
 
     private func describe(code: String, name: String) -> CountryInfo? {
-        guard let index = codes.firstIndex(of: code), let cap = playableCapitals[code] else { return nil }
-        let target = lonLatToTile(cap.lon, cap.lat)
-        var col0 = Int.max, row0 = Int.max, col1 = Int.min, row1 = Int.min, tiles = 0
+        guard let index = codes.firstIndex(of: code), !byCountry[index].isEmpty else { return nil }
+        let own = byCountry[index]
+        let curated = playableCapitals[code]
+        let target: (col: Int, row: Int)
+        if let cap = curated {
+            target = lonLatToTile(cap.lon, cap.lat)
+        } else {
+            // Nước không có thủ đô nhập tay: lấy ô trung vị làm điểm ngắm.
+            let cs = own.map { $0 % cols }.sorted(), rs = own.map { $0 / cols }.sorted()
+            target = (cs[cs.count / 2], rs[rs.count / 2])
+        }
+        let radius = curated == nil ? 70 : 45
+        var col0 = Int.max, row0 = Int.max, col1 = Int.min, row1 = Int.min
         var best = (col: -1, row: -1)
         var bestScore = Int.max
-        for r in 0..<rows {
-            for c in 0..<cols where country[r * cols + c] == index {
-                tiles += 1
-                // Khung chỉ tính phần đất quanh thủ đô (bỏ lãnh thổ hải ngoại ở xa).
-                let dc = c - target.col, dr = r - target.row
-                if dc * dc + dr * dr <= 45 * 45 {
-                    col0 = min(col0, c); row0 = min(row0, r); col1 = max(col1, c); row1 = max(row1, r)
-                }
-                guard isBuildable(c, r) else { continue }
-                var open = 0
-                for dr in -2...2 { for dc in -2...2 where isBuildable(c + dc, r + dr) && countryAt(c + dc, r + dr) == index { open += 1 } }
-                let score = (c - target.col) * (c - target.col) + (r - target.row) * (r - target.row) + (25 - open) * 4
-                if score < bestScore {
-                    bestScore = score
-                    best = (c, r)
-                }
+        for i in own {
+            let c = i % cols, r = i / cols
+            // Khung chỉ tính phần đất quanh thủ đô (bỏ lãnh thổ hải ngoại ở xa).
+            let dc = c - target.col, dr = r - target.row
+            if dc * dc + dr * dr <= radius * radius {
+                col0 = min(col0, c); row0 = min(row0, r); col1 = max(col1, c); row1 = max(row1, r)
+            }
+            guard isBuildable(c, r) else { continue }
+            var open = 0
+            for dr in -2...2 { for dc in -2...2 where isBuildable(c + dc, r + dr) && countryAt(c + dc, r + dr) == index { open += 1 } }
+            let score = (c - target.col) * (c - target.col) + (r - target.row) * (r - target.row) + (25 - open) * 4
+            if score < bestScore {
+                bestScore = score
+                best = (c, r)
             }
         }
-        guard tiles > 0, col0 <= col1 else { return nil }
-        return CountryInfo(code: code, name: name, index: index, capital: best, bounds: (col0, row0, col1, row1), tiles: tiles)
+        guard best.col >= 0, col0 <= col1 else { return nil }
+        return CountryInfo(code: code, name: name, index: index, capital: best, bounds: (col0, row0, col1, row1), tiles: own.count)
     }
 
     /// Đường đi ngắn nhất (BFS 4 hướng) qua các ô đi được, gồm cả hai đầu; nil nếu không tới được.
@@ -200,7 +222,7 @@ public final class EuropeMap {
     public func playableNeighbors(gap: Int = 3) -> [String: Set<String>] {
         var out: [String: Set<String>] = [:]
         var codeOf: [Int: String] = [:]
-        for p in playable {
+        for p in pool {
             out[p.code] = []
             codeOf[p.index] = p.code
         }
@@ -237,7 +259,7 @@ public struct EuropeGeo: MatchGeo {
     public init(_ map: EuropeMap) {
         neighbors = map.playableNeighbors()
         var caps: [String: (col: Int, row: Int)] = [:]
-        for p in map.playable { caps[p.code] = p.capital }
+        for p in map.pool { caps[p.code] = p.capital }
         capitals = caps
     }
 

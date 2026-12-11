@@ -216,7 +216,7 @@ final class OverviewView {
             matchNodes += [castle, label]
         }
         // Nước chơi được không tham gia trận: chỉ hiện tên mờ.
-        for info in map.playable where match.country(info.code) == nil {
+        for info in map.pool where match.country(info.code) == nil {
             let label = SKLabelNode()
             label.attributedText = Self.text(info.name, 11, UIColor(white: 0.92, alpha: 0.75))
             label.position = center(info.capital.col, info.capital.row)
