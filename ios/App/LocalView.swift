@@ -105,7 +105,7 @@ final class LocalView {
     var castleBuildingId: Int { castleId }
 
     init?(code: String, name: String, color: TeamColor, viewer: Bool) {
-        guard let m = LocalMaps.all[code] else { return nil }
+        guard let m = LocalMaps.map(for: code) else { return nil }
         self.code = code
         self.name = name
         self.color = color

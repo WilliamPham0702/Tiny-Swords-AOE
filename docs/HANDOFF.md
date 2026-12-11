@@ -2,7 +2,7 @@
 
 Dành cho bất kỳ ai (người hoặc AI) làm tiếp dự án. Đọc file này trước, rồi `docs/STATUS.md` (luật game và lịch sử phiên bản). `docs/PLAN.md` chủ yếu là lịch sử thời bản web/TikTok LIVE, đã cũ.
 
-Cập nhật lần cuối: 05/12/2026. Phiên bản mới nhất trên `AOE`: **0.16.1**.
+Cập nhật lần cuối: 11/12/2026. Phiên bản mới nhất trên `AOE`: **0.17.0**.
 
 ## 1. Dự án là gì
 
@@ -101,3 +101,8 @@ Còn mở:
 2. `git fetch` và chuyển sang `AOE`. Kiểm tra `git status` và `ios/project.yml` để biết phiên bản hiện tại.
 3. Hỏi người dùng việc cần làm. Nếu là thay đổi game: làm đủ quy trình mục 2, gồm cả cập nhật `STATUS.md`.
 4. Tài liệu thuần (như file này) có thể đẩy thẳng lên `AOE` mà không tăng phiên bản.
+
+## Cả thế giới (0.17.0)
+- `worldCountries` (WorldLocal.swift) là danh sách nước ngoài 15 nước châu Âu; `EuropeMap.pool` = 15 nước + các nước này (chỉ bản đồ thế giới). `playable` vẫn là 15 nước (test dùng).
+- `LocalMaps.map(for:)`: dữ liệu thật nếu có, không thì `generate` từ world-grid (24x32, độ cao thấp hết, không cầu, sông → đất).
+- Muốn bản đồ thật cho nước mới: mở rộng scripts/build_local_maps.py (cần mạng).

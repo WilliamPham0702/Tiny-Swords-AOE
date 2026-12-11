@@ -281,7 +281,7 @@ final class GameScene: SKScene {
 
     func newMatch() {
         let seed = UInt32.random(in: 1...UInt32.max)
-        let m = createMatch(seed: seed, playable: playableCountries.map(\.code), previousViewer: match?.viewer, geo: geo)
+        let m = createMatch(seed: seed, playable: europe.pool.map(\.code), previousViewer: match?.viewer, geo: geo)
         startMatch(m, flow: MatchFlow(setup: m, travelTiles: { [unowned self] a, b in self.pathBetween(a, b).count }, rand: Mulberry32(seed: seed ^ 0x5EED)))
     }
 
@@ -709,7 +709,9 @@ final class GameScene: SKScene {
             return CamFrame(space: "europe", center: CGPoint(x: overview.width / 2, y: -overview.height / 2),
                             scale: fitScale(overview.width, overview.height))
         case let .continent(code):
-            let cap = playableCapitals[code] ?? (lon: 10, lat: 50)
+            let cap = playableCapitals[code]
+                ?? europe.info(code).map { europe.lonLat(x: Double($0.capital.col), y: Double($0.capital.row)) }
+                ?? (lon: 10, lat: 50)
             let k = Continent.of(lon: cap.lon, lat: cap.lat)
             let a = europe.point(lon: k.lon0, lat: k.lat1), b = europe.point(lon: k.lon1, lat: k.lat0)
             return mapFrame(Int(a.x), Int(a.y), Int(b.x), Int(b.y))
