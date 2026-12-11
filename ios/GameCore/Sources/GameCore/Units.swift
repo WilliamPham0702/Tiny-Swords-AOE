@@ -242,6 +242,10 @@ public struct Temper: Sendable {
 
 public enum SIM {
     public static let soldierSpeed = 1.3
+    /// Vòng vũ khí của Vua: nhịp đánh (giây), hệ số sát thương, độ đẩy lùi (ô).
+    public static let ringEvery = 0.4
+    public static let ringDamage = 1.2
+    public static let ringKnock = 0.9
     public static let chaseSpeed = 1.8
     public static let goblinSpeed = 1.1
     public static let sheepSpeed = 0.45
@@ -572,6 +576,69 @@ public final class LocalSim {
         return k.onWall ? gate : k.pos
     }
 
+    // MARK: Vòng vũ khí quanh Vua
+
+    /// Vua đang đi xa (không ở trên bản đồ này): không có vòng vũ khí.
+    public var kingAway = false
+    /// Góc quay của vòng vũ khí (radian), để vẽ.
+    public var ringAngle = 0.0
+    /// Số lần vòng đã đánh trúng (để hiệu ứng biết khi nào có đòn mới) và các điểm trúng của lần gần nhất.
+    public private(set) var ringStrikes = 0
+    public private(set) var ringHitSpots: [Pt] = []
+    private var ringTimer = 0.0
+
+    /// Vòng vũ khí bật khi loại lính của Vua đang ở chế độ Chiến đấu.
+    public var ringEnabled: Bool {
+        guard let k = king, k.state != .dead else { return false }
+        return mode(k.type) == .fight
+    }
+
+    /// Vòng đang quay trên bản đồ này (Vua có mặt, không đi xa).
+    public var ringOn: Bool { !kingAway && ringEnabled }
+
+    /// Bán kính vòng vũ khí (ô): sao tướng càng cao vòng càng rộng.
+    public var ringRadius: Double {
+        guard let k = king else { return 0 }
+        return Config.ringRadius(stars: k.stars)
+    }
+
+    /// Vòng quay quanh Vua: mỗi nhịp đẩy lùi và gây sát thương mọi quái (kể cả quái cướp phá) trong vòng.
+    private func ringStep(_ dt: Double) {
+        guard ringOn, let k = king, let c = auraCenter else { ringTimer = 0; return }
+        ringAngle += dt * 3.4
+        ringTimer += dt
+        guard ringTimer >= SIM.ringEvery else { return }
+        ringTimer = 0
+        let r = ringRadius + 0.3
+        let dmg = (k.maxHp / SIM.kingHpPerStrength) * SIM.kingHitPerStrength * SIM.ringDamage
+        var spots: [Pt] = []
+        for g in units where g.kind == .goblin && g.state != .dead && !g.gone && dist(g.pos, c) <= r {
+            spots.append(g.pos)
+            g.hp -= dmg
+            g.calm = 0
+            g.cooldown = max(g.cooldown, 0.5)
+            if g.hp <= 0 {
+                g.hp = 0
+                g.state = .dead
+                g.target = nil
+                g.path = []
+                g.wait = SIM.goblinRespawn
+                kills += 1
+                continue
+            }
+            // Đẩy lùi ra ngoài vòng.
+            let d = max(0.2, dist(g.pos, c))
+            let nx = (g.x - c.x) / d, ny = (g.y - c.y) / d
+            let face = g.faceLeft
+            _ = moveTo(g, Pt(g.x + nx * SIM.ringKnock, g.y + ny * SIM.ringKnock), 1000, 1)
+            g.faceLeft = face
+        }
+        if !spots.isEmpty {
+            ringStrikes += 1
+            ringHitSpots = spots
+        }
+    }
+
     /// Lính đứng trong vòng hào quang của Vua.
     public func inAura(_ u: SimUnit) -> Bool {
         guard u.kind == .soldier, u.state != .dead, let c = auraCenter else { return false }
@@ -820,6 +887,7 @@ public final class LocalSim {
             case .villager: stepVillager(u, dt)
             }
         }
+        ringStep(dt)
         // Quái cướp phá chết thì nằm một lúc rồi mất hẳn.
         separate()
         units.removeAll { $0.raider && $0.state == .dead && $0.wait < SIM.goblinRespawn - 2 }

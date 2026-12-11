@@ -59,6 +59,15 @@ public enum Config {
     public static let siegeDamage = 1.0
     public static let kingHP = 20.0
     public static let kingHPPerStar = 5.0
+    /// Vòng vũ khí quanh Vua: bán kính (ô) và sức đánh thêm.
+    public static let ringBaseRadius = 2.0
+    public static let ringPerStar = 0.4
+    public static let ringPower = 1.5
+    public static func ringRadius(stars: Int) -> Double { ringBaseRadius + ringPerStar * Double(max(0, stars - 1)) }
+    /// Vua hành quân xa: ô mỗi giây, hệ số lính đánh trả Vua, giây dưỡng thương sau khi bị đánh lui.
+    public static let kingTripTilesPerSec = 6.0
+    public static let kingTripHurt = 0.6
+    public static let kingRestSeconds = 60.0
     /// Máu nhà chính mỗi cấp (cộng 1 cấp gốc).
     public static let castleHP = 40.0
     /// Máu mỗi cấp của một nhà khi bị đánh sập khi thắng 1 nước (thành chính có máu riêng, `castleHP`).

@@ -449,6 +449,57 @@ final class GameScene: SKScene {
         return p
     }
 
+    /// Vua đi xa: hình 👑 chạy trên bản đồ thế giới theo đường giữa hai thủ đô.
+    private func updateKingMarker() {
+        guard let flow, let me = match?.viewer, let t = flow.kingTrip else { overview.hideKing(); return }
+        switch t.phase {
+        case .out: overview.showKing(path: pathBetween(t.from, t.dest), progress: t.progress)
+        case .back: overview.showKing(path: pathBetween(t.dest, me), progress: t.progress)
+        case .there: overview.showKing(path: pathBetween(t.dest, t.dest), progress: 1)
+        }
+    }
+
+    private func kingMessage(_ msg: String, _ code: String) -> String {
+        msg.replacingOccurrences(of: code, with: countryName(code))
+    }
+
+    /// Không chọn gì: chạm bản đồ là cắm cờ cho Vua. Trả về true nếu đã xử lý.
+    private func kingFlagTap(_ sp: CGPoint) -> Bool {
+        guard let m = match, let flow, flow.alive.contains(m.viewer), flow.phase != .over else { return false }
+        let sent = { (msg: String) in msg.contains("hành quân") || msg.contains("đổi hướng") }
+        if space == "europe" {
+            let p = overview.root.convert(sp, from: self)
+            let c = Int(floor(p.x / OverviewView.px)), r = Int(floor(-p.y / OverviewView.px))
+            guard let code = overview.map.code(at: c, r) else { onFlash?("👑 Chạm vào một nước để cắm cờ cho Vua"); return true }
+            let msg = flow.sendKing(to: code)
+            if sent(msg) { overview.plantFlag(at: p) }
+            onFlash?(kingMessage(msg, code))
+            pushHUD()
+            return true
+        }
+        if space == m.viewer {
+            guard let lv = locals[m.viewer] else { return false }
+            if flow.kingTrip != nil {
+                onFlash?(flow.recallKing())
+                pushHUD()
+                return true
+            }
+            if flow.kingAway(m.viewer) { onFlash?("👑 Vua đang dẫn quân đi đánh"); return true }
+            if lv.commandKing(at: lv.root.convert(sp, from: self)) {
+                director.takeManual(.country(m.viewer))
+            } else {
+                onFlash?("Vua không tới được chỗ đó")
+            }
+            return true
+        }
+        guard locals[space] != nil else { return false }
+        let msg = flow.sendKing(to: space)
+        if sent(msg) { dropFlag(in: space, at: sp) }
+        onFlash?(kingMessage(msg, space))
+        pushHUD()
+        return true
+    }
+
     // MARK: - Vòng lặp
 
     override func update(_ currentTime: TimeInterval) {
@@ -461,8 +512,10 @@ final class GameScene: SKScene {
         let battling = flow.battle != nil
         let speed = battling ? min(fast, 1.0) : fast
         for e in flow.advance(dt * speed, unscaled: battling) { handle(e) }
+        if let me = match?.viewer { flow.ringOn = locals[me]?.sim.ringEnabled ?? false }
         updateArmy()
         updateReturn(dt)
+        updateKingMarker()
         overview.tickFog(dt)
         // Quái Goblin đang cướp phá: số quái trên bản đồ theo số quái còn lại.
         for band in flow.bands { locals[band.target]?.sim.trimRaiders(to: Int(band.count.rounded(.up))) }
@@ -480,6 +533,12 @@ final class GameScene: SKScene {
             }
             lv.setSoldiers(home, town: flow.towns[code])
             lv.kingAway = flow.kingAway(code)
+            if let t = flow.kingTrip, t.phase == .there, t.dest == code, let me = match?.viewer, code != me, let mine = locals[me]?.sim,
+               let color = match?.country(me)?.color {
+                lv.guest = (color, mine.king?.type ?? .warrior, flow.towns[me]?.kingStars ?? 1, mine.ringEnabled)
+            } else if lv.guest != nil {
+                lv.guest = nil
+            }
             lv.sim.defend = flow.posture(code) == .defend
             // Bị đánh: mọi lính và Vua kéo tới chỗ đang bị đánh, đánh tới cùng.
             if let b = flow.battle, b.defender == code, b.fighting, flow.alive.contains(code) {
@@ -1477,6 +1536,8 @@ final class GameScene: SKScene {
     /// Một lần chạm (không kéo) tại điểm `vp` trên màn hình. Tách riêng để bài thử `-demo monkey` gọi được.
     func tap(at vp: CGPoint) {
         let sp = convertPoint(fromView: vp)
+        // Bản đồ thế giới, không chọn gì: cắm cờ cho Vua hành quân.
+        if space == "europe", pick == nil { _ = kingFlagTap(sp); return }
         // Bản đồ thế giới, đang chọn lính: chạm một nước để cắm cờ.
         if space == "europe", pickedTypes != nil, let m = match, flow?.alive.contains(m.viewer) == true {
             let p = overview.root.convert(sp, from: self)
@@ -1496,7 +1557,7 @@ final class GameScene: SKScene {
             let at = lv.root.convert(sp, from: self)
             let ok: Bool
             switch p {
-            case .king: ok = lv.commandKing(at: at)
+            case .king: ok = flow?.kingAway(m.viewer) != true && lv.commandKing(at: at)
             case .villagers: ok = lv.sendVillagers(at: at)
             default: ok = lv.command(p.soldierType, at: at) > 0
             }
@@ -1518,6 +1579,9 @@ final class GameScene: SKScene {
                   lv.buildingId(at: lv.root.convert(sp, from: self)) != nil {
             // Chạm công trình nước khác (có hoặc không chọn lính): Tấn công, Cướp hoặc Bảo vệ nước đó.
             onForeignCastle?(space, countryName(space), lv.buildingId(at: lv.root.convert(sp, from: self)))
+        } else if pick == nil {
+            // Không chọn gì: chạm chỗ trống là cắm cờ cho Vua.
+            _ = kingFlagTap(sp)
         }
     }
 

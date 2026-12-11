@@ -61,7 +61,13 @@ final class LocalView {
     private var clock = 0.0
     private var fight: LocalBattle?
     /// Vua đang dẫn quân đi đánh nước khác: ẩn Vua ở nhà.
-    var kingAway = false
+    var kingAway = false { didSet { sim.kingAway = kingAway } }
+    private let ownRing = RingFX()
+    private let guestRing = RingFX()
+    private var guestNode: SKSpriteNode?
+    private var guestKey = ""
+    /// Vua người chơi đang ghé bản đồ này (hành quân sang): vẽ thêm Vua và vòng vũ khí (chỉ là hình).
+    var guest: (color: TeamColor, type: SoldierType, stars: Int, ring: Bool)?
     /// Mọi hình của thành chính (bóng, quầng sáng, thành, đuốc) gom chung để dời thành một lần.
     private let castleNode = SKNode()
     /// Ô thành chính đang đứng; chân thành lúc vẽ lần đầu (toạ độ kiểu web).
@@ -1761,6 +1767,7 @@ final class LocalView {
     func update(_ dt: Double, war: Bool, visible: Bool, now: Double, selected: ((SoldierType) -> Bool)? = nil) {
         onScreen = visible
         sim.step(dt, war: war)
+        updateGuest()
         // Thám hiểm: quân và dân tới đâu thì ô đó sáng và giữ luôn; vùng quanh thành luôn sáng.
         if LocalView.exploring {
             for u in sim.units where !u.inside && u.state != .dead {
@@ -2216,6 +2223,45 @@ final class LocalView {
         aura.alpha = 0.75 + 0.25 * CGFloat(sin(clock * 2.5))
     }
 
+    /// Vòng vũ khí quanh Vua (chế độ Chiến đấu).
+    private func drawOwnRing(_ k: SimUnit) {
+        let c = sim.auraCenter ?? k.pos
+        let on = sim.ringOn
+        ownRing.update(on: on, parent: root, center: pt(CGFloat(c.x) * 64, CGFloat(c.y) * 64 + 8), z: CGFloat(c.y) * 6.4 + 1,
+                       radius: sim.ringRadius, type: k.type ?? .warrior, stars: k.stars, angle: sim.ringAngle)
+        if on, ownRing.strikes != sim.ringStrikes {
+            ownRing.strikes = sim.ringStrikes
+            ownRing.burst(at: sim.ringHitSpots.map { pt(CGFloat($0.x) * 64, CGFloat($0.y) * 64) }, in: root)
+        }
+    }
+
+    /// Vua người chơi ghé thăm: hình Vua đứng dưới thành, vòng vũ khí quay khi đang ở chế độ Chiến đấu.
+    private func updateGuest() {
+        guard let g = guest else {
+            guestNode?.removeFromParent()
+            guestNode = nil
+            guestKey = ""
+            guestRing.hide()
+            return
+        }
+        let key = "\(g.color)-\(g.type.rawValue)"
+        if guestNode == nil || guestKey != key {
+            guestNode?.removeFromParent()
+            let a = Art.unit(g.color, g.type.rawValue, "idle")
+            let n = SKSpriteNode(texture: a.frames[0])
+            n.setScale((g.type == .lancer ? 0.55 : 0.9) * LocalView.kingScale)
+            Art.animate(n, a.frames, fps: a.fps, start: 0)
+            root.addChild(n)
+            guestNode = n
+            guestKey = key
+        }
+        let cx = Double(map.capital.col) + 0.5, cy = Double(map.capital.row) + 2.4
+        guestNode?.position = pt(CGFloat(cx) * 64, CGFloat(cy) * 64)
+        guestNode?.zPosition = CGFloat(cy) * 6.4
+        guestRing.update(on: g.ring, parent: root, center: pt(CGFloat(cx) * 64, CGFloat(cy) * 64 + 8), z: CGFloat(cy) * 6.4 + 1,
+                         radius: Config.ringRadius(stars: g.stars), type: g.type, stars: g.stars, angle: clock * 3.4)
+    }
+
     private func headOffset(_ u: SimUnit, _ scale: CGFloat) -> CGFloat { u.type == .lancer ? 112 * scale : 48 * scale }
 
     /// Vương miện xoay tròn và thanh máu vàng trên đầu Vua.
@@ -2225,9 +2271,11 @@ final class LocalView {
             crown.isHidden = true
             kingBar.isHidden = true
             aura.isHidden = true
+            ownRing.hide()
             return
         }
         drawAura(k)
+        drawOwnRing(k)
         crown.isHidden = false
         kingBar.isHidden = false
         let t = clock

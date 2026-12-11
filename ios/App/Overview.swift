@@ -155,6 +155,32 @@ final class OverviewView {
         flagNode = f
     }
 
+    private var kingLabel: SKLabelNode?
+
+    /// Vua đi xa: 👑 chạy trên đường giữa hai thủ đô (`progress` 0...1).
+    func showKing(path: [(col: Int, row: Int)], progress: Double) {
+        guard !path.isEmpty else { hideKing(); return }
+        let l: SKLabelNode
+        if let have = kingLabel { l = have } else {
+            l = SKLabelNode(text: "👑")
+            l.fontSize = 30
+            l.zPosition = 70
+            root.addChild(l)
+            kingLabel = l
+        }
+        let d = max(0, min(1, progress)) * Double(path.count - 1)
+        let i = Int(d)
+        let a = center(path[i].col, path[i].row)
+        let b = center(path[min(i + 1, path.count - 1)].col, path[min(i + 1, path.count - 1)].row)
+        let f = CGFloat(d - Double(i))
+        l.position = CGPoint(x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f)
+    }
+
+    func hideKing() {
+        kingLabel?.removeFromParent()
+        kingLabel = nil
+    }
+
     /// Kinh độ, vĩ độ của một điểm cảnh.
     func lonLat(_ p: CGPoint) -> (lon: Double, lat: Double) {
         map.lonLat(x: Double(p.x / OverviewView.px), y: Double(-p.y / OverviewView.px))
