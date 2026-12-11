@@ -602,7 +602,12 @@ final class GameScene: SKScene {
             Sound.shared.play(viewerWon ? "victory" : "defeat")
             overview.endMarch()
             for lv in locals.values { lv.clearBattle() }
-            onBanner?(viewerWon ? "🏆 BẠN THẮNG!\n\(countryName(winner)) là nước cuối cùng" : "\(countryName(winner)) thắng trận\nBạn thua", viewerWon)
+            var summary = ""
+            if let m = match, let flow {
+                let st = flow.nationStats(m.viewer)
+                summary = "\n📊 Hạ \(Int(st.kills)) lính · mất \(Int(st.losses)) · thắng \(st.battlesWon)/thua \(st.battlesLost) trận · khai thác \(Amount.short(Int(st.gathered)))"
+            }
+            onBanner?((viewerWon ? "🏆 BẠN THẮNG!\n\(countryName(winner)) là nước cuối cùng" : "\(countryName(winner)) thắng trận\nBạn thua") + summary, viewerWon)
             nextMatchAt = now + 8
         }
         pushHUD()
