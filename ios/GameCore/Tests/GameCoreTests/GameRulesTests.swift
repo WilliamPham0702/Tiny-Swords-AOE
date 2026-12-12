@@ -490,10 +490,11 @@ final class KingdomTests: XCTestCase {
     }
 
     func testEachCastleLevelUnlocksOneKindAndStars() {
-        XCTAssertEqual(BuildingKind.unlocked(at: 2), [.archery])
-        XCTAssertEqual(BuildingKind.unlocked(at: 3), [.tower])
+        XCTAssertEqual(BuildingKind.unlocked(at: 2), [.archery, .wall])
+        XCTAssertEqual(BuildingKind.unlocked(at: 3), [.tower, .gate])
         XCTAssertEqual(BuildingKind.unlocked(at: 4), [.monastery])
         XCTAssertEqual(BuildingKind.unlocked(at: 5), [.fort])
+        XCTAssertEqual(BuildingKind.unlocked(at: 7), [.fortress])
         var t = Town()
         // Lính mới luôn cấp 1, không phụ thuộc cấp nhà.
         XCTAssertEqual(t.unitLevel(.warrior), 1)
@@ -1532,3 +1533,47 @@ final class RandomEventTests: XCTestCase {
         XCTAssertGreaterThan(slain, 0)
     }
 }
+
+final class WallTests: XCTestCase {
+    func testWallGateFortressCountsAndBonuses() {
+        var t = Town()
+        XCTAssertEqual(t.maxCount(.wall), 0)
+        let castle = t.buildings.first { $0.kind == .castle }!.id
+        for _ in 0..<6 { t.raise(castle) }
+        XCTAssertEqual(t.maxCount(.wall), 56)
+        XCTAssertEqual(t.maxCount(.gate), 2)
+        XCTAssertEqual(t.maxCount(.fortress), 2)
+        let base = t.bonusStrength
+        for _ in 0..<10 { t.add(.wall) }
+        t.add(.gate)
+        t.add(.fortress)
+        XCTAssertEqual(t.bonusStrength - base, 10 * Kingdom.wallBonus + Kingdom.gateBonus + Kingdom.fortressBonus, accuracy: 0.001)
+        XCTAssertEqual(t.wallHPFactor, 0.10, accuracy: 0.001)
+        for _ in 0..<60 { t.add(.wall) }
+        XCTAssertEqual(t.wallHPFactor, Kingdom.wallHPCap / 100, accuracy: 0.001)
+    }
+
+    func testWallsAreCheapAndKeptOnConquest() {
+        XCTAssertLessThan(BuildingKind.wall.cost(level: 1)!.wood, BuildingKind.house.cost(level: 1)!.wood)
+        XCTAssertTrue(Kingdom.keptOnWin.contains(.wall))
+        XCTAssertTrue(Kingdom.keptOnWin.contains(.gate))
+    }
+
+    func testOwnLandIsGreenAndMostlyBuildable() {
+        for code in ["FR", "DE", "ES", "BR", "VN"] {
+            guard let m = LocalMaps.map(for: code) else { continue }
+            var own = 0, build = 0
+            for r in 0..<m.rows {
+                for c in 0..<m.cols where m.ownerAt(c, r) == .own {
+                    let t = m.terrainAt(c, r)
+                    XCTAssertFalse(t == .mountain || t == .dry || t == .steppe || t == .ice, code)
+                    XCTAssertEqual(m.heightAt(c, r), .low)
+                    if !t.isWater { own += 1; if m.buildable(c, r) { build += 1 } }
+                }
+            }
+            XCTAssertGreaterThan(own, 0, code)
+            XCTAssertGreaterThan(Double(build) / Double(own), 0.6, code)
+        }
+    }
+}
+

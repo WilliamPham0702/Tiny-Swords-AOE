@@ -28,7 +28,7 @@ public struct Cost: Sendable, Equatable {
 }
 
 public enum BuildingKind: String, CaseIterable, Sendable, Codable {
-    case castle, house, storage, barracks, archery, tower, monastery, fort
+    case castle, house, storage, barracks, archery, tower, monastery, fort, wall, gate, fortress
 
     public var title: String {
         switch self {
@@ -40,6 +40,9 @@ public enum BuildingKind: String, CaseIterable, Sendable, Codable {
         case .tower: return "Tháp canh"
         case .monastery: return "Tu viện"
         case .fort: return "Đồn gác"
+        case .wall: return "Bờ tường"
+        case .gate: return "Cổng thành"
+        case .fortress: return "Pháo đài"
         }
     }
 
@@ -54,6 +57,9 @@ public enum BuildingKind: String, CaseIterable, Sendable, Codable {
         case .tower: return "+\(Int(Kingdom.towerBonus)) sức mạnh mỗi cấp"
         case .monastery: return "Luyện Tu sĩ (hồi máu), từ cấp 2 luyện thêm Pháp sư (lửa trời) và Phù thuỷ (băng) · +\(Int(Kingdom.monasteryBonus)) sức mạnh mỗi cấp"
         case .fort: return "+\(Int(Kingdom.fortBonus)) sức mạnh mỗi cấp"
+        case .wall: return "Tường đá 1 ô, xây nhiều · +\(Int(Kingdom.wallBonus)) sức mạnh và +\(Int(Kingdom.wallHPPercent))% máu thành mỗi cấp"
+        case .gate: return "Cổng thành 2 ô giữa tường · +\(Int(Kingdom.gateBonus)) sức mạnh mỗi cấp"
+        case .fortress: return "Pháo đài 2x2 · +\(Int(Kingdom.fortressBonus)) sức mạnh mỗi cấp, bắn hạ quân địch"
         }
     }
 
@@ -67,6 +73,9 @@ public enum BuildingKind: String, CaseIterable, Sendable, Codable {
         case .tower: return 3
         case .monastery: return 4
         case .fort: return 5
+        case .wall: return 2
+        case .gate: return 3
+        case .fortress: return 7
         default: return 1
         }
     }
@@ -88,6 +97,9 @@ public enum BuildingKind: String, CaseIterable, Sendable, Codable {
         case .tower: table = [Cost(220, 120), Cost(380, 220), Cost(600, 350)]
         case .monastery: table = [Cost(280, 160), Cost(450, 280), Cost(700, 450)]
         case .fort: table = [Cost(400, 250), Cost(650, 400), Cost(950, 600)]
+        case .wall: table = [Cost(30, 0, stone: 10), Cost(60, 0, stone: 25), Cost(110, 0, stone: 50)]
+        case .gate: table = [Cost(250, 80, stone: 60), Cost(420, 140, stone: 120), Cost(650, 220, stone: 200)]
+        case .fortress: table = [Cost(900, 500, gold: 100, stone: 250), Cost(1400, 800, gold: 200, stone: 450), Cost(2000, 1200, gold: 350, stone: 700)]
         }
         return level >= 1 && level <= table.count ? table[level - 1] : nil
     }
@@ -166,10 +178,16 @@ public enum Kingdom {
     /// Mua một lần tối đa bấy nhiêu lính.
     public static let maxBatch = 9999
     /// Các loại nhà KHÔNG bị đánh sập khi thắng 1 nước. Hiện để trống; Thành Trì (chưa làm) sẽ thêm vào đây.
-    public static let keptOnWin: Set<BuildingKind> = []
+    public static let keptOnWin: Set<BuildingKind> = [.wall, .gate]
     public static let towerBonus = 25.0
     public static let monasteryBonus = 20.0
     public static let fortBonus = 35.0
+    /// Tường: mỗi cấp cộng ít sức mạnh nhưng xây được nhiều; tổng cộng thêm % máu thành chính (tối đa `wallHPCap`).
+    public static let wallBonus = 2.0
+    public static let wallHPPercent = 1.0
+    public static let wallHPCap = 30.0
+    public static let gateBonus = 20.0
+    public static let fortressBonus = 60.0
     /// Sức mạnh cộng thêm mỗi cấp thành chính trên cấp 1.
     public static let castleBonus = 20.0
     /// Sao tối đa của lính, Vua.
@@ -420,9 +438,14 @@ public struct Town: Sendable, Equatable, Codable {
         // và đầu ván đã có sẵn 2 nhà.
         case .house: return castleLevel + 2
         case .castle: return 1
+        case .wall: return castleLevel >= kind.unlockCastle ? 8 * castleLevel : 0
+        case .gate, .fortress: return castleLevel >= kind.unlockCastle ? max(1, castleLevel / 3) : 0
         default: return castleLevel >= kind.unlockCastle ? castleLevel : 0
         }
     }
+
+    /// Phần máu thành chính cộng thêm nhờ tường còn lành (tối đa `wallHPCap` %).
+    public var wallHPFactor: Double { min(Kingdom.wallHPCap, Double(levels(.wall)) * Kingdom.wallHPPercent) / 100 }
 
     /// Số lính tối đa.
     /// Không giới hạn lính: có tiền là mua được.
@@ -434,6 +457,7 @@ public struct Town: Sendable, Equatable, Codable {
     /// Sức mạnh cộng thêm từ tháp canh, tu viện.
     public var bonusStrength: Double {
         Double(levels(.tower)) * Kingdom.towerBonus + Double(levels(.monastery)) * Kingdom.monasteryBonus + Double(levels(.fort)) * Kingdom.fortBonus
+            + Double(levels(.wall)) * Kingdom.wallBonus + Double(levels(.gate)) * Kingdom.gateBonus + Double(levels(.fortress)) * Kingdom.fortressBonus
             + Double(castleLevel - 1) * Kingdom.castleBonus
     }
 
@@ -624,8 +648,8 @@ public struct Town: Sendable, Equatable, Codable {
         // Chưa có doanh trại thì xây ngay (đầu ván chưa có lính).
         if count(.barracks) == 0, let b = list.first(where: { $0.action == .build(.barracks) && $0.block == nil }) { return b.action }
         if let c = castle, c.block == nil { return c.action }
-        let order: [BuildingKind] = [.barracks, .house, .storage, .archery, .tower, .monastery, .fort]
-        let candidates = list.filter { $0.block == nil && $0.kind != .castle }
+        let order: [BuildingKind] = [.barracks, .house, .storage, .archery, .tower, .monastery, .fort, .fortress, .gate, .wall]
+        let candidates = list.filter { $0.block == nil && $0.kind != .castle && !($0.kind == .wall && $0.level == 0 && count(.wall) >= 4) }
             .sorted { a, b in
                 // Mỗi loại nhà xây 1 cái trước (loại chưa có đứng đầu), rồi mới tới đủ số lượng.
                 let ca = count(a.kind) > 0 ? 1 : 0, cb = count(b.kind) > 0 ? 1 : 0
