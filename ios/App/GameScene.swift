@@ -193,6 +193,17 @@ final class GameScene: SKScene {
     /// Số điểm ảnh màn hình cho mỗi điểm ảnh tranh ở bản đồ riêng (1 = xa nhất, 4 = cận cảnh lính).
     private var localZoom: CGFloat = GameScene.pixelScale
     private var eliminatedCodes: Set<String> = []
+    /// Chủ thuộc địa đang hiện trên bản đồ (để chỉ đổi cờ khi thuộc địa đổi chủ).
+    private var colonyShown: [String: String] = [:]
+
+    private func syncColonies() {
+        guard let flow, let m = match else { return }
+        for (c, o) in flow.colonyOf where colonyShown[c] != o {
+            colonyShown[c] = o
+            overview.colonize(c, by: o)
+            if let team = m.country(o)?.color { locals[c]?.becomeColony(team, owner: countryName(o)) }
+        }
+    }
     private var pinchOver: CGFloat = 1
     /// Giữ tay camera lâu hơn khi người chơi tự zoom.
     static let zoomHold = 45.0
@@ -289,6 +300,9 @@ final class GameScene: SKScene {
     private func startMatch(_ m: MatchSetup, flow f: MatchFlow) {
         // Đánh sập từ ngoài vào trong: nhà xa nhà chính nhất sập trước (theo bản đồ riêng).
         f.buildingDistance = { [weak self] code, id in self?.locals[code]?.distanceFromCastle(id) ?? 0 }
+        // Nước máy mỗi ván một tính cách, liên tục đi đánh chiếm.
+        f.botAggression = true
+        colonyShown = f.colonyOf
         match = m
         nextMatchAt = nil
         onBanner?(nil, false)
@@ -602,6 +616,10 @@ final class GameScene: SKScene {
             if b.attacker != match?.viewer, b.defender != match?.viewer {
                 onFlash?("⚔️ \(countryName(b.attacker)) đánh \(countryName(b.defender))")
             }
+            if let me = match?.viewer, b.defender != me, flow?.colonyOf[b.defender] == me {
+                alarmUntil = now + 30
+                onFlash?("⚠️ \(countryName(b.attacker)) đang tấn công thuộc địa \(countryName(b.defender)) của bạn!")
+            }
             if b.defender == match?.viewer {
                 alarmUntil = now + 60
                 let away = flow?.colonies.filter { flow?.colonyOf[$0] == b.defender }.reduce(0) { $0 + (flow?.stationed($1).values.reduce(0, +) ?? 0) } ?? 0
@@ -632,10 +650,13 @@ final class GameScene: SKScene {
             case .conquered where b.defender == match?.goblin:
                 // Nước Goblin không bị loại: tin báo ở sự kiện goblinFell.
                 break
+            case .conquered where eliminatedCodes.contains(b.defender):
+                // Thuộc địa bị chiếm qua tay chủ khác.
+                syncColonies()
+                onFlash?("🏴 \(countryName(b.attacker)) chiếm thuộc địa \(countryName(b.defender))")
             case .conquered:
-                overview.colonize(b.defender, by: b.attacker)
                 eliminatedCodes.insert(b.defender)
-                if let team = match?.country(b.attacker)?.color { locals[b.defender]?.becomeColony(team, owner: countryName(b.attacker)) }
+                syncColonies()
                 onFlash?("\(countryName(b.attacker)) giết Vua, đánh sập hết nhà · \(countryName(b.defender)) thành thuộc địa của \(countryName(b.attacker))")
             case .repelled:
                 onFlash?("\(countryName(b.defender)) đánh lui quân \(countryName(b.attacker))")
