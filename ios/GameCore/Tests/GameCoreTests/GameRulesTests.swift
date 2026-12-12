@@ -1516,11 +1516,12 @@ final class RandomEventTests: XCTestCase {
         let me = f.setup.viewer
         f.addSoldiers(me, .warrior, 3000)
         f.randomEvents = true
+        _ = f.advance(Config.prepSeconds + 1, unscaled: true)
         var ev: [FlowEvent] = []
         f.startFrenzy(mult: 10, &ev)
         let before = f.economy[me]!
         var slain = 0
-        for _ in 0..<Int(Config.frenzySeconds) {
+        for _ in 0..<(Int(Config.frenzySeconds) + 2) {
             for e in f.advance(1, unscaled: true) { if case let .frenzyEnd(x) = e { slain = x.slain[me] ?? 0 } }
         }
         let after = f.economy[me]!
