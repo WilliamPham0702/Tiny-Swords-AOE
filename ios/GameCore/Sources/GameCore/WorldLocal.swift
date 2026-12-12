@@ -33,9 +33,9 @@ public let worldCountries: [(code: String, name: String)] = [
 extension LocalMaps {
     /// Bản đồ riêng của nước: dữ liệu thật nếu có (15 nước châu Âu), không thì dựng từ bản đồ thế giới.
     public static func map(for code: String, world: EuropeMap? = EuropeMap.world) -> LocalMap? {
-        if let m = all[code] { return m }
+        if let m = all[code] { return m.greened() }
         guard let world, let info = world.info(code) else { return nil }
-        return generate(info, world: world)
+        return generate(info, world: world).greened()
     }
 
     private static func hash(_ seed: Int, _ a: Int, _ b: Int) -> Double {
@@ -115,5 +115,29 @@ extension LocalMaps {
             code: info.code, cols: cols, rows: rows, capital: capital,
             owner: owner, terrain: terrain, trees: trees,
             height: [Height](repeating: .low, count: cols * rows), bridges: [])
+    }
+}
+
+
+extension LocalMap {
+    /// Lãnh thổ của mình toàn đất xanh xây được (user 2026-12-12): núi, đất khô, thảo nguyên, băng thành đất xanh; đất cao, vách
+    /// thành đất thấp; rừng chỉ còn lác đác (mỗi cây một ô). Nước (sông, hồ) và đất nước khác giữ nguyên.
+    public func greened() -> LocalMap {
+        var t = terrain, h = height
+        for r in 0..<rows {
+            for c in 0..<cols {
+                let i = r * cols + c
+                guard owner[i] == .own else { continue }
+                h[i] = .low
+                switch t[i] {
+                case .mountain, .dry, .steppe, .ice: t[i] = .plain
+                case .forest:
+                    let far = hypot(Double(c - capital.col), Double(r - capital.row)) > 5
+                    if !(far && (c * 31 + r * 17) % 3 == 0) { t[i] = .plain }
+                default: break
+                }
+            }
+        }
+        return LocalMap(code: code, cols: cols, rows: rows, capital: capital, owner: owner, terrain: t, trees: trees, height: h, bridges: bridges)
     }
 }

@@ -2,7 +2,7 @@
 
 Dành cho bất kỳ ai (người hoặc AI) làm tiếp dự án. Đọc file này trước, rồi `docs/STATUS.md` (luật game và lịch sử phiên bản). `docs/PLAN.md` chủ yếu là lịch sử thời bản web/TikTok LIVE, đã cũ.
 
-Cập nhật lần cuối: 12/12/2026. Phiên bản mới nhất trên `AOE`: **0.20.0**.
+Cập nhật lần cuối: 12/12/2026. Phiên bản mới nhất trên `AOE`: **0.21.0**.
 
 ## 1. Dự án là gì
 
@@ -120,4 +120,8 @@ Còn mở:
 - `Flow.swift`: `randomEventStep` (hẹn giờ bằng `eventRand` riêng, không đụng dãy `rand`), `Frenzy`, `startFrenzy`, sự kiện `.frenzyStart/.frenzyEnd`. Hằng số trong `Config` (`eventFirst`, `eventGap`, `frenzy*`).
 - Số liệu tính ở MatchFlow cho mọi nước; hình trên bản đồ do `LocalSim.addFrenzy` (quái `might` = hệ số, máu nhân) và `clearFrenzy`. `trimRaiders` bỏ qua quái cuồng nộ.
 - "Robin" trong yêu cầu của người dùng được hiểu là quái Goblin. Chưa chơi thử trên máy thật: cân bằng (45 s, cơ sở 5 quái) có thể phải chỉnh.
-- Việc tiếp theo đã nhận: tường thành (Bờ tường, Cổng thành, Pháo đài) và đất xanh xây được (bỏ vùng đệm `pad: 2`), dự kiến 0.21.0.
+
+## Tường thành và đất xanh (0.21.0)
+- `Kingdom.swift`: `BuildingKind.wall/gate/fortress` (giá, mở khóa, `maxCount`, `wallHPFactor`, thưởng sức mạnh). `Flow.swift`: máu thành chính cộng `wallHPFactor`; Pháo đài thuộc `shooters`.
+- `WorldLocal.swift`: `LocalMap.greened()` được `LocalMaps.map(for:)` áp dụng cho mọi bản đồ (kể cả bản đồ thật 15 nước).
+- `LocalView.swift`: bỏ `pad: 2`, `findSpot` quét cả bản đồ (tường/cổng dùng điểm vòng cách thành ~7 ô và nối nhau qua `wallCells`), `drawDefence` vẽ tường (đá), cổng (hai tháp + cửa gỗ), pháo đài (thành thu nhỏ). Chưa xem ảnh trên máy thật: nên kiểm tra hình tường/cổng và mật độ cây.

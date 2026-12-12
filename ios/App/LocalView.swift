@@ -14,11 +14,11 @@ final class LocalView {
     /// Vua to gấp bấy nhiêu lần lính thường (user 2026-12-05: x2, trước là x3).
     static let kingScale: CGFloat = 2
     /// Chân công trình (ô).
-    static let footprint: [String: (Int, Int)] = ["castle": (3, 2), "house": (3, 2), "Barracks": (2, 2), "Archery": (2, 2), "Tower": (1, 1), "Monastery": (2, 2), "Fort": (1, 1), "Storage": (2, 2)]
+    static let footprint: [String: (Int, Int)] = ["castle": (3, 2), "house": (3, 2), "Barracks": (2, 2), "Archery": (2, 2), "Tower": (1, 1), "Monastery": (2, 2), "Fort": (1, 1), "Storage": (2, 2), "Wall": (1, 1), "Gate": (2, 1), "Fortress": (2, 2)]
     /// Phần có hình (px ảnh gốc) của từng công trình, để không công trình nào to hơn thành chính.
     static let visible: [String: (CGFloat, CGFloat)] = [
         "Castle": (312, 208), "House1": (112, 157), "House2": (128, 155), "House3": (122, 135),
-        "Barracks": (184, 187), "Archery": (183, 179), "Tower": (120, 184), "Monastery": (160, 265), "Fort": (114, 183), "Storage": (112, 157),
+        "Barracks": (184, 187), "Archery": (183, 179), "Tower": (120, 184), "Monastery": (160, 265), "Fort": (114, 183), "Storage": (112, 157), "Wall": (64, 64), "Gate": (128, 120), "Fortress": (312, 208),
         // Nước Goblin: tháp gỗ (khung 256 x 192), nhà quái (128 x 192).
         "GTower": (130, 155), "GHouse": (113, 145),
     ]
@@ -262,6 +262,8 @@ final class LocalView {
     // MARK: - Thành và công trình
 
     private func idx(_ c: Int, _ r: Int) -> Int { r * map.cols + c }
+    /// Ô đã có tường hoặc cổng (để tường mới nối tiếp).
+    private var wallCells = Set<Int>()
 
     private func fits(_ col: Int, _ row: Int, _ w: Int, _ h: Int) -> Bool {
         let c0 = col - w / 2
@@ -290,12 +292,18 @@ final class LocalView {
         s.alpha = 0.75
     }
 
-    private func findSpot(_ w: Int, _ h: Int, _ rand: Mulberry32) -> (col: Int, row: Int)? {
+    private func findSpot(_ w: Int, _ h: Int, _ rand: Mulberry32, wall: Bool = false) -> (col: Int, row: Int)? {
         let cap = castleSpot
         var best: (col: Int, row: Int, d: Double)?
-        for row in (cap.row - 9)...(cap.row + 10) {
-            for col in (cap.col - 10)...(cap.col + 10) where inMap(col, row, w, h) && fits(col, row, w, h) && ownLand(col, row, w, h) {
-                let d = hypot(Double(col - cap.col), Double(row - cap.row) * 1.2) + rand.next() * 1.5
+        for row in 1..<(map.rows - 1) {
+            for col in 1..<(map.cols - 1) where inMap(col, row, w, h) && fits(col, row, w, h) && ownLand(col, row, w, h) {
+                var d = hypot(Double(col - cap.col), Double(row - cap.row) * 1.2) + rand.next() * 1.5
+                if wall {
+                    // Tường, cổng thành nối nhau thành vòng quanh thành chính, cách thành chừng 7 ô.
+                    d = abs(hypot(Double(col - cap.col), Double(row - cap.row) * 1.2) - 7) + rand.next() * 0.3
+                    if wallCells.contains(idx(col + 1, row)) || wallCells.contains(idx(col - 1, row))
+                        || wallCells.contains(idx(col, row + 1)) || wallCells.contains(idx(col, row - 1)) { d -= 1.5 }
+                }
                 if best == nil || d < best!.d { best = (col, row, d) }
             }
         }
@@ -313,7 +321,7 @@ final class LocalView {
     private func drawTown(_ rand: Mulberry32) {
         let cap = map.capital
         castleSpot = (cap.col, cap.row)
-        claim(cap.col, cap.row, 3, 2, pad: 2)
+        claim(cap.col, cap.row, 3, 2, pad: 0)
         claimYard(castleSpot, true)
         let p = at(cap.col, cap.row)
         castlePos = p
@@ -394,6 +402,9 @@ final class LocalView {
         case .monastery: return "Monastery"
         case .fort: return "Fort"
         case .storage: return "Storage"
+        case .wall: return "Wall"
+        case .gate: return "Gate"
+        case .fortress: return "Fortress"
         }
     }
 
@@ -460,7 +471,7 @@ final class LocalView {
                 have.node.removeFromParent()
                 if let sp = sp, let b = b {
                     let fp = LocalView.footprint[LocalView.footKey(b.kind)]!
-                    unclaim(sp.col, sp.row, fp.0, fp.1, pad: 2)
+                    unclaim(sp.col, sp.row, fp.0, fp.1, pad: 0)
                 }
             } else {
                 // Bị đánh sập: đổ xuống, thành phế tích giữ chỗ tới hết ván.
@@ -496,8 +507,10 @@ final class LocalView {
             if let sp = spotOf[b.id] {
                 spot = sp
             } else {
-                guard let sp = findSpot(fp.0, fp.1, slotRand) else { continue }
-                claim(sp.col, sp.row, fp.0, fp.1, pad: 2)
+                let isWall = b.kind == .wall || b.kind == .gate
+                guard let sp = findSpot(fp.0, fp.1, slotRand, wall: isWall) else { continue }
+                if isWall { for c in (sp.col - fp.0 / 2)..<(sp.col - fp.0 / 2 + fp.0) { wallCells.insert(idx(c, sp.row)) } }
+                claim(sp.col, sp.row, fp.0, fp.1, pad: 0)
                 spot = sp
                 spotOf[b.id] = spot
             }
@@ -566,7 +579,7 @@ final class LocalView {
         let isCastle = b.kind == .castle
         guard inMap(spot.col, spot.row, fp.0, fp.1), ownLand(spot.col, spot.row, fp.0, fp.1) else { return false }
         if isCastle && (spot.row + 4 >= map.rows || spot.col - 4 < 0 || spot.col + 4 >= map.cols) { return false }
-        unclaim(from.col, from.row, fp.0, fp.1, pad: 2)
+        unclaim(from.col, from.row, fp.0, fp.1, pad: 0)
         if isCastle { claimYard(from, false) }
         var ok = fits(spot.col, spot.row, fp.0, fp.1)
         if ok && isCastle {
@@ -577,7 +590,7 @@ final class LocalView {
                 }
             }
         }
-        claim(from.col, from.row, fp.0, fp.1, pad: 2)
+        claim(from.col, from.row, fp.0, fp.1, pad: 0)
         if isCastle { claimYard(from, true) }
         return ok
     }
@@ -707,8 +720,8 @@ final class LocalView {
             return true
         }
         let fp = LocalView.footprint[LocalView.footKey(b.kind)]!
-        unclaim(from.col, from.row, fp.0, fp.1, pad: 2)
-        claim(l.spot.col, l.spot.row, fp.0, fp.1, pad: 2)
+        unclaim(from.col, from.row, fp.0, fp.1, pad: 0)
+        claim(l.spot.col, l.spot.row, fp.0, fp.1, pad: 0)
         spotOf[id] = l.spot
         redraw(b, at: l.spot)
         dust(at(l.spot.col, l.spot.row))
@@ -741,9 +754,9 @@ final class LocalView {
     /// Dời thành chính: lính, Vua, dân lấy cổng mới làm nhà.
     private func moveCastle(to spot: (col: Int, row: Int)) {
         let from = castleSpot
-        unclaim(from.col, from.row, 3, 2, pad: 2)
+        unclaim(from.col, from.row, 3, 2, pad: 0)
         claimYard(from, false)
-        claim(spot.col, spot.row, 3, 2, pad: 2)
+        claim(spot.col, spot.row, 3, 2, pad: 0)
         claimYard(spot, true)
         castleSpot = spot
         spotOf[castleId] = spot
@@ -767,6 +780,7 @@ final class LocalView {
         root.addChild(n)
         let fp = LocalView.footprint[LocalView.footKey(b.kind)]!
         let q = at(spot.col, spot.row)
+        if b.kind == .wall || b.kind == .gate || b.kind == .fortress { return drawDefence(b, q: q, in: n) }
         var x = q.x
         let img: String
         switch b.kind {
@@ -777,7 +791,8 @@ final class LocalView {
         case .monastery: img = "Monastery"
         case .fort: img = "Fort"
         case .storage: img = "Storage"
-        case .castle: img = "Castle"
+        case .castle, .fortress: img = "Castle"
+        case .wall, .gate: img = "Tower"
         }
         if b.kind == .house {
             // Nhà ở hai ô bên trái, ô bên phải là bếp.
@@ -828,6 +843,49 @@ final class LocalView {
         return n
     }
 
+    /// Tường thành, cổng thành, pháo đài: dựng từ hình có sẵn (đá, tháp, thành), nhỏ gọn đúng số ô.
+    private func drawDefence(_ b: Building, q: CGPoint, in n: SKNode) -> SKNode {
+        let lv = CGFloat(b.level)
+        switch b.kind {
+        case .wall:
+            // Một khối đá xếp trên ô, sáng và cao dần theo cấp.
+            dropShadow(q.x, q.y, 1, in: n)
+            let rock = still(path(LocalView.buildingImage(.wall, b.level, color)), q.x, q.y + 20, origin: CGPoint(x: 0.5, y: 0.8), scale: 0.95 + 0.12 * (lv - 1), in: n)
+            rock.color = SKColor(white: 0.55 + 0.1 * lv, alpha: 1)
+            rock.colorBlendFactor = 0.35
+        case .gate:
+            // Hai tháp nhỏ hai bên, giữa là cửa gỗ.
+            let cx = q.x - 32
+            dropShadow(cx, q.y, 2, in: n)
+            let door = SKSpriteNode(color: SKColor(rgb: 0x6B4423), size: CGSize(width: 44, height: 38))
+            door.anchorPoint = CGPoint(x: 0.5, y: 0)
+            door.position = pt(cx, q.y - 6)
+            door.zPosition = q.y / 10 - 0.1
+            n.addChild(door)
+            let sc = buildingScale(color == .goblin ? "GTower" : "Tower") * 0.7 * (1 + 0.06 * (lv - 1))
+            for dx in [-32.0, 32.0] {
+                still(path(LocalView.buildingImage(.gate, b.level, color)), cx + CGFloat(dx), q.y, origin: CGPoint(x: 0.5, y: 0.92), scale: sc, in: n)
+            }
+        default:
+            // Pháo đài: thành thu nhỏ, đội đen tối màu.
+            let cx = q.x - 32
+            dropShadow(cx, q.y, 2, in: n)
+            let sc = buildingScale(color == .goblin ? "GHouse" : "Castle") * 0.55 * (1 + 0.06 * (lv - 1))
+            let sp = still(path(LocalView.buildingImage(.fortress, b.level, color)), cx, q.y, origin: CGPoint(x: 0.5, y: 0.92), scale: sc, in: n)
+            sp.color = SKColor(white: 0.2, alpha: 1)
+            sp.colorBlendFactor = 0.2
+        }
+        if b.kind != .wall {
+            let stars = SKSpriteNode(texture: Art.stars(b.level))
+            stars.anchorPoint = CGPoint(x: 0.5, y: 0)
+            stars.setScale(1.2)
+            stars.position = pt(q.x - 32, q.y - 78)
+            stars.zPosition = 1880
+            n.addChild(stars)
+        }
+        return n
+    }
+
     /// Đếm ngược trên nhà luyện: số lính còn chờ ra và giây tới lính kế tiếp, ví dụ "⏳ 7 · 5s".
     private func syncTraining(_ town: Town) {
         for b in town.buildings where b.kind.trains {
@@ -858,14 +916,17 @@ final class LocalView {
             case .fort: return "\(g)/Wood_Tower/Wood_Tower_Red.png#4#0"
             case .barracks: return "\(g)/Wood_Tower/Wood_Tower_Purple.png#4#0"
             case .archery: return "\(g)/Wood_Tower/Wood_Tower_Yellow.png#4#0"
-            case .tower: return "\(g)/Wood_Tower/Wood_Tower_Blue.png#4#0"
+            case .tower, .gate: return "\(g)/Wood_Tower/Wood_Tower_Blue.png#4#0"
+            case .wall: return "free/Terrain/Decorations/Rocks/Rock3.png"
+            case .fortress: return "\(g)/Wood_House/Goblin_House.png"
             }
         }
         switch kind {
-        case .fort: return "update010/Factions/Knights/Buildings/Tower/Tower_\(color == .black ? "Blue" : color.rawValue).png"
+        case .wall: return "free/Terrain/Decorations/Rocks/Rock3.png"
+        case .gate, .fort: return "update010/Factions/Knights/Buildings/Tower/Tower_\(color == .black ? "Blue" : color.rawValue).png"
         case .storage: return "free/Buildings/\(color.rawValue)_Buildings/House1.png"
         case .house: return "free/Buildings/\(color.rawValue)_Buildings/House\(max(1, min(3, level))).png"
-        case .castle: return "free/Buildings/\(color.rawValue)_Buildings/Castle.png"
+        case .castle, .fortress: return "free/Buildings/\(color.rawValue)_Buildings/Castle.png"
         case .barracks: return "free/Buildings/\(color.rawValue)_Buildings/Barracks.png"
         case .archery: return "free/Buildings/\(color.rawValue)_Buildings/Archery.png"
         case .tower: return "free/Buildings/\(color.rawValue)_Buildings/Tower.png"
@@ -1173,7 +1234,7 @@ final class LocalView {
                 let jitter = { CGFloat((rand.next() - 0.5) * 44) }
                 let density = m.treesAt(c, r)
                 if t == .forest {
-                    let n = 1 + Int((Double(density) / 3).rounded())
+                    let n = 1  // mỗi cây một ô (user 2026-12-12)
                     // Rừng: cây giữ đất, chưa đốn thì ô này chưa xây được; đốn đổ thì thành đất trống.
                     treeNodes[i] = (0..<n).map { _ in tree(p.x + jitter(), p.y + jitter(), CGFloat(0.5 + rand.next() * 0.15), rand) }
                     used.insert(i)
@@ -2771,7 +2832,7 @@ final class LocalView {
     func resetTown() {
         for r in ruins {
             r.node.removeFromParent()
-            unclaim(r.col, r.row, r.w, r.h, pad: 2)
+            unclaim(r.col, r.row, r.w, r.h, pad: 0)
         }
         ruins = []
         ruinedIds = []
@@ -2781,7 +2842,7 @@ final class LocalView {
             have.node.removeFromParent()
             if let sp = spotOf.removeValue(forKey: id), let b = built.removeValue(forKey: id) {
                 let fp = LocalView.footprint[LocalView.footKey(b.kind)]!
-                unclaim(sp.col, sp.row, fp.0, fp.1, pad: 2)
+                unclaim(sp.col, sp.row, fp.0, fp.1, pad: 0)
             }
         }
         buildingNodes = [:]

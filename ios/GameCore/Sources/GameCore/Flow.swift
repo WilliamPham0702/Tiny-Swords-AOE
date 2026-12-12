@@ -879,7 +879,7 @@ public final class MatchFlow {
         let dt = towns[defender] ?? Town()
         let isColony = colonyOf[defender] != nil
         let kMax = isColony ? 1 : Config.kingHP + Config.kingHPPerStar * Double(dt.kingStars)
-        let cMax = Config.castleHP * Double(dt.castleLevel + 1) * (1 + Tech.wallHPPerLevel * Double(techLevel(defender, .walls)))
+        let cMax = Config.castleHP * Double(dt.castleLevel + 1) * (1 + Tech.wallHPPerLevel * Double(techLevel(defender, .walls)) + dt.wallHPFactor)
         var b = Battle(attacker: attacker, defender: defender, kind: kind, tiles: tiles, marchSeconds: march, fightSeconds: Config.fightSeconds,
                        elapsed: 0, force: force, forceStart: max(1, start), kingLeads: !kingOnTrip(attacker),
                        kingHP: isColony ? 0 : kMax, kingMax: kMax, castleHP: cMax, castleMax: cMax)
@@ -1195,7 +1195,7 @@ public final class MatchFlow {
         if let far = buildingDistance {
             return list.max { far(code, $0.id) < far(code, $1.id) }?.id
         }
-        let shooters: [BuildingKind] = [.tower, .fort, .monastery]
+        let shooters: [BuildingKind] = [.tower, .fort, .monastery, .fortress]
         return (list.first { shooters.contains($0.kind) } ?? list.first)?.id
     }
 
