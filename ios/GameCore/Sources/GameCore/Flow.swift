@@ -212,7 +212,21 @@ public struct GoblinBand: Sendable, Equatable, Codable {
     public var start: Int { taken.values.reduce(0, +) }
 }
 
+/// Chế độ Ngẫu nhiên "Goblin cuồng nộ": quái mỗi nước nhân `mult` lần số lượng và sức mạnh, đánh lính cả nước.
+public struct Frenzy: Sendable, Equatable, Codable {
+    public let mult: Int
+    public var time = 0.0
+    /// Quái còn lại ở từng nước (số thực).
+    public var left: [String: Double]
+    /// Lính từng nước bị giết, số quái bị hạ, tài nguyên nhận được.
+    public var lost: [String: Int] = [:]
+    public var slain: [String: Int] = [:]
+    public var loot: [String: Double] = [:]
+}
+
 public enum FlowEvent: Sendable {
+    case frenzyStart(Frenzy)
+    case frenzyEnd(Frenzy)
     case war
     case battle(Battle)
     case battleEnd(Battle, BattleResult)
@@ -274,6 +288,13 @@ public final class MatchFlow {
     public private(set) var bands: [GoblinBand] = []
     private var bandTimer = Config.goblinBandFirst
     private var bandId = 0
+    /// Bật chế độ Ngẫu nhiên (ứng dụng bật; bài thử mặc định tắt để dãy ngẫu nhiên không đổi).
+    public var randomEvents = false
+    public private(set) var frenzy: Frenzy?
+    public private(set) var frenzyCount = 0
+    private var eventTimer = -1.0
+    private lazy var eventRand = Mulberry32(seed: setup.seed &* 40503 &+ 11)
+    private var lootAcc: [String: Double] = [:]
     /// Số lần nước Goblin bị đánh bại trong trận.
     public private(set) var goblinFalls = 0
     private var speeds: [String: Double] = [:]
@@ -623,6 +644,7 @@ public final class MatchFlow {
         diplomacyStep(dt, &events)
         wonderStep(dt, &events)
         kingTripStep(dt, &events)
+        randomEventStep(dt, &events)
         missionTimer += dt
         if missionTimer >= 2 { missionTimer = 0; missionStep(&events) }
         for code in alive {
@@ -1353,6 +1375,74 @@ public final class MatchFlow {
             }
         }
         bands = keep
+    }
+
+    /// Chế độ Ngẫu nhiên: tới giờ ngẫu nhiên thì Goblin cuồng nộ ở mọi nước, vài chục giây rồi hết.
+    private func randomEventStep(_ dt: Double, _ events: inout [FlowEvent]) {
+        guard randomEvents, phase != .over, time > Config.prepSeconds else { return }
+        if eventTimer < 0 {
+            let r = Config.eventFirst
+            eventTimer = r.lowerBound + eventRand.next() * (r.upperBound - r.lowerBound)
+        }
+        guard var f = frenzy else {
+            eventTimer -= dt
+            if eventTimer <= 0 { startFrenzy(&events) }
+            return
+        }
+        f.time += dt
+        var active = false
+        for code in alive where code != setup.goblin {
+            let left = f.left[code] ?? 0
+            if left < 0.5 { continue }
+            active = true
+            let home = homeArmy(code)
+            let before = economy[code]?.soldiers ?? 0
+            _ = kill(code, left * Config.goblinPower * Config.killRate * dt, from: home.mapValues { Double($0) })
+            f.lost[code, default: 0] += max(0, before - (economy[code]?.soldiers ?? 0))
+            var pd = kingPower(code) + (towns[code]?.bonusStrength ?? 0) / 25
+            for (t, n) in home { pd += Double(n) * unitPower(code, t) }
+            if posture(code) == .defend { pd *= 1.25 }
+            let died = min(left, pd * Config.killRate * dt)
+            f.left[code] = left - died
+            // Mỗi quái bị hạ cho nước đó tài nguyên ngẫu nhiên 10 đến 100 (một loại).
+            var acc = (lootAcc[code] ?? 0) + died
+            while acc >= 1 {
+                acc -= 1
+                let amount = Double(Config.frenzyLoot.lowerBound + eventRand.int(Config.frenzyLoot.count))
+                switch eventRand.int(4) {
+                case 0: grant(code, wood: amount)
+                case 1: grant(code, meat: amount)
+                case 2: grant(code, gold: amount)
+                default: grant(code, stone: amount)
+                }
+                f.slain[code, default: 0] += 1
+                f.loot[code, default: 0] += amount
+            }
+            lootAcc[code] = acc
+        }
+        if !active || f.time >= Config.frenzySeconds {
+            frenzy = nil
+            lootAcc = [:]
+            let g = Config.eventGap
+            eventTimer = g.lowerBound + eventRand.next() * (g.upperBound - g.lowerBound)
+            events.append(.frenzyEnd(f))
+        } else {
+            frenzy = f
+        }
+    }
+
+    /// Bắt đầu ngay một đợt Goblin cuồng nộ với hệ số `mult` (bài thử, ảnh kiểm tra); nil thì bốc ngẫu nhiên.
+    @discardableResult
+    public func startFrenzy(mult: Int? = nil, _ events: inout [FlowEvent]) -> Frenzy? {
+        guard frenzy == nil else { return nil }
+        let m = mult ?? (Config.frenzyMult.lowerBound + eventRand.int(Config.frenzyMult.count))
+        var left: [String: Double] = [:]
+        for code in alive where code != setup.goblin { left[code] = Config.frenzyBase * Double(m) }
+        let f = Frenzy(mult: m, left: left)
+        frenzy = f
+        frenzyCount += 1
+        events.append(.frenzyStart(f))
+        return f
     }
 
     /// Gửi ngay một toán quái sang `target` (ảnh kiểm tra trên CI). Trả về sự kiện để vẽ.

@@ -169,6 +169,8 @@ public final class SimUnit {
     public var goal: Pt?
     /// Quái của nước Goblin sang cướp phá: đi khắp nước, đánh ai gặp; chết là mất hẳn (không hồi sinh).
     public var raider = false
+    /// Hệ số sức mạnh (Goblin cuồng nộ nhân máu và sức đánh).
+    public var might = 1.0
 
     init(id: Int, kind: UnitKind, type: SoldierType?, x: Double, y: Double, hp: Double, wait: Double) {
         self.id = id
@@ -779,12 +781,31 @@ public final class LocalSim {
         return u
     }
 
+    /// Goblin cuồng nộ: quái hiện có nhân `mult` lần (tối đa `cap` con vẽ), máu và sức đánh nhân `mult`.
+    /// Trả về số quái thêm vào.
+    @discardableResult
+    public func addFrenzy(mult: Int, cap: Int) -> Int {
+        let base = max(Int(Config.frenzyBase), units.filter { $0.kind == .goblin && !$0.raider && $0.state != .dead }.count)
+        let n = min(cap, base * mult)
+        for _ in 0..<n {
+            if let u = addRaider() {
+                u.might = Double(mult)
+                u.hp = SIM.goblinHp * Double(mult)
+                u.maxHp = u.hp
+            }
+        }
+        return n
+    }
+
+    /// Hết cuồng nộ: gỡ quái cuồng nộ.
+    public func clearFrenzy() { units.removeAll { $0.might > 1 } }
+
     /// Quái cướp phá còn sống.
     public var raiders: Int { units.filter { $0.raider && $0.state != .dead }.count }
 
     /// Bớt quái cướp phá còn `n` con (nil = rút hết).
     public func trimRaiders(to n: Int?) {
-        let live = units.filter { $0.raider && $0.state != .dead }
+        let live = units.filter { $0.raider && $0.might == 1 && $0.state != .dead }
         let drop = live.count - (n ?? 0)
         guard drop > 0 else { return }
         let gone = Set(live.suffix(drop).map(\.id))
@@ -1065,7 +1086,7 @@ public final class LocalSim {
         if let t {
             u.state = .fight
             u.path = []
-            if dist(u.pos, t.pos) > SIM.reach { moveTo(u, t.pos, SIM.goblinSpeed, dt, free: true) } else { attack(u, t, SIM.goblinHit) }
+            if dist(u.pos, t.pos) > SIM.reach { moveTo(u, t.pos, u.might > 1 ? SIM.chaseSpeed : SIM.goblinSpeed, dt, free: true) } else { attack(u, t, SIM.goblinHit * u.might) }
             return
         }
         u.state = .patrol

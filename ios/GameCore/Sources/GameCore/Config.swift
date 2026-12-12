@@ -116,6 +116,18 @@ public enum Config {
     /// Một toán quái mang tối đa bấy nhiêu con, ở lại nước bị cướp tối đa bấy nhiêu giây.
     public static let goblinBandMax = 8
     public static let goblinBandSeconds = 60.0
+    // Chế độ Ngẫu nhiên: Goblin cuồng nộ (user 2026-12-12).
+    /// Lần sự kiện đầu xuất hiện ngẫu nhiên trong khoảng này (giây game sau khi hết chuẩn bị), các lần sau cách nhau `eventGap`.
+    public static let eventFirst = 90.0...420.0
+    public static let eventGap = 240.0...600.0
+    public static let frenzySeconds = 45.0
+    /// Số quái mỗi nước lúc thường (để nhân 10 đến 100 lần), và hệ số nhân.
+    public static let frenzyBase = 5.0
+    public static let frenzyMult = 10...100
+    /// Mỗi quái cuồng nộ bị hạ cho nước đó tài nguyên ngẫu nhiên trong khoảng này.
+    public static let frenzyLoot = 10...100
+    /// Tối đa quái cuồng nộ vẽ trên một bản đồ (số liệu tính trong luật vẫn đủ).
+    public static let frenzyVisualMax = 60
     /// Quái mạnh hơn lính thường một chút khi đi cướp.
     public static let goblinPower = 1.1
     /// Mỗi Tu sĩ trong trận làm quân bên mình chết chậm đi bấy nhiêu phần (tối đa gấp đôi).

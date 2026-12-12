@@ -1476,3 +1476,59 @@ final class BotAggressionTests: XCTestCase {
         XCTAssertFalse(flow.alive.contains(foe))
     }
 }
+
+final class RandomEventTests: XCTestCase {
+    private func makeFlow() -> MatchFlow {
+        let m = createMatch(seed: 9, playable: playableCountries.map(\.code))
+        let f = MatchFlow(setup: m, travelTiles: { _, _ in 8 }, rand: Mulberry32(3))
+        f.botDiplomacy = false
+        return f
+    }
+
+    func testNoRandomEventsByDefault() {
+        let f = makeFlow()
+        for _ in 0..<(Int(Config.prepSeconds) + 700) { f.advance(1, unscaled: true) }
+        XCTAssertEqual(f.frenzyCount, 0)
+    }
+
+    func testFrenzyAppearsAtRandomTimeAndHurtsSoldiers() {
+        let f = makeFlow()
+        f.randomEvents = true
+        let me = f.setup.viewer
+        f.addSoldiers(me, .warrior, 40)
+        var started: Frenzy?
+        var ended: Frenzy?
+        for _ in 0..<(Int(Config.prepSeconds) + 900) {
+            for e in f.advance(1, unscaled: true) {
+                if case let .frenzyStart(x) = e { started = x }
+                if case let .frenzyEnd(x) = e { ended = x }
+            }
+            if ended != nil { break }
+        }
+        XCTAssertNotNil(started)
+        XCTAssertTrue(Config.frenzyMult.contains(started!.mult))
+        XCTAssertNotNil(ended)
+        XCTAssertGreaterThan(ended!.lost.values.reduce(0, +), 0)
+    }
+
+    func testFrenzyKillsPayTenToHundred() {
+        let f = makeFlow()
+        let me = f.setup.viewer
+        f.addSoldiers(me, .warrior, 3000)
+        f.randomEvents = true
+        _ = f.advance(Config.prepSeconds + 1, unscaled: true)
+        var ev: [FlowEvent] = []
+        f.startFrenzy(mult: 10, &ev)
+        let before = f.economy[me]!
+        var slain = 0
+        for _ in 0..<(Int(Config.frenzySeconds) + 2) {
+            for e in f.advance(1, unscaled: true) { if case let .frenzyEnd(x) = e { slain = x.slain[me] ?? 0 } }
+        }
+        let after = f.economy[me]!
+        if slain > 0 {
+            let gain = (after.wood - before.wood) + (after.meat - before.meat) + (after.gold - before.gold) + (after.stone - before.stone)
+            XCTAssertGreaterThanOrEqual(gain, Double(slain * Config.frenzyLoot.lowerBound) - 1)
+        }
+        XCTAssertGreaterThan(slain, 0)
+    }
+}

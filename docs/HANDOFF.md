@@ -2,7 +2,7 @@
 
 Dành cho bất kỳ ai (người hoặc AI) làm tiếp dự án. Đọc file này trước, rồi `docs/STATUS.md` (luật game và lịch sử phiên bản). `docs/PLAN.md` chủ yếu là lịch sử thời bản web/TikTok LIVE, đã cũ.
 
-Cập nhật lần cuối: 11/12/2026. Phiên bản mới nhất trên `AOE`: **0.19.0**.
+Cập nhật lần cuối: 12/12/2026. Phiên bản mới nhất trên `AOE`: **0.20.0**.
 
 ## 1. Dự án là gì
 
@@ -115,3 +115,9 @@ Còn mở:
 ## Nước máy hung hăng (0.19.0)
 - `botAggression` (Flow.swift) mặc định tắt; app bật trong `startMatch`. `traits` tính từ `setup.seed` (không dùng `rand`).
 - Trận đánh thuộc địa: `defender` là mã thuộc địa; `kill` trừ vào kho nước chủ và `garrison`; `endBattle` đổi `colonyOf`. App đồng bộ cờ bằng `syncColonies`.
+
+## Chế độ Ngẫu nhiên (0.20.0)
+- `Flow.swift`: `randomEventStep` (hẹn giờ bằng `eventRand` riêng, không đụng dãy `rand`), `Frenzy`, `startFrenzy`, sự kiện `.frenzyStart/.frenzyEnd`. Hằng số trong `Config` (`eventFirst`, `eventGap`, `frenzy*`).
+- Số liệu tính ở MatchFlow cho mọi nước; hình trên bản đồ do `LocalSim.addFrenzy` (quái `might` = hệ số, máu nhân) và `clearFrenzy`. `trimRaiders` bỏ qua quái cuồng nộ.
+- "Robin" trong yêu cầu của người dùng được hiểu là quái Goblin. Chưa chơi thử trên máy thật: cân bằng (45 s, cơ sở 5 quái) có thể phải chỉnh.
+- Việc tiếp theo đã nhận: tường thành (Bờ tường, Cổng thành, Pháo đài) và đất xanh xây được (bỏ vùng đệm `pad: 2`), dự kiến 0.21.0.
