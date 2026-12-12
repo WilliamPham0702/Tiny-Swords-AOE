@@ -302,6 +302,7 @@ final class GameScene: SKScene {
         f.buildingDistance = { [weak self] code, id in self?.locals[code]?.distanceFromCastle(id) ?? 0 }
         // Nước máy mỗi ván một tính cách, liên tục đi đánh chiếm.
         f.botAggression = true
+        f.randomEvents = true
         colonyShown = f.colonyOf
         match = m
         nextMatchAt = nil
@@ -673,6 +674,14 @@ final class GameScene: SKScene {
             if band.target == match?.viewer { onFlash?("👹 \(band.start) quái Goblin kéo tới cướp phá nước bạn!") }
         case let .diplomacy(msg):
             onFlash?(msg)
+        case let .frenzyStart(f):
+            for (_, lv) in locals { lv.sim.addFrenzy(mult: f.mult, cap: Config.frenzyVisualMax) }
+            onFlash?("🔥 GOBLIN CUỒNG NỘ ×\(f.mult)! Quái và sức mạnh nhân \(f.mult) lần ở mọi nước · hạ 1 quái nhận 10–100 tài nguyên")
+        case let .frenzyEnd(f):
+            for (_, lv) in locals { lv.sim.clearFrenzy() }
+            if let me = match?.viewer {
+                onFlash?("Goblin cuồng nộ lắng xuống · nước bạn mất \(f.lost[me] ?? 0) lính, hạ \(f.slain[me] ?? 0) quái, nhận \(Int(f.loot[me] ?? 0)) tài nguyên")
+            }
         case let .goblinBandEnd(band):
             locals[band.target]?.sim.trimRaiders(to: nil)
             if band.target == match?.viewer { onFlash?("Quái Goblin rút đi · nước bạn mất \(band.kills) lính") }
