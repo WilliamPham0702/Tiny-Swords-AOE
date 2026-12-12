@@ -1,0 +1,50 @@
+2026-12-12 07:15:15.008 Df TinySwordsAOE[27864:13860] [com.apple.coreaudio:aqme]              AQIONode.cpp:625   client <AudioQueueObject@0x10498b800; [27864]; play> is NOT Now Playing eligible
+2026-12-12 07:15:15.008 Df TinySwordsAOE[27864:13860] [com.apple.coreaudio:aqme]  MEDeviceStreamClient.cpp:491   AQME Default-InputOutput: client stopping: <AudioQueueObject@0x10498b800; [27864]; play>; running count now 5
+2026-12-12 07:15:15.009 Df TinySwordsAOE[27864:13852] [com.apple.coreaudio:AQ]      AudioQueueObject.cpp:2759  CanScheduleDisposal: aq@0x10498b800: can schedule disposal: 0
+2026-12-12 07:15:15.009 Df TinySwordsAOE[27864:13852] [com.apple.coreaudio:AQ]      AudioQueueObject.cpp:557   ~AudioQueueObject: aq@0x10498b800: Deleting
+2026-12-12 07:15:15.086 Df TinySwordsAOE[27864:13852] [com.apple.coreaudio:ddagg]        AggregateDevice.mm:978   PrimarySessionActiveWithInputEnabled 0 -> 0
+2026-12-12 07:15:15.086 Df TinySwordsAOE[27864:13852] [com.apple.coreaudio:AudioConverter]        AudioConverter.cpp:1007  Created a new in process converter -> 0x600000c771e0, from  1 ch,  22050 Hz, Int16 to  1 ch,  22050 Hz, Float32 (actually:  1 ch,  22050 Hz, Float32)
+2026-12-12 07:15:15.086 Df TinySwordsAOE[27864:13852] [com.apple.coreaudio:AQ]      AudioQueueObject.cpp:440   AudioQueueObject: aq@0x103085000: New output; format  1 ch,  22050 Hz, Int16
+2026-12-12 07:15:15.087 Df TinySwordsAOE[27864:13852] [com.apple.coreaudio:aqme]              AQIONode.cpp:625   client <AudioQueueObject@0x103085000; [27864]; play> is NOT Now Playing eligible
+2026-12-12 07:15:15.087 Df TinySwordsAOE[27864:13852] [com.apple.coreaudio:AQ]      AudioQueueObject.cpp:3081  CheckSpatialization: aq@0x103085000 automatic spatialization check: spatialize=0
+2026-12-12 07:15:15.087 Df TinySwordsAOE[27864:13852] [com.apple.coreaudio:AQ]      AudioQueueObject.cpp:3094  CheckSpatialization: aq@0x103085000 CheckSpatialization mAutomaticSpatialization=1, mSpatializationEnabled=0 mContentRequiresAUSpatialMixer=0 mHasMetadata=0 mIsOffline=0 STSLabel valid:0 is stereo: 0
+2026-12-12 07:15:15.088 Df TinySwordsAOE[27864:13852] [com.apple.coreaudio:AudioConverter]        AudioConverter.cpp:1007  Created a new in process converter -> 0x600000c75020, from  1 ch,  22050 Hz, Int16 to  1 ch,  22050 Hz, Float32 (actually:  1 ch,  22050 Hz, Float32)
+2026-12-12 07:15:15.094 Df TinySwordsAOE[27864:13852] [com.apple.coreaudio:aqme]              AQIONode.cpp:625   client <AudioQueueObject@0x103085000; [27864]; play> is NOT Now Playing eligible
+2026-12-12 07:15:15.095 Df TinySwordsAOE[27864:13852] [com.apple.coreaudio:AQ]      AudioQueueObject.cpp:5401  ApplyParameters: aq@0x103085000 volume 0.600 1.000 1.000 1.000 1.000 1.000, 1.000
+2026-12-12 07:15:15.095 Df TinySwordsAOE[27864:13852] [com.apple.coreaudio:aqme]  MEDeviceStreamClient.cpp:227   AQME Default-InputOutput: client starting: <AudioQueueObject@0x103085000; [27864]; play>; running count now 6
+2026-12-12 07:15:15.116 Df TinySwordsAOE[27864:13860] [com.apple.coreaudio:aqme]            AQMEIO_HAL.cpp:2738  FetchAndLogFrameSize GetCurrentIOBufferFrameSize deviceID=108, frame size is 512
+2026-12-12 07:15:15.125 Df TinySwordsAOE[27864:13860] [com.apple.coreaudio:aqme]              AQIONode.cpp:625   client <AudioQueueObject@0x103142e00; [27864]; play> is NOT Now Playing eligible
+2026-12-12 07:15:15.125 Df TinySwordsAOE[27864:13860] [com.apple.coreaudio:aqme]  MEDeviceStreamClient.cpp:491   AQME Default-InputOutput: client stopping: <AudioQueueObject@0x103142e00; [27864]; play>; running count now 5
+2026-12-12 07:15:15.126 Df TinySwordsAOE[27864:13852] [com.apple.coreaudio:AQ]      AudioQueueObject.cpp:2759  CanScheduleDisposal: aq@0x103142e00: can schedule disposal: 0
+2026-12-12 07:15:15.126 Df TinySwordsAOE[27864:13852] [com.apple.coreaudio:AQ]      AudioQueueObject.cpp:557   ~AudioQueueObject: aq@0x103142e00: Deleting
+2026-12-12 07:15:15.573 Df TinySwordsAOE[27864:13861] [com.apple.coreaudio:aqme]            AQMEIO_HAL.cpp:2738  FetchAndLogFrameSize GetCurrentIOBufferFrameSize deviceID=108, frame size is 512
+2026-12-12 07:15:15.583 Df TinySwordsAOE[27864:13861] [com.apple.coreaudio:aqme]              AQIONode.cpp:625   client <AudioQueueObject@0x10516aa00; [27864]; play> is NOT Now Playing eligible
+2026-12-12 07:15:15.583 Df TinySwordsAOE[27864:13861] [com.apple.coreaudio:aqme]  MEDeviceStreamClient.cpp:491   AQME Default-InputOutput: client stopping: <AudioQueueObject@0x10516aa00; [27864]; play>; running count now 4
+2026-12-12 07:15:15.584 Df TinySwordsAOE[27864:13852] [com.apple.coreaudio:AQ]      AudioQueueObject.cpp:2759  CanScheduleDisposal: aq@0x10516aa00: can schedule disposal: 0
+2026-12-12 07:15:15.584 Df TinySwordsAOE[27864:13852] [com.apple.coreaudio:AQ]      AudioQueueObject.cpp:557   ~AudioQueueObject: aq@0x10516aa00: Deleting
+2026-12-12 07:15:15.744 Df TinySwordsAOE[27864:13860] [com.apple.coreaudio:aqme]            AQMEIO_HAL.cpp:2738  FetchAndLogFrameSize GetCurrentIOBufferFrameSize deviceID=108, frame size is 512
+2026-12-12 07:15:15.755 Df TinySwordsAOE[27864:13860] [com.apple.coreaudio:aqme]              AQIONode.cpp:625   client <AudioQueueObject@0x10305f600; [27864]; play> is NOT Now Playing eligible
+2026-12-12 07:15:15.755 Df TinySwordsAOE[27864:13860] [com.apple.coreaudio:aqme]  MEDeviceStreamClient.cpp:491   AQME Default-InputOutput: client stopping: <AudioQueueObject@0x10305f600; [27864]; play>; running count now 3
+2026-12-12 07:15:15.756 Df TinySwordsAOE[27864:13852] [com.apple.coreaudio:AQ]      AudioQueueObject.cpp:2759  CanScheduleDisposal: aq@0x10305f600: can schedule disposal: 0
+2026-12-12 07:15:15.756 Df TinySwordsAOE[27864:13852] [com.apple.coreaudio:AQ]      AudioQueueObject.cpp:557   ~AudioQueueObject: aq@0x10305f600: Deleting
+2026-12-12 07:15:16.018 Df TinySwordsAOE[27864:13860] [com.apple.coreaudio:aqme]            AQMEIO_HAL.cpp:2738  FetchAndLogFrameSize GetCurrentIOBufferFrameSize deviceID=108, frame size is 512
+2026-12-12 07:15:16.022 Df TinySwordsAOE[27864:13860] [com.apple.coreaudio:aqme]              AQIONode.cpp:625   client <AudioQueueObject@0x103085000; [27864]; play> is NOT Now Playing eligible
+2026-12-12 07:15:16.022 Df TinySwordsAOE[27864:13860] [com.apple.coreaudio:aqme]  MEDeviceStreamClient.cpp:491   AQME Default-InputOutput: client stopping: <AudioQueueObject@0x103085000; [27864]; play>; running count now 2
+2026-12-12 07:15:16.030 Df TinySwordsAOE[27864:13852] [com.apple.coreaudio:AQ]      AudioQueueObject.cpp:2759  CanScheduleDisposal: aq@0x103085000: can schedule disposal: 0
+2026-12-12 07:15:16.030 Df TinySwordsAOE[27864:13852] [com.apple.coreaudio:AQ]      AudioQueueObject.cpp:557   ~AudioQueueObject: aq@0x103085000: Deleting
+2026-12-12 07:15:16.809 Df TinySwordsAOE[27864:13852] [com.apple.coreaudio:ddagg]        AggregateDevice.mm:978   PrimarySessionActiveWithInputEnabled 0 -> 0
+2026-12-12 07:15:16.809 Df TinySwordsAOE[27864:13852] [com.apple.coreaudio:AudioConverter]        AudioConverter.cpp:1007  Created a new in process converter -> 0x600000c70630, from  1 ch,  22050 Hz, Int16 to  1 ch,  22050 Hz, Float32 (actually:  1 ch,  22050 Hz, Float32)
+2026-12-12 07:15:16.810 Df TinySwordsAOE[27864:13852] [com.apple.coreaudio:AQ]      AudioQueueObject.cpp:440   AudioQueueObject: aq@0x10516aa00: New output; format  1 ch,  22050 Hz, Int16
+2026-12-12 07:15:16.811 Df TinySwordsAOE[27864:13852] [com.apple.coreaudio:aqme]              AQIONode.cpp:625   client <AudioQueueObject@0x10516aa00; [27864]; play> is NOT Now Playing eligible
+2026-12-12 07:15:16.811 Df TinySwordsAOE[27864:13852] [com.apple.coreaudio:AQ]      AudioQueueObject.cpp:3081  CheckSpatialization: aq@0x10516aa00 automatic spatialization check: spatialize=0
+2026-12-12 07:15:16.811 Df TinySwordsAOE[27864:13852] [com.apple.coreaudio:AQ]      AudioQueueObject.cpp:3094  CheckSpatialization: aq@0x10516aa00 CheckSpatialization mAutomaticSpatialization=1, mSpatializationEnabled=0 mContentRequiresAUSpatialMixer=0 mHasMetadata=0 mIsOffline=0 STSLabel valid:0 is stereo: 0
+2026-12-12 07:15:16.811 Df TinySwordsAOE[27864:13852] [com.apple.coreaudio:AudioConverter]        AudioConverter.cpp:1007  Created a new in process converter -> 0x600000c69e90, from  1 ch,  22050 Hz, Int16 to  1 ch,  22050 Hz, Float32 (actually:  1 ch,  22050 Hz, Float32)
+2026-12-12 07:15:16.818 Df TinySwordsAOE[27864:13852] [com.apple.coreaudio:aqme]              AQIONode.cpp:625   client <AudioQueueObject@0x10516aa00; [27864]; play> is NOT Now Playing eligible
+2026-12-12 07:15:16.818 Df TinySwordsAOE[27864:13852] [com.apple.coreaudio:AQ]      AudioQueueObject.cpp:5401  ApplyParameters: aq@0x10516aa00 volume 0.500 1.000 1.000 1.000 1.000 1.000, 1.000
+2026-12-12 07:15:16.818 Df TinySwordsAOE[27864:13852] [com.apple.coreaudio:aqme]  MEDeviceStreamClient.cpp:227   AQME Default-InputOutput: client starting: <AudioQueueObject@0x10516aa00; [27864]; play>; running count now 3
+2026-12-12 07:15:17.469 Df TinySwordsAOE[27864:13852] (SpriteKit) SKView: no drawables available for rendering. Skipping this frame.
+2026-12-12 07:15:17.740 Df TinySwordsAOE[27864:13861] [com.apple.coreaudio:aqme]            AQMEIO_HAL.cpp:2738  FetchAndLogFrameSize GetCurrentIOBufferFrameSize deviceID=108, frame size is 512
+2026-12-12 07:15:17.754 Df TinySwordsAOE[27864:13861] [com.apple.coreaudio:aqme]              AQIONode.cpp:625   client <AudioQueueObject@0x10516aa00; [27864]; play> is NOT Now Playing eligible
+2026-12-12 07:15:17.754 Df TinySwordsAOE[27864:13861] [com.apple.coreaudio:aqme]  MEDeviceStreamClient.cpp:491   AQME Default-InputOutput: client stopping: <AudioQueueObject@0x10516aa00; [27864]; play>; running count now 2
+2026-12-12 07:15:17.754 Df TinySwordsAOE[27864:13852] [com.apple.coreaudio:AQ]      AudioQueueObject.cpp:2759  CanScheduleDisposal: aq@0x10516aa00: can schedule disposal: 0
+2026-12-12 07:15:17.754 Df TinySwordsAOE[27864:13852] [com.apple.coreaudio:AQ]      AudioQueueObject.cpp:557   ~AudioQueueObject: aq@0x10516aa00: Deleting
