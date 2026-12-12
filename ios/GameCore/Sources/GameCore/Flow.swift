@@ -1009,7 +1009,10 @@ public final class MatchFlow {
             if whole > 0 {
                 acc[t]! -= Double(whole)
                 e.add(t, -whole)
-                if colonyOf[code] != nil { garrison[code]?[t] = max(0, (garrison[code]?[t] ?? 0) - whole) }
+                if colonyOf[code] != nil {
+                    let left = max(0, (garrison[code]?[t] ?? 0) - whole)
+                    garrison[code, default: [:]][t] = left
+                }
             }
         }
         lossAcc[code] = acc
