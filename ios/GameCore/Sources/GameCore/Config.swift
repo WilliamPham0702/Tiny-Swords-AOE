@@ -46,6 +46,10 @@ public enum Config {
     public static let killRate = 0.05
     /// Nhịp hành động của nước máy (giây game giữa hai lần xây/luyện lính). Chậm để người chơi theo kịp.
     public static let aiPace = 9.0
+    /// Nước máy: các mức sức mạnh và độ hung hăng chia ngẫu nhiên cho từng nước mỗi ván; nghỉ giữa các trận (giây).
+    public static let botPowerLevels = [0.7, 0.95, 1.25, 1.6]
+    public static let botAggressionLevels = [0.35, 0.6, 0.85, 1.0]
+    public static let botBattleGap = 25.0
     /// Khoảng nghỉ giữa hai trận khi Chiến tranh toàn ván đang bật (giây game).
     public static let warBattleGap = 40.0
     /// Thuộc địa: mỗi thuộc địa đem lại bấy nhiêu gỗ và thịt mỗi giây cho nước chủ.

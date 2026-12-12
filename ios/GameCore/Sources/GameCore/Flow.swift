@@ -292,6 +292,26 @@ public final class MatchFlow {
             towns[c.code] = Town()
             updateStrength(c.code)
         }
+        computeTraits()
+    }
+
+    /// Mỗi ván các nước máy có sức mạnh và độ hung hăng khác nhau (chia theo hạt giống ván, không dùng dãy ngẫu nhiên của trận).
+    private func computeTraits() {
+        var state = setup.seed &* 2654435761 &+ 97
+        func roll() -> Double {
+            state = state &* 1664525 &+ 1013904223
+            return Double(state >> 8) / Double(1 << 24)
+        }
+        func shuffled(_ a: [Double]) -> [Double] {
+            var a = a
+            for i in stride(from: a.count - 1, to: 0, by: -1) { a.swapAt(i, Int(roll() * Double(i + 1))) }
+            return a
+        }
+        let bots = setup.countries.map(\.code).filter { $0 != setup.viewer && $0 != setup.goblin }.sorted()
+        let powers = shuffled(Config.botPowerLevels), moods = shuffled(Config.botAggressionLevels)
+        for (i, code) in bots.enumerated() {
+            traits[code] = BotTrait(power: powers[i % powers.count], aggression: moods[i % moods.count])
+        }
     }
 
     /// Mã nước Goblin (nil nếu trận không có).
@@ -408,7 +428,7 @@ public final class MatchFlow {
     }
 
     /// Khoảng nghỉ giữa hai trận: ngắn hơn khi Chiến tranh đang bật.
-    private var nextGap: Double { warOn ? Config.warBattleGap : Config.battleGap }
+    private var nextGap: Double { warOn ? Config.warBattleGap : (botAggression ? Config.botBattleGap : Config.battleGap) }
 
     /// Tự động: nước bạn tự xây, luyện lính và đánh như nước máy; bạn vẫn can thiệp được bằng tay.
     public private(set) var viewerAuto = false
@@ -506,6 +526,11 @@ public final class MatchFlow {
     var dipSeed: UInt32 = 12345
     /// Nước máy tự ký hòa hoãn với nhau (tắt trong vài bài thử cần dãy diễn biến cố định).
     public var botDiplomacy = true
+    /// (App bật; mặc định tắt để bài thử có dãy diễn biến cố định.) Nước máy có sức mạnh/độ hung hăng riêng và liên tục đi đánh chiếm (kể cả nước bạn và thuộc địa), không chờ bật Chiến tranh.
+    public var botAggression = false
+    /// Tính cách các nước máy của ván này.
+    public private(set) var traits: [String: BotTrait] = [:]
+    func botPower(_ code: String) -> Double { botAggression && code != setup.viewer ? (traits[code]?.power ?? 1) : 1 }
 
     /// Lính đang đứng ở chỗ `code`: thủ đô = kho trừ lính đóng ở thuộc địa; thuộc địa = lính đóng ở đó.
     public func stationed(_ code: String) -> [SoldierType: Int] {
@@ -601,7 +626,7 @@ public final class MatchFlow {
         missionTimer += dt
         if missionTimer >= 2 { missionTimer = 0; missionStep(&events) }
         for code in alive {
-            let k = (speeds[code] ?? 100) / 100
+            let k = (speeds[code] ?? 100) / 100 * botPower(code)
             growth[code, default: Config.baseStrength] += Config.strengthPerSec * k * dt
             var e = economy[code] ?? Economy()
             var t = towns[code] ?? Town()
@@ -662,7 +687,7 @@ public final class MatchFlow {
                 if let t = towns[code] {
                     let plan = t.aiArmy(economy[code] ?? Economy()) { rand.next() }
                     if let r = plan.research { research(code, r) }
-                    if let tr = plan.train { train(code, tr, count: isGoblin(code) ? 2 : 1) }
+                    if let tr = plan.train { train(code, tr, count: isGoblin(code) || botPower(code) >= 1.3 ? 2 : 1) }
                 }
             }
             // Thuộc địa tự chơi bằng kho của nước chính: xây, nghiên cứu, luyện lính như một phần của nước đó.
@@ -678,7 +703,7 @@ public final class MatchFlow {
         // Thuộc địa: nhà và hàng chờ luyện chạy bằng kho của nước thắng (nước thắng điều khiển).
         for code in colonies {
             guard let owner = colonyOf[code], var t = towns[code] else { continue }
-            let k = (speeds[owner] ?? 100) / 100
+            let k = (speeds[owner] ?? 100) / 100 * botPower(owner)
             var e = economy[owner] ?? Economy()
             let before = SoldierType.allCases.map { e.count($0) }
             t.step(dt, k, &e)
@@ -747,16 +772,23 @@ public final class MatchFlow {
         // Nước Goblin không đi chiếm nước khác (chỉ đi cướp phá bằng các toán quái).
         // Người chơi chọn Tự động thì cũng được máy cho đi đánh khi nước mạnh.
         // Chỉ đánh nhau khi công tắc Chiến tranh bật (hoặc người chơi chủ động đi đánh).
-        guard warOn || forced != nil else { gap = 30; return }
+        guard warOn || botAggression || forced != nil else { gap = 30; return }
         let ais = rivals.filter { $0 != setup.viewer || stance($0) == .auto }
         guard !ais.isEmpty || forced != nil else { gap = 30; return }
         // Tự động: nước mạnh đi đánh chiếm, nước yếu ở nhà phòng thủ.
         let strong = ais.filter { posture($0) != .defend }
-        let attacker = forced ?? pick(strong.isEmpty ? ais : strong)
+        let attackers = strong.isEmpty ? ais : strong
+        var attacker = forced ?? pick(attackers)
+        if forced == nil, botAggression, !attackers.isEmpty {
+            // Nước hung hăng hơn thì hay ra quân hơn.
+            let weights = attackers.map { max(0.05, traits[$0]?.aggression ?? 0.5) }
+            var r = rand.next() * weights.reduce(0, +)
+            for (c, w) in zip(attackers, weights) { r -= w; if r <= 0 { attacker = c; break } }
+        }
         let others = alive.filter { $0 != attacker && !isFriendly(attacker, $0) }
         guard !others.isEmpty else { gap = 30; return }
         // Nước chủ động đánh thì đánh nước gần nhất.
-        let chosen = attackTarget[attacker].flatMap { others.contains($0) ? $0 : nil }
+        let chosen = attackTarget[attacker].flatMap { others.contains($0) || (colonyOf[$0].map { $0 != attacker && !isFriendly(attacker, $0) } ?? false) ? $0 : nil }
         // Máy tự đánh: nhắm nước yếu nhất (nhiều khi là nước đã bị đánh tơi tả).
         let weakest = others.min { (strength[$0] ?? 0) < (strength[$1] ?? 0) }
         var aiPick = rand.next() < 0.6 ? weakest : nil
@@ -764,6 +796,25 @@ public final class MatchFlow {
         if let g = setup.goblin, others.contains(g), rand.next() < 0.3 { aiPick = g }
         // Có nước đang xây Kỳ quan thì máy dồn đánh nước đó.
         if let w = wonderBuilder, w != attacker, others.contains(w) { aiPick = w }
+        // Máy cũng nhắm thuộc địa của nước khác (nhất là thuộc địa của bạn, thường ít lính giữ) để chiếm qua chiếm lại.
+        let wonderFocus = wonderBuilder.map { $0 != attacker && others.contains($0) } ?? false
+        if forced == nil, chosen == nil, botAggression, !wonderFocus {
+            let cands = colonies.filter { colonyOf[$0] != attacker && colonyOf[$0].map { !isFriendly(attacker, $0) } == true }
+            let weights = (others + cands).map { c -> Double in
+                let owner = colonyOf[c] ?? c
+                var w = 1.0
+                if owner == setup.viewer { w += 1.5 }
+                if colonyOf[c] != nil { w += 0.8 + ((garrison[c]?.values.reduce(0, +) ?? 0) == 0 ? 1.0 : 0) }
+                if c == weakest { w += 1 }
+                if c == setup.goblin { w += 0.3 }
+                return w
+            }
+            var r = rand.next() * weights.reduce(0, +)
+            for (c, w) in zip(others + cands, weights) {
+                r -= w
+                if r <= 0 { aiPick = c; break }
+            }
+        }
         let defender = chosen ?? (forced != nil ? (others.min { travelTiles(attacker, $0) < travelTiles(attacker, $1) } ?? pick(others)) : (aiPick ?? pick(others)))
         // Nước máy bị đánh thì gọi lính đóng ở thuộc địa về giữ thủ đô.
         if defender != setup.viewer { for c in colonies where colonyOf[c] == defender { recallGarrison(c) } }
@@ -804,11 +855,12 @@ public final class MatchFlow {
             return
         }
         let dt = towns[defender] ?? Town()
-        let kMax = Config.kingHP + Config.kingHPPerStar * Double(dt.kingStars)
+        let isColony = colonyOf[defender] != nil
+        let kMax = isColony ? 1 : Config.kingHP + Config.kingHPPerStar * Double(dt.kingStars)
         let cMax = Config.castleHP * Double(dt.castleLevel + 1) * (1 + Tech.wallHPPerLevel * Double(techLevel(defender, .walls)))
         var b = Battle(attacker: attacker, defender: defender, kind: kind, tiles: tiles, marchSeconds: march, fightSeconds: Config.fightSeconds,
                        elapsed: 0, force: force, forceStart: max(1, start), kingLeads: !kingOnTrip(attacker),
-                       kingHP: kMax, kingMax: kMax, castleHP: cMax, castleMax: cMax)
+                       kingHP: isColony ? 0 : kMax, kingMax: kMax, castleHP: cMax, castleMax: cMax)
         b.defendStart = defendTroops(b)
         b.targetId = strikeId
         lossAcc[attacker] = [:]
@@ -946,7 +998,9 @@ public final class MatchFlow {
         guard total > 0, amount > 0 else { return [:] }
         var out: [SoldierType: Double] = [:]
         var acc = lossAcc[code] ?? [:]
-        var e = economy[code] ?? Economy()
+        // Thuộc địa: lính chết trừ vào kho nước chủ và lính đóng ở đó.
+        let realm = colonyOf[code] ?? code
+        var e = economy[realm] ?? Economy()
         for (t, n) in pool where n > 0 {
             let d = min(n, amount * n / total)
             out[t] = d
@@ -955,12 +1009,13 @@ public final class MatchFlow {
             if whole > 0 {
                 acc[t]! -= Double(whole)
                 e.add(t, -whole)
+                if colonyOf[code] != nil { garrison[code]?[t] = max(0, (garrison[code]?[t] ?? 0) - whole) }
             }
         }
         lossAcc[code] = acc
-        economy[code] = e
-        updateStrength(code)
-        recordLoss(code, out.values.reduce(0, +))
+        economy[realm] = e
+        updateStrength(realm)
+        recordLoss(realm, out.values.reduce(0, +))
         return out
     }
 
@@ -1175,6 +1230,13 @@ public final class MatchFlow {
             goblinFell(by: b.attacker, &events)
             return
         }
+        if colonyOf[loser] != nil {
+            // Chiếm thuộc địa: đổi chủ, lính đóng ở đó lui về nước chủ cũ.
+            colonyOf[loser] = b.attacker
+            garrison[loser] = [:]
+            attackTarget = attackTarget.filter { $0.value != loser }
+            return
+        }
         alive.removeAll { $0 == loser }
         if let le = economy[loser] {
             var we = economy[b.attacker] ?? Economy()
@@ -1199,6 +1261,11 @@ public final class MatchFlow {
         economy[loser]?.prophets = 0
         eliminated.append(loser)
         colonyOf[loser] = b.attacker
+        // Thuộc địa của nước thua chuyển sang nước thắng.
+        for c in colonies where colonyOf[c] == loser {
+            colonyOf[c] = b.attacker
+            garrison[c] = [:]
+        }
         // Thuộc địa: thành chính cấp 1 + 2 nhà dân mới, mang theo mọi nhà đã sập (chủ sửa dần); bot của nước thuộc địa tự chơi.
         towns[loser] = (towns[loser] ?? Town()).asColony()
         economy[loser] = Economy()
@@ -1567,4 +1634,11 @@ extension MatchFlow {
         }
         kingTrip = t
     }
+}
+
+
+/// Tính cách một nước máy: sức mạnh (nhân sản lượng) và độ hung hăng (hay ra quân).
+public struct BotTrait: Sendable, Equatable {
+    public var power: Double
+    public var aggression: Double
 }

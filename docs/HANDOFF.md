@@ -2,7 +2,7 @@
 
 Dành cho bất kỳ ai (người hoặc AI) làm tiếp dự án. Đọc file này trước, rồi `docs/STATUS.md` (luật game và lịch sử phiên bản). `docs/PLAN.md` chủ yếu là lịch sử thời bản web/TikTok LIVE, đã cũ.
 
-Cập nhật lần cuối: 11/12/2026. Phiên bản mới nhất trên `AOE`: **0.18.0**.
+Cập nhật lần cuối: 11/12/2026. Phiên bản mới nhất trên `AOE`: **0.19.0**.
 
 ## 1. Dự án là gì
 
@@ -111,3 +111,7 @@ Còn mở:
 - `KingTrip`/`sendKing`/`recallKing`/`kingTripStep` (cuối Flow.swift): chỉ Vua người chơi đi xa; `kingAway` đã gồm cả đi xa. `ringOn` do app gán mỗi khung hình từ `LocalSim.ringEnabled`.
 - Vòng: `LocalSim.ringStep` (Units.swift) đánh quái; `MatchFlow.ringBonus` cộng sức đánh trong trận; hình vẽ ở `App/Ring.swift` (`RingFX`), Vua ghé bản đồ khác chỉ là hình (`LocalView.guest`).
 - Chạm bản đồ khi không chọn gì: `GameScene.kingFlagTap`. `canBuild` không còn chặn khi Vua chết (theo yêu cầu).
+
+## Nước máy hung hăng (0.19.0)
+- `botAggression` (Flow.swift) mặc định tắt; app bật trong `startMatch`. `traits` tính từ `setup.seed` (không dùng `rand`).
+- Trận đánh thuộc địa: `defender` là mã thuộc địa; `kill` trừ vào kho nước chủ và `garrison`; `endBattle` đổi `colonyOf`. App đồng bộ cờ bằng `syncColonies`.

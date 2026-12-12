@@ -1416,3 +1416,63 @@ final class KingTripTests: XCTestCase {
         XCTAssertEqual(sim.ringRadius, 5.6, accuracy: 0.001)
     }
 }
+
+
+final class BotAggressionTests: XCTestCase {
+    func testTraitsDifferAndAreFixedPerSeed() {
+        var seenPowers = Set<Double>()
+        for seed in 1...6 as ClosedRange<UInt32> {
+            let m = createMatch(seed: seed, playable: playableCountries.map(\.code))
+            let a = MatchFlow(setup: m, travelTiles: { _, _ in 8 }, rand: Mulberry32(1))
+            let b = MatchFlow(setup: m, travelTiles: { _, _ in 8 }, rand: Mulberry32(2))
+            XCTAssertEqual(a.traits, b.traits)
+            XCTAssertEqual(a.traits.count, 4)
+            XCTAssertEqual(Set(a.traits.values.map(\.power)).count, 4)
+            XCTAssertNil(a.traits[m.viewer])
+            for t in a.traits.values { seenPowers.insert(t.power) }
+        }
+        XCTAssertEqual(seenPowers.count, Config.botPowerLevels.count)
+    }
+
+    func testBotsAttackWithoutWarSwitch() {
+        let m = createMatch(seed: 7, playable: playableCountries.map(\.code))
+        let flow = MatchFlow(setup: m, travelTiles: { _, _ in 6 }, rand: Mulberry32(4))
+        flow.botDiplomacy = false
+        flow.botAggression = true
+        var battles = 0
+        for _ in 0..<(Int(Config.prepSeconds) + 1500) {
+            for e in flow.advance(1, unscaled: true) { if case .battle = e { battles += 1 } }
+            if battles >= 2 { break }
+        }
+        XCTAssertGreaterThanOrEqual(battles, 2)
+    }
+
+    func testColonyCanBeRetaken() {
+        let match = createMatch(seed: 7, playable: playableCountries.map(\.code))
+        let me = match.viewer
+        let others = match.countries.map(\.code).filter { $0 != me && $0 != match.goblin }
+        let foe = others[0], third = others[1]
+        let flow = MatchFlow(setup: match, travelTiles: { _, _ in 4 }, rand: Mulberry32(1))
+        flow.botDiplomacy = false
+        flow.economy[me]!.warriors = 60
+        flow.economy[foe]!.warriors = 3
+        flow.setStance(me, .attack, target: foe)
+        var done = false
+        for _ in 0..<8000 where !done {
+            for e in flow.advance(0.25) { if case let .battleEnd(_, r) = e, r == .conquered { done = true } }
+        }
+        XCTAssertEqual(flow.colonyOf[foe], me)
+        // Nước thứ ba đánh thuộc địa đó: đổi chủ.
+        flow.setStance(me, .patrol)
+        flow.economy[third]!.warriors = 120
+        flow.economy[me]!.warriors = 0
+        flow.setStance(third, .attack, target: foe)
+        var taken = false
+        for _ in 0..<8000 where !taken {
+            for e in flow.advance(0.25) { if case let .battleEnd(b, r) = e, r == .conquered, b.defender == foe { taken = true } }
+        }
+        XCTAssertTrue(taken)
+        XCTAssertEqual(flow.colonyOf[foe], third)
+        XCTAssertFalse(flow.alive.contains(foe))
+    }
+}
