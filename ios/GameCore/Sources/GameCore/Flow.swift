@@ -263,6 +263,8 @@ public final class MatchFlow {
     public private(set) var colonyOf: [String: String] = [:]
     /// Thuộc địa đang ở chế độ Bảo vệ: lính đóng ở đó đứng thủ nhiều vòng quanh thành (thủ mạnh hơn).
     public private(set) var colonyDefend: Set<String> = []
+    /// Thuộc địa tự xây, luyện, nghiên cứu (bài thử tắt để tự điều khiển).
+    public var colonyAuto = true
     public func setColonyDefend(_ code: String, _ on: Bool) {
         if on, colonyOf[code] != nil { colonyDefend.insert(code) } else { colonyDefend.remove(code) }
     }
@@ -723,7 +725,7 @@ public final class MatchFlow {
             }
             // Thuộc địa tự chơi bằng kho của nước chính: xây, nghiên cứu, luyện lính như một phần của nước đó.
             for code in colonies {
-                guard let owner = colonyOf[code], let t = towns[code] else { continue }
+                guard colonyAuto, let owner = colonyOf[code], let t = towns[code] else { continue }
                 // Thuộc địa của bạn tự vận hành bằng kho của bạn, nhưng chỉ khi kho còn dư (không ăn hết tiền bạn định xài).
                 if owner == setup.viewer, !viewerAuto {
                     let oe = economy[owner] ?? Economy()

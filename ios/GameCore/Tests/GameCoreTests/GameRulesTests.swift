@@ -993,6 +993,7 @@ final class WorldMapTests: XCTestCase {
         let me = match.viewer
         let foe = match.countries.map(\.code).first { $0 != me }!
         let flow = MatchFlow(setup: match, travelTiles: { _, _ in 4 }, rand: Mulberry32(1))
+        flow.colonyAuto = false
         flow.economy[me]!.warriors = 60
         flow.economy[foe]!.warriors = 3
         flow.setStance(me, .attack, target: foe)
