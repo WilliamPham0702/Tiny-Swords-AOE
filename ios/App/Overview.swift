@@ -76,6 +76,7 @@ final class OverviewView {
     private var marchers: [SKSpriteNode] = []
     private var marchHasKing = false
     private var marchFlag: SKLabelNode?
+    private var marchLine: SKShapeNode?
     private var path: [(col: Int, row: Int)] = []
     private var colors: [Int: UInt32] = [:]
     /// Nhãn giữ cùng cỡ trên màn hình (tên châu lục).
@@ -304,7 +305,7 @@ final class OverviewView {
         if let k = king {
             let a = Art.unit(color, k.rawValue, "run")
             let s = SKSpriteNode(texture: a.frames[0])
-            s.setScale(k == .lancer ? 0.2 : 0.3)
+            s.setScale(k == .lancer ? 0.3 : 0.45)
             s.zPosition = 31
             Art.animate(s, a.frames, fps: a.fps, start: 0)
             root.addChild(s)
@@ -314,6 +315,25 @@ final class OverviewView {
             crown.fontSize = 14
             crown.position = CGPoint(x: 0, y: 22)
             s.addChild(crown)
+        }
+        // Vạch đường hành quân (nét đứt) từ nước mình tới nước bị đánh, mũi tên ở cuối.
+        if path.count > 1 {
+            let line = CGMutablePath()
+            line.move(to: center(path[0].col, path[0].row))
+            for c in path.dropFirst() { line.addLine(to: center(c.col, c.row)) }
+            let dashed = line.copy(dashingWithPhase: 0, lengths: [10, 7])
+            let shape = SKShapeNode(path: dashed)
+            shape.strokeColor = UIColor(rgb: color.rgb)
+            shape.lineWidth = 4
+            shape.alpha = 0.9
+            shape.zPosition = 20
+            root.addChild(shape)
+            marchLine = shape
+            let end = SKLabelNode(text: "⚔️")
+            end.fontSize = 22
+            end.position = center(path[path.count - 1].col, path[path.count - 1].row)
+            end.zPosition = 21
+            shape.addChild(end)
         }
         if !caption.isEmpty {
             let l = SKLabelNode(text: caption)
@@ -335,7 +355,7 @@ final class OverviewView {
         for (i, t) in types.prefix(n).enumerated() {
             let a = Art.unit(color, t.rawValue, "run")
             let s = SKSpriteNode(texture: a.frames[0])
-            s.setScale(t == .lancer ? 0.13 : 0.2)
+            s.setScale(t == .lancer ? 0.19 : 0.3)
             s.zPosition = 30
             Art.animate(s, a.frames, fps: a.fps, start: i)
             root.addChild(s)
@@ -383,14 +403,15 @@ final class OverviewView {
             // Đoàn quân dàn hàng dọc đường, mỗi lính lệch một chút sang hai bên: không dồn thành một cụm.
             // Vua ở đầu, lính theo sau cách một đoạn, dàn ba hàng.
             let k = marchHasKing ? i - 1 : i
-            var p = point(i == 0 && marchHasKing ? lead : lead - 0.5 - Double(max(0, k)) * 0.3)
+            var p = point(i == 0 && marchHasKing ? lead : lead - 0.7 - Double(max(0, k / 2)) * 0.45)
             if !(i == 0 && marchHasKing) {
-                p.x += CGFloat(k % 3 - 1) * 9
-                p.y += CGFloat((k / 3) % 3 - 1) * 7
+                p.x += k % 2 == 0 ? -9 : 9
+                p.y += CGFloat(k % 2) * 3
             }
             if abs(p.x - s.position.x) > 0.3 { s.xScale = abs(s.xScale) * (p.x < s.position.x ? -1 : 1) }
             s.position = p
         }
+        marchLine?.isHidden = !marching
         if let f = marchFlag, let first = marchers.first {
             f.isHidden = !marching
             f.position = CGPoint(x: first.position.x, y: first.position.y + 34)
@@ -404,6 +425,8 @@ final class OverviewView {
         for s in marchers { s.removeFromParent() }
         marchFlag?.removeFromParent()
         marchFlag = nil
+        marchLine?.removeFromParent()
+        marchLine = nil
         marchHasKing = false
         marchers = []
         path = []

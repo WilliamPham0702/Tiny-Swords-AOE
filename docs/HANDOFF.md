@@ -2,7 +2,7 @@
 
 Dành cho bất kỳ ai (người hoặc AI) làm tiếp dự án. Đọc file này trước, rồi `docs/STATUS.md` (luật game và lịch sử phiên bản). `docs/PLAN.md` chủ yếu là lịch sử thời bản web/TikTok LIVE, đã cũ.
 
-Cập nhật lần cuối: 12/12/2026. Phiên bản mới nhất trên `AOE`: **0.22.0**.
+Cập nhật lần cuối: 12/12/2026. Phiên bản mới nhất trên `AOE`: **0.23.0**.
 
 ## 1. Dự án là gì
 
@@ -131,3 +131,7 @@ Còn mở:
 - Trận: `Battle.landing` = `marchSeconds - arrivalSeconds`. Thế giới và LocalView dùng `landing` để hiện quân; luật đánh dùng `fighting`.
 - Thuộc địa: `buildTarget`/`controlCode` trong GameScene quyết định bản đồ nào bạn điều khiển; HUD ghi đè `army`, `villagers` bằng lính đóng và dân thuộc địa khi `onColony`.
 - Chưa chơi thử trên máy thật: nên xem hành quân (Vua đi đầu), số máu nổi, vòng vũ khí của Vua nước máy, tự vận hành thuộc địa.
+
+## 0.23.0
+- Bờ tường không còn là công trình có hình riêng: `LocalView.syncWalls` vẽ lại cả dải mỗi khi tập ô tường đổi (chữ ký `wallSignature`), tự nối ô cạnh nhau bằng `landTileIndex`/`cliffTileIndex` của `Tilemap_color2`. Cổng thành tính là ô nối liền.
+- Hành quân: `LocalBattle.t0` + giãn cách xuất hiện; `Overview.marchLine` là vạch đường. Chưa xem trên máy thật, có thể cần chỉnh cỡ lính và khoảng cách.
