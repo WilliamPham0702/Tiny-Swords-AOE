@@ -978,7 +978,8 @@ final class GameScene: SKScene {
     /// Chọn lính (chạm lại đúng loại đang chọn thì bỏ chọn). Chọn thì camera về bản đồ nước bạn.
     func select(_ p: ArmyPick?) {
         pick = p == pick ? nil : p
-        if pick != nil, let m = match { director.takeManual(.country(m.viewer)) }
+        // Chọn lính: ở lại bản đồ đang xem nếu là của bạn (nước chính hay thuộc địa), không kéo về thủ đô.
+        if pick != nil, let m = match { director.takeManual(.country(controlCode(space) ?? m.viewer)) }
         pushHUD()
     }
 
@@ -1619,7 +1620,7 @@ final class GameScene: SKScene {
             default: ok = lv.command(p.soldierType, at: at) > 0
             }
             if ok {
-                director.takeManual(.country(m.viewer))
+                director.takeManual(.country(ctl))
             } else {
                 onFlash?(p == .villagers ? "Dân không tới được chỗ đó" : "Không tới được chỗ đó")
             }

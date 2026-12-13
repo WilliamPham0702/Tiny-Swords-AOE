@@ -302,7 +302,7 @@ final class LocalView {
                     // Tường, cổng thành nối nhau thành vòng quanh thành chính, cách thành chừng 7 ô.
                     d = abs(hypot(Double(col - cap.col), Double(row - cap.row) * 1.2) - 7) + rand.next() * 0.3
                     if wallCells.contains(idx(col + 1, row)) || wallCells.contains(idx(col - 1, row))
-                        || wallCells.contains(idx(col, row + 1)) || wallCells.contains(idx(col, row - 1)) { d -= 1.5 }
+                        || wallCells.contains(idx(col, row + 1)) || wallCells.contains(idx(col, row - 1)) { d -= 3 }
                 }
                 if best == nil || d < best!.d { best = (col, row, d) }
             }
@@ -542,8 +542,59 @@ final class LocalView {
                 celebrate(at: CGPoint(x: q.x, y: q.y - 70), text: "\(b.kind.title) lên \(b.level) sao!", big: false)
             }
         }
+        syncWalls(town)
         syncTraining(town)
         syncStores(town)
+    }
+
+    private var wallSignature = ""
+    private lazy var wallLayer: SKNode = {
+        let l = SKNode()
+        root.addChild(l)
+        return l
+    }()
+
+    /// Bờ tường: mỗi tường 1 ô đá; các ô nằm cạnh nhau (cả cổng thành) nối thành một dải tường chắn liền, có mặt đá phía dưới.
+    private func syncWalls(_ town: Town) {
+        var cells: [Int: (level: Int, ruined: Bool)] = [:]
+        var gates = Set<Int>()
+        for b in town.buildings where b.kind == .wall || b.kind == .gate {
+            guard let sp = spotOf[b.id] else { continue }
+            let width = LocalView.footprint[LocalView.footKey(b.kind)]!.0
+            for c in (sp.col - width / 2)..<(sp.col - width / 2 + width) {
+                cells[idx(c, sp.row)] = (b.level, b.ruined)
+                if b.kind == .gate { gates.insert(idx(c, sp.row)) }
+            }
+        }
+        let sig = cells.keys.sorted().map { "\($0):\(cells[$0]!.level)\(cells[$0]!.ruined ? "x" : "")\(gates.contains($0) ? "g" : "")" }.joined(separator: ",")
+        guard sig != wallSignature else { return }
+        wallSignature = sig
+        wallLayer.removeAllChildren()
+        let isWall = { (c: Int, r: Int) in c >= 0 && r >= 0 && c < self.map.cols && r < self.map.rows && cells[self.idx(c, r)] != nil }
+        for (key, info) in cells {
+            let c = key % map.cols, r = key / map.cols
+            let tint: SKColor = info.ruined ? SKColor(white: 0.35, alpha: 1) : SKColor(white: min(1, 0.82 + 0.06 * CGFloat(info.level)), alpha: 1)
+            // Đỉnh tường: ô đá nối với ô tường kế bên.
+            let top = SKSpriteNode(texture: Art.frame("free/Terrain/Tileset/Tilemap_color2.png", cols: tilesetCols, rows: 6,
+                                                      index: landTileIndex(n: isWall(c, r - 1), e: isWall(c + 1, r), s: isWall(c, r + 1), w: isWall(c - 1, r), elevated: true)))
+            top.size = CGSize(width: 64, height: 64)
+            top.position = pt(tileXY(c, r).x, tileXY(c, r).y)
+            top.zPosition = -94
+            top.color = tint
+            top.colorBlendFactor = info.ruined ? 0.6 : 0.12
+            wallLayer.addChild(top)
+            // Mặt tường đá phía dưới (chỉ khi ô dưới không phải tường).
+            if !isWall(c, r + 1), r + 1 < map.rows {
+                let face = SKSpriteNode(texture: Art.frame("free/Terrain/Tileset/Tilemap_color2.png", cols: tilesetCols, rows: 6,
+                                                           index: cliffTileIndex(e: isWall(c + 1, r), w: isWall(c - 1, r))))
+                face.size = CGSize(width: 64, height: 64)
+                face.position = pt(tileXY(c, r + 1).x, tileXY(c, r + 1).y)
+                face.zPosition = -93.5
+                face.color = tint
+                face.colorBlendFactor = info.ruined ? 0.6 : 0.12
+                wallLayer.addChild(face)
+            }
+        }
     }
 
     /// Nhà kho: đống tài nguyên trước cửa theo độ đầy; kho còn chỗ thì dân mang đồ vào kho.
@@ -847,11 +898,8 @@ final class LocalView {
         let lv = CGFloat(b.level)
         switch b.kind {
         case .wall:
-            // Một khối đá xếp trên ô, sáng và cao dần theo cấp.
-            dropShadow(q.x, q.y, 1, in: n)
-            let rock = still(path(LocalView.buildingImage(.wall, b.level, color)), q.x, q.y + 20, origin: CGPoint(x: 0.5, y: 0.8), scale: 0.95 + 0.12 * (lv - 1), in: n)
-            rock.color = SKColor(white: 0.55 + 0.1 * lv, alpha: 1)
-            rock.colorBlendFactor = 0.35
+            // Tường vẽ chung cả dãy trong `syncWalls` (các ô liền nhau nối thành một dải tường đá), ở đây không vẽ riêng.
+            break
         case .gate:
             // Hai tháp nhỏ hai bên, giữa là cửa gỗ.
             let cx = q.x - 32
@@ -1137,6 +1185,7 @@ final class LocalView {
     /// Biển 🏚️ nằm trên nhà sập (không bị hiệu ứng đổ làm mờ), gỡ khi nhà được sửa.
     private func markRuin(_ id: Int, on n: SKNode) {
         ruinMarks[id]?.removeFromParent()
+        if built[id]?.kind == .wall { return }
         guard let parent = n.parent else { return }
         let l = SKLabelNode(text: "🏚️")
         l.fontSize = 30
@@ -2667,14 +2716,19 @@ final class LocalView {
         }
         let speed: CGFloat = 170
         let leave = battle.kind == .raid && battle.stage == .done
+        // Đoàn quân vào nước địch lần lượt: Vua đi trước, lính xuất hiện ở mép bản đồ cách nhau vài phần giây, thành hai hàng.
+        if !marching, b.t0 < 0 { b.t0 = t }
+        let gap = min(0.45, 6.0 / Double(max(1, b.attackers.count)))
         for (i, s) in b.attackers.enumerated() where !b.fallenA.contains(i) {
             s.isHidden = marching
             if marching { continue }
             if !leave, b.leg[i] < b.route.count {
-                // Đi theo đường trên bản đồ tới gần thành, rồi mới tách ra vây mục tiêu.
+                // Chưa tới lượt xuất phát thì còn đứng ngoài mép bản đồ.
+                if t - b.t0 < 0.8 + Double(i) * gap { s.isHidden = true; continue }
+                // Đi theo đường trên bản đồ tới gần thành (hai hàng dọc), rồi mới tách ra vây mục tiêu.
                 let w = b.route[b.leg[i]]
-                let off = CGPoint(x: CGFloat(i % 5 - 2) * 12, y: CGFloat(i / 5 % 3) * 10)
-                if step(s, &b.pos[i], to: CGPoint(x: w.x + off.x, y: w.y + off.y), speed * 1.6 * dt) { b.leg[i] += 1 }
+                let off = CGPoint(x: i % 2 == 0 ? -18 : 18, y: 0)
+                if step(s, &b.pos[i], to: CGPoint(x: w.x + off.x, y: w.y + off.y), speed * 1.45 * dt) { b.leg[i] += 1 }
                 setFighting(b, s, i, false, attacker: true)
                 continue
             }
@@ -2954,6 +3008,8 @@ private final class LocalBattle {
     var route: [CGPoint] = []
     var leg: [Int] = []
     var kingLeg = 0
+    /// Giờ quân bắt đầu vào bản đồ (âm: chưa vào).
+    var t0 = -1.0
     var king: SKSpriteNode?
     var kingType = "Warrior"
     var kingPos = CGPoint.zero
