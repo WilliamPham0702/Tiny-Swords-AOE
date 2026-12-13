@@ -1007,7 +1007,12 @@ final class WorldMapTests: XCTestCase {
         XCTAssertEqual(flow.economy[foe]?.soldiers, 0)
         flow.grant(me, wood: 5000, meat: 5000)
         // Thuộc địa tự vận hành nên có thể đã tự xây Trại lính rồi: cần có Trại lính để luyện.
-        if flow.towns[foe]!.activeCount(.barracks) == 0 { XCTAssertNotNil(flow.perform(foe, .build(.barracks))) }
+        if flow.towns[foe]!.activeCount(.barracks) == 0 {
+            // Trại lính cũ đã sập: sửa (hoặc xây mới) qua bảng xây của thuộc địa.
+            let o = flow.offers(foe).first { $0.kind == .barracks && $0.block == nil }
+            XCTAssertNotNil(o)
+            if let o { XCTAssertNotNil(flow.perform(foe, o.action)) }
+        }
         // Bảng xây của thuộc địa tính theo kho nước chính (có gỗ, không báo thiếu tài nguyên).
         XCTAssertNotEqual(flow.offers(foe).first { $0.action == .build(.barracks) }?.block, .resources)
         let trained = flow.train(foe, .warrior, count: 3)
