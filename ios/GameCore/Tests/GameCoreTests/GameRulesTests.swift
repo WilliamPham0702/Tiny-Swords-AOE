@@ -1577,3 +1577,26 @@ final class WallTests: XCTestCase {
     }
 }
 
+
+final class ArrivalTests: XCTestCase {
+    func testArmyLandsBeforeFightingStarts() {
+        let b = Battle(attacker: "A", defender: "B", kind: .conquer, tiles: 10, marchSeconds: 30, fightSeconds: 100, elapsed: 0,
+                       force: [.warrior: 5], forceStart: 5, kingLeads: false, kingHP: 10, kingMax: 10, castleHP: 10, castleMax: 10)
+        XCTAssertEqual(b.landing, 30 - Config.arrivalSeconds, accuracy: 0.001)
+        XCTAssertLessThan(b.landing, b.marchSeconds)
+        var c = b
+        c.elapsed = b.landing + 1
+        XCTAssertFalse(c.fighting)
+        c.elapsed = b.marchSeconds
+        XCTAssertTrue(c.fighting)
+    }
+
+    func testColonyDefendOnlyForColonies() {
+        let m = createMatch(seed: 4, playable: playableCountries.map(\.code))
+        let f = MatchFlow(setup: m, travelTiles: { _, _ in 8 }, rand: Mulberry32(1))
+        let any = m.countries[1].code
+        f.setColonyDefend(any, true)
+        XCTAssertFalse(f.colonyDefend.contains(any))
+        XCTAssertEqual(f.colonyWorkers(any), 0)
+    }
+}

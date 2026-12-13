@@ -453,6 +453,23 @@ public final class LocalSim {
         return spellQueue
     }
 
+    /// Số máu vừa bị trừ trên đầu một đơn vị (LocalView vẽ chữ nổi lên).
+    public struct Pop: Sendable {
+        public let x: Double
+        public let y: Double
+        public let amount: Double
+        /// Đơn vị bị đánh là phe ta (lính, dân, Vua) chứ không phải quái.
+        public let ours: Bool
+    }
+    public private(set) var pops: [Pop] = []
+    public func takePops() -> [Pop] {
+        defer { pops = [] }
+        return pops
+    }
+    fileprivate func pop(_ t: SimUnit, _ amount: Double) {
+        if pops.count < 60, amount >= 0.5 { pops.append(Pop(x: t.x, y: t.y, amount: amount, ours: t.kind != .goblin)) }
+    }
+
     /// Lấy số thịt đã mang về từ lần gọi trước.
     public func takeMeat() -> Int {
         defer { meatIn = 0 }
@@ -592,8 +609,11 @@ public final class LocalSim {
     /// Vòng vũ khí bật khi loại lính của Vua đang ở chế độ Chiến đấu.
     public var ringEnabled: Bool {
         guard let k = king, k.state != .dead else { return false }
-        return mode(k.type) == .fight
+        return ringForced || mode(k.type) == .fight
     }
+
+    /// Vòng vũ khí luôn quay (Vua nước máy, hay nước đang có chiến sự): mọi Vua đều cầm vũ khí xoay quanh mình.
+    public var ringForced = false
 
     /// Vòng đang quay trên bản đồ này (Vua có mặt, không đi xa).
     public var ringOn: Bool { !kingAway && ringEnabled }
@@ -617,6 +637,7 @@ public final class LocalSim {
         for g in units where g.kind == .goblin && g.state != .dead && !g.gone && dist(g.pos, c) <= r {
             spots.append(g.pos)
             g.hp -= dmg
+            pop(g, dmg)
             g.calm = 0
             g.cooldown = max(g.cooldown, 0.5)
             if g.hp <= 0 {
@@ -1039,6 +1060,7 @@ public final class LocalSim {
         // Sao cao hơn: phòng thủ mạnh hơn (cùng loại). Hệ số theo loại đứng trước.
         let taken = hit * (t.type?.armor ?? 1) / (1 + Kingdom.starBonus * Double(max(0, t.stars - 1)))
         t.hp -= taken
+        pop(t, taken)
         if t.hp <= 0 {
             t.hp = 0
             t.state = .dead

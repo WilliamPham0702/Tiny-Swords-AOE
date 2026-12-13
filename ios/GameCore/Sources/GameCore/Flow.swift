@@ -164,6 +164,8 @@ public struct Battle: Sendable, Equatable, Codable {
 
     public var forceLeft: Double { force.values.reduce(0, +) }
     public var fighting: Bool { elapsed >= marchSeconds }
+    /// Giây quân tới biên giới nước bị đánh (sau đó đi bộ vào thành, tới `marchSeconds` mới giao chiến).
+    public var landing: Double { max(0, marchSeconds - Config.arrivalSeconds) }
 }
 
 /// Kết quả một trận.
@@ -259,6 +261,13 @@ public final class MatchFlow {
     public private(set) var eliminated: [String] = []
     /// Thuộc địa: nước bị thắng (key) thuộc về nước thắng (value). Đất của thuộc địa đổi sang màu nước chủ.
     public private(set) var colonyOf: [String: String] = [:]
+    /// Thuộc địa đang ở chế độ Bảo vệ: lính đóng ở đó đứng thủ nhiều vòng quanh thành (thủ mạnh hơn).
+    public private(set) var colonyDefend: Set<String> = []
+    public func setColonyDefend(_ code: String, _ on: Bool) {
+        if on, colonyOf[code] != nil { colonyDefend.insert(code) } else { colonyDefend.remove(code) }
+    }
+    /// Số dân đang làm việc ở thuộc địa (theo số nhà dân của thuộc địa).
+    public func colonyWorkers(_ code: String) -> Int { colonyOf[code] == nil ? 0 : (towns[code]?.workerCap ?? 0) }
     private var gap = 0.0
     /// Sức mạnh tự tăng theo thời gian (chưa cộng lính và công trình).
     private var growth: [String: Double] = [:]
@@ -714,7 +723,12 @@ public final class MatchFlow {
             }
             // Thuộc địa tự chơi bằng kho của nước chính: xây, nghiên cứu, luyện lính như một phần của nước đó.
             for code in colonies {
-                guard let owner = colonyOf[code], owner != setup.viewer || viewerAuto, let t = towns[code] else { continue }
+                guard let owner = colonyOf[code], let t = towns[code] else { continue }
+                // Thuộc địa của bạn tự vận hành bằng kho của bạn, nhưng chỉ khi kho còn dư (không ăn hết tiền bạn định xài).
+                if owner == setup.viewer, !viewerAuto {
+                    let oe = economy[owner] ?? Economy()
+                    guard oe.wood > 600, oe.meat > 600 else { continue }
+                }
                 if let a = t.aiChoice(economy[owner] ?? Economy()) { perform(code, a) }
                 let plan = t.aiArmy(economy[owner] ?? Economy()) { rand.next() }
                 if let r = plan.research { research(code, r) }
@@ -841,7 +855,7 @@ public final class MatchFlow {
         // Nước máy bị đánh thì gọi lính đóng ở thuộc địa về giữ thủ đô.
         if defender != setup.viewer { for c in colonies where colonyOf[c] == defender { recallGarrison(c) } }
         let tiles = travelTiles(attacker, defender)
-        let march = Double(tiles) / (Config.marchTilesPerSec * ((speeds[attacker] ?? 100) / 100))
+        let march = Double(tiles) / (Config.marchTilesPerSec * ((speeds[attacker] ?? 100) / 100)) + Config.arrivalSeconds
         // Cướp: người chơi chọn thế Cướp; máy đôi khi đi cướp nước có kho đầy.
         var kind = BattleKind.conquer
         if stance(attacker) == .raid { kind = .raid }
@@ -1258,6 +1272,7 @@ public final class MatchFlow {
         if colonyOf[loser] != nil {
             // Chiếm thuộc địa: đổi chủ, lính đóng ở đó lui về nước chủ cũ.
             colonyOf[loser] = b.attacker
+            colonyDefend.remove(loser)
             garrison[loser] = [:]
             attackTarget = attackTarget.filter { $0.value != loser }
             return

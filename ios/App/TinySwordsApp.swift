@@ -106,6 +106,7 @@ final class GameModel: ObservableObject {
     func wonder() { if let msg = scene.buildWonder() { flash(msg) } }
     func squad(_ i: Int) { if let msg = scene.squadTap(i) { flash(msg) } }
     func rescue() { if let msg = scene.rescueAll() { flash(msg) } }
+    func colonyDefend() { if let msg = scene.toggleColonyDefend() { flash(msg) } }
     func recallColony() { if let msg = scene.recallColonyTroops() { flash(msg) } }
     func demolish(_ id: Int) {
         if let msg = scene.demolish(id) { flash(msg) }
@@ -870,6 +871,12 @@ struct ArmyBar: View {
                     .buttonStyle(GameButtonStyle())
                 }
                 // Đang xem thuộc địa của mình có lính đóng: gọi hết về thủ đô.
+                if h.onColony {
+                    Button { model.colonyDefend() } label: {
+                        Text(h.colonyDefend ? "🛡 Bảo vệ: BẬT" : "🛡 Bảo vệ").font(.system(size: 11, weight: .heavy, design: .rounded)).outlined()
+                    }
+                    .buttonStyle(GameButtonStyle(red: h.colonyDefend))
+                }
                 if h.garrisonHere > 0 {
                     Button { model.recallColony() } label: {
                         Text("🏠 Về thủ đô (\(h.garrisonHere))").font(.system(size: 11, weight: .heavy, design: .rounded)).outlined()

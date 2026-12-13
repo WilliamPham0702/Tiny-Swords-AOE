@@ -74,6 +74,8 @@ final class OverviewView {
     private var castles: [String: SKSpriteNode] = [:]
     private var names: [String: SKLabelNode] = [:]
     private var marchers: [SKSpriteNode] = []
+    private var marchHasKing = false
+    private var marchFlag: SKLabelNode?
     private var path: [(col: Int, row: Int)] = []
     private var colors: [Int: UInt32] = [:]
     /// Nhãn giữ cùng cỡ trên màn hình (tên châu lục).
@@ -295,9 +297,33 @@ final class OverviewView {
     // MARK: - Hành quân
 
     /// Đoàn quân đi đánh: mỗi lính thật (tối đa 30 hình) là một hình đi bộ trên đường, cùng loại và tỉ lệ.
-    func beginMarch(_ color: TeamColor, _ path: [(col: Int, row: Int)], force: [SoldierType: Int]) {
+    func beginMarch(_ color: TeamColor, _ path: [(col: Int, row: Int)], force: [SoldierType: Int], king: SoldierType? = nil, caption: String = "") {
         endMarch()
         self.path = path
+        // Vua đi đầu đoàn quân (to hơn), kèm cờ ghi nước đánh nước.
+        if let k = king {
+            let a = Art.unit(color, k.rawValue, "run")
+            let s = SKSpriteNode(texture: a.frames[0])
+            s.setScale(k == .lancer ? 0.2 : 0.3)
+            s.zPosition = 31
+            Art.animate(s, a.frames, fps: a.fps, start: 0)
+            root.addChild(s)
+            marchers.append(s)
+            marchHasKing = true
+            let crown = SKLabelNode(text: "👑")
+            crown.fontSize = 14
+            crown.position = CGPoint(x: 0, y: 22)
+            s.addChild(crown)
+        }
+        if !caption.isEmpty {
+            let l = SKLabelNode(text: caption)
+            l.fontName = "AvenirNext-Heavy"
+            l.fontSize = 13
+            l.fontColor = .white
+            l.zPosition = 32
+            root.addChild(l)
+            marchFlag = l
+        }
         let total = force.values.reduce(0, +)
         let n = min(30, max(1, total))
         var types: [SoldierType] = []
@@ -355,11 +381,19 @@ final class OverviewView {
             s.isHidden = !marching
             guard marching else { continue }
             // Đoàn quân dàn hàng dọc đường, mỗi lính lệch một chút sang hai bên: không dồn thành một cụm.
-            var p = point(lead - Double(i) * 0.22)
-            p.x += CGFloat(i % 3 - 1) * 6
-            p.y += CGFloat((i / 3) % 3 - 1) * 5
+            // Vua ở đầu, lính theo sau cách một đoạn, dàn ba hàng.
+            let k = marchHasKing ? i - 1 : i
+            var p = point(i == 0 && marchHasKing ? lead : lead - 0.5 - Double(max(0, k)) * 0.3)
+            if !(i == 0 && marchHasKing) {
+                p.x += CGFloat(k % 3 - 1) * 9
+                p.y += CGFloat((k / 3) % 3 - 1) * 7
+            }
             if abs(p.x - s.position.x) > 0.3 { s.xScale = abs(s.xScale) * (p.x < s.position.x ? -1 : 1) }
             s.position = p
+        }
+        if let f = marchFlag, let first = marchers.first {
+            f.isHidden = !marching
+            f.position = CGPoint(x: first.position.x, y: first.position.y + 34)
         }
     }
 
@@ -368,6 +402,9 @@ final class OverviewView {
 
     func endMarch() {
         for s in marchers { s.removeFromParent() }
+        marchFlag?.removeFromParent()
+        marchFlag = nil
+        marchHasKing = false
         marchers = []
         path = []
     }
