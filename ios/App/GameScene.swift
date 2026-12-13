@@ -134,6 +134,9 @@ struct HUDSnapshot: Equatable {
     var canCommand = false
     /// Đang xem thuộc địa của mình: số lính đóng ở đó (để hiện nút gọi về thủ đô).
     var garrisonHere = 0
+    /// Đang xem thuộc địa của mình: thanh điều khiển chuyển sang thuộc địa.
+    var onColony = false
+    var colonyDefend = false
     /// Thống kê quốc gia (bảng nhà chính): số nhà đã xây, số thuộc địa.
     var buildingCount = 0
     var colonyCount = 0
@@ -554,7 +557,8 @@ final class GameScene: SKScene {
             } else if lv.guest != nil {
                 lv.guest = nil
             }
-            lv.sim.defend = flow.posture(code) == .defend
+            lv.sim.defend = flow.colonyOf[code] != nil ? flow.colonyDefend.contains(code) : flow.posture(code) == .defend
+            lv.sim.ringForced = code != match?.viewer || (flow.battle.map { ($0.attacker == code || $0.defender == code) && $0.fighting } ?? false)
             // Bị đánh: mọi lính và Vua kéo tới chỗ đang bị đánh, đánh tới cùng.
             if let b = flow.battle, b.defender == code, b.fighting, flow.alive.contains(code) {
                 lv.sim.rally = lv.battleFocus(b)
@@ -571,12 +575,18 @@ final class GameScene: SKScene {
             lv.setAllies(allies.sorted { $0.0.rawValue < $1.0.rawValue })
             if let t = flow.towns[code] { lv.syncTown(t) }
             lv.setStrength(flow.strength[code] ?? 0)
-            let war = flow.battle.map { $0.attacker == code || $0.defender == code } ?? false
+            let war = flow.battle.map { ($0.attacker == code || $0.defender == code) && $0.fighting } ?? false
             var sel: ((SoldierType) -> Bool)?
-            if lv.viewer, let p = pick { sel = { t in p == .all || p == .type(t) } }
+            if lv.viewer || flow.colonyOf[code] == match?.viewer, let p = pick { sel = { t in p == .all || p == .type(t) } }
             lv.kingPicked = lv.viewer && (pick == .king || pick == .all)
-            lv.villagersPicked = lv.viewer && pick == .villagers
-            lv.setVillagers(flow.economy[code]?.jobs() ?? [:])
+            lv.villagersPicked = (lv.viewer || flow.colonyOf[code] == match?.viewer) && pick == .villagers
+            if flow.colonyOf[code] != nil {
+                var ce = Economy()
+                ce.workers = flow.colonyWorkers(code)
+                lv.setVillagers(ce.jobs())
+            } else {
+                lv.setVillagers(flow.economy[code]?.jobs() ?? [:])
+            }
             // Thịt lính mang về từ quái.
             let meat = lv.sim.takeMeat()
             if meat > 0 { flow.grant(code, meat: Double(meat)) }
@@ -714,7 +724,8 @@ final class GameScene: SKScene {
         returnElapsed = nil
         let force = b.force.mapValues { Int($0.rounded()) }
         sentCount = Dictionary(uniqueKeysWithValues: SoldierType.allCases.map { ($0, flow?.economy[b.attacker]?.count($0) ?? 0) })
-        overview.beginMarch(att.color, armyPath, force: force)
+        overview.beginMarch(att.color, armyPath, force: force, king: b.kingLeads ? (locals[b.attacker]?.sim.king?.type ?? .warrior) : nil,
+                            caption: "⚔️ \(countryName(b.attacker)) → \(countryName(b.defender))")
         // Hai nước sát nhau: lính đi bộ ra mép bản đồ phía nước địch. Không sát: đi bộ về thành mình rồi biến.
         locals[b.attacker]?.dispatch(force: force, toward: linked(b.attacker, b.defender) ? marchDir(b) : nil)
         if let a = europe.info(b.attacker)?.capital, let d = europe.info(b.defender)?.capital {
@@ -758,8 +769,8 @@ final class GameScene: SKScene {
     /// Vị trí quân theo tiến độ lượt đánh trong MatchFlow (tự nhanh lên khi game tăng tốc).
     private func updateArmy() {
         guard let b = flow?.battle, !armyPath.isEmpty else { return }
-        let marching = b.elapsed < b.marchSeconds
-        let lead = min(1, b.elapsed / max(b.marchSeconds, 0.001)) * Double(armyPath.count - 1)
+        let marching = b.elapsed < b.landing
+        let lead = min(1, b.elapsed / max(b.landing, 0.001)) * Double(armyPath.count - 1)
         overview.updateMarch(lead: lead, marching: marching)
         locals[b.defender]?.updateBattle(b, defenseLeft: flow?.homeArmy(b.defender).values.reduce(0, +) ?? 0, now: now)
     }
@@ -927,6 +938,12 @@ final class GameScene: SKScene {
 
     /// Nước nhận lệnh xây / luyện: nước đang xem nếu là thuộc địa của mình, không thì chính mình.
     /// Thuộc địa dùng kho nước chính nên tiền và lính vẫn là của mình.
+    /// Bản đồ `code` do bạn điều khiển: nước bạn hoặc thuộc địa của bạn.
+    private func controlCode(_ code: String) -> String? {
+        guard let m = match, let flow else { return nil }
+        return code == m.viewer || flow.colonyOf[code] == m.viewer ? code : nil
+    }
+
     private var buildTarget: String? {
         guard let m = match, let flow else { return nil }
         if let f = focusCode, f != m.viewer, flow.colonyOf[f] == m.viewer { return f }
@@ -1200,6 +1217,15 @@ final class GameScene: SKScene {
         return "🏃 \(n) lính từ \(countryName(c)) đi bộ về thủ đô \(countryName(owner))"
     }
 
+    /// Bật / tắt chế độ Bảo vệ của thuộc địa đang xem.
+    func toggleColonyDefend() -> String? {
+        guard let m = match, let flow, let c = buildTarget, c != m.viewer, flow.colonyOf[c] == m.viewer else { return nil }
+        let on = !flow.colonyDefend.contains(c)
+        flow.setColonyDefend(c, on)
+        pushHUD()
+        return on ? "🛡 \(countryName(c)): lính đóng đứng thủ quanh thành, thủ mạnh hơn" : "\(countryName(c)): lính đi tuần như thường"
+    }
+
     func gift() -> String? {
         guard let m = match, let flow, flow.alive.contains(m.viewer) else { return nil }
         flow.grant(m.viewer, wood: 1000, meat: 1000, gold: 500, stone: 500)
@@ -1301,7 +1327,8 @@ final class GameScene: SKScene {
             pushHUD()
             return "🚩 \(n) lính sang đứng bảo vệ thuộc địa \(countryName(code))"
         }
-        guard flow.alive.contains(code) else { return "🚩 Nước này không có trong ván hoặc đã bị diệt" }
+        // Thuộc địa của nước khác đánh chiếm lại được như nước thường.
+        guard flow.alive.contains(code) || flow.colonyOf[code] != nil else { return "🚩 Nước này không có trong ván hoặc đã bị diệt" }
         if let p { overview.plantFlag(at: p) }
         return setStance(.attack, target: code, useSelected: true)
     }
@@ -1582,8 +1609,8 @@ final class GameScene: SKScene {
             return
         }
         // Chạm (không kéo) khi đang chọn lính, trên bản đồ nước bạn: lính đi tới chỗ chạm.
-        if let p = pick, let m = match, space == m.viewer,
-           flow?.alive.contains(m.viewer) == true, let lv = locals[m.viewer] {
+        if let p = pick, let m = match, let ctl = controlCode(space),
+           flow?.alive.contains(m.viewer) == true, let lv = locals[ctl] {
             let at = lv.root.convert(sp, from: self)
             let ok: Bool
             switch p {
@@ -1596,16 +1623,16 @@ final class GameScene: SKScene {
             } else {
                 onFlash?(p == .villagers ? "Dân không tới được chỗ đó" : "Không tới được chỗ đó")
             }
-        } else if pick == nil, let m = match, space == m.viewer,
-                  flow?.alive.contains(m.viewer) == true, let lv = locals[m.viewer], let id = lv.buildingId(at: lv.root.convert(sp, from: self)) {
+        } else if pick == nil, let m = match, let ctl = controlCode(space),
+                  flow?.alive.contains(m.viewer) == true, let lv = locals[ctl], let id = lv.buildingId(at: lv.root.convert(sp, from: self)) {
             // Chạm vào công trình của mình: mở bảng thăng cấp.
             onBuildingTap?(id)
-        } else if pick == nil, let m = match, space == m.viewer,
-                  flow?.alive.contains(m.viewer) == true, let lv = locals[m.viewer], let type = lv.soldierType(at: lv.root.convert(sp, from: self)) {
+        } else if pick == nil, let m = match, let ctl = controlCode(space),
+                  flow?.alive.contains(m.viewer) == true, let lv = locals[ctl], let type = lv.soldierType(at: lv.root.convert(sp, from: self)) {
             // Chạm vào lính của mình: mở bảng nâng cấp loại lính đó.
             onUnitTap?(type)
-        } else if pick == nil || pickedTypes != nil, let m = match, space != m.viewer,
-                  flow?.alive.contains(space) == true, flow?.alive.contains(m.viewer) == true, let lv = locals[space],
+        } else if pick == nil || pickedTypes != nil, let m = match, controlCode(space) == nil,
+                  flow?.alive.contains(space) == true || flow?.colonyOf[space] != nil, flow?.alive.contains(m.viewer) == true, let lv = locals[space],
                   lv.buildingId(at: lv.root.convert(sp, from: self)) != nil {
             // Chạm công trình nước khác (có hoặc không chọn lính): Tấn công, Cướp hoặc Bảo vệ nước đó.
             onForeignCastle?(space, countryName(space), lv.buildingId(at: lv.root.convert(sp, from: self)))
@@ -1791,6 +1818,16 @@ final class GameScene: SKScene {
         h.rescue = (flow.battle?.defender == me) ? flow.colonies.filter { flow.colonyOf[$0] == me }.reduce(0) { $0 + flow.stationed($1).values.reduce(0, +) } : 0
         h.garrisonHere = buildTarget.map { $0 == me ? 0 : flow.stationed($0).values.reduce(0, +) } ?? 0
         h.zoom = zoomLevel
+        // Đang ở thuộc địa của mình: thanh điều khiển chuyển sang thuộc địa (lính đóng, dân, chế độ bảo vệ), như nước chính.
+        if let c = buildTarget, c != me {
+            let g = flow.stationed(c)
+            h.onColony = true
+            h.colonyDefend = flow.colonyDefend.contains(c)
+            h.army = SoldierType.allCases.map { g[$0] ?? 0 }
+            h.villagers = flow.colonyWorkers(c)
+            h.kingAlive = false
+            h.onOwnMap = true
+        }
         h.dots = m.countries.compactMap { mc in
             europe.info(mc.code).map { MiniDot(code: mc.code, col: Double($0.capital.col), row: Double($0.capital.row), color: mc.color.rgb,
                                        viewer: mc.code == m.viewer, alive: flow.alive.contains(mc.code)) }

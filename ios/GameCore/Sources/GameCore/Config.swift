@@ -40,6 +40,8 @@ public enum Config {
     /// Nước người chơi bị loại (hoặc hết giờ): game chạy nhanh bấy nhiêu lần để kết thúc sớm.
     public static let loseSpeedup = 20.0
     public static let marchTilesPerSec = 4.0
+    /// Quân tới biên giới nước bị đánh rồi còn đi bộ vào thành chừng này giây (giờ hành quân đã gồm); chưa tới thì chưa đánh nhau.
+    public static let arrivalSeconds = 12.0
     /// Giây giao chiến tối đa của một trận (quá thì bên đánh rút về).
     public static let fightSeconds = 150.0
     /// Mỗi giây, một lính chuẩn hạ được bấy nhiêu lính địch.

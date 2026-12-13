@@ -2,7 +2,7 @@
 
 Dành cho bất kỳ ai (người hoặc AI) làm tiếp dự án. Đọc file này trước, rồi `docs/STATUS.md` (luật game và lịch sử phiên bản). `docs/PLAN.md` chủ yếu là lịch sử thời bản web/TikTok LIVE, đã cũ.
 
-Cập nhật lần cuối: 12/12/2026. Phiên bản mới nhất trên `AOE`: **0.21.0**.
+Cập nhật lần cuối: 12/12/2026. Phiên bản mới nhất trên `AOE`: **0.22.0**.
 
 ## 1. Dự án là gì
 
@@ -125,3 +125,9 @@ Còn mở:
 - `Kingdom.swift`: `BuildingKind.wall/gate/fortress` (giá, mở khóa, `maxCount`, `wallHPFactor`, thưởng sức mạnh). `Flow.swift`: máu thành chính cộng `wallHPFactor`; Pháo đài thuộc `shooters`.
 - `WorldLocal.swift`: `LocalMap.greened()` được `LocalMaps.map(for:)` áp dụng cho mọi bản đồ (kể cả bản đồ thật 15 nước).
 - `LocalView.swift`: bỏ `pad: 2`, `findSpot` quét cả bản đồ (tường/cổng dùng điểm vòng cách thành ~7 ô và nối nhau qua `wallCells`), `drawDefence` vẽ tường (đá), cổng (hai tháp + cửa gỗ), pháo đài (thành thu nhỏ). Chưa xem ảnh trên máy thật: nên kiểm tra hình tường/cổng và mật độ cây.
+
+## Sửa theo phản hồi chơi thử (0.22.0)
+- Nhà sập: nút nhà là `SKNode` ở (0,0) với hình đặt theo toạ độ bản đồ, nên xoay/xẹp cả nút làm nhà "bay". Dùng `topSprites` để xoay từng hình. Quy tắc: không bao giờ xoay hay scale nút công trình.
+- Trận: `Battle.landing` = `marchSeconds - arrivalSeconds`. Thế giới và LocalView dùng `landing` để hiện quân; luật đánh dùng `fighting`.
+- Thuộc địa: `buildTarget`/`controlCode` trong GameScene quyết định bản đồ nào bạn điều khiển; HUD ghi đè `army`, `villagers` bằng lính đóng và dân thuộc địa khi `onColony`.
+- Chưa chơi thử trên máy thật: nên xem hành quân (Vua đi đầu), số máu nổi, vòng vũ khí của Vua nước máy, tự vận hành thuộc địa.

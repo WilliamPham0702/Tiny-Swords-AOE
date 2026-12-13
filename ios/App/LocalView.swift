@@ -521,8 +521,7 @@ final class LocalView {
             if b.ruined {
                 // Nhà sập có sẵn (mở ván lưu, nước mới thành thuộc địa): vẽ thẳng dáng đổ nát.
                 ruinedIds.insert(b.id)
-                n.yScale = 0.45
-                n.zRotation = 0.3
+                for sp in topSprites(n) { sp.yScale *= 0.45; sp.zRotation = 0.3 }
                 makeRuin(n)
                 markRuin(b.id, on: n)
                 continue
@@ -1082,7 +1081,9 @@ final class LocalView {
         let dir: CGFloat = Bool.random() ? 1 : -1
         let shake = SKAction.repeat(.sequence([.moveBy(x: 3, y: 0, duration: 0.04), .moveBy(x: -6, y: 0, duration: 0.08), .moveBy(x: 3, y: 0, duration: 0.04)]), count: 6)
         let fall = SKAction.group([.rotate(toAngle: dir * 0.45, duration: 0.8), .scaleY(to: remove ? 0.3 : 0.5, duration: 0.8), .fadeAlpha(to: remove ? 0.15 : 0.6, duration: 0.8)])
-        n.run(.sequence(remove ? [shake, fall, .removeFromParent()] : [shake, fall]))
+        // Nhà là nút gốc ở (0,0) với hình đặt theo toạ độ bản đồ: phải xoay/xẹp từng hình quanh chân nó, không xoay cả nút (sẽ văng đi chỗ khác).
+        for sp in topSprites(n) { sp.run(.sequence(remove ? [shake, fall, .removeFromParent()] : [shake, fall])) }
+        if remove { n.run(.sequence([.wait(forDuration: 1.8), .removeFromParent()])) }
         let boom = Art.strip("free/Particle_FX/Explosion_01.png", size: 192)
         let puff = SKSpriteNode(texture: boom[0])
         puff.position = CGPoint(x: p.x, y: p.y + 40)
@@ -1105,6 +1106,34 @@ final class LocalView {
         ]))
     }
 
+    /// Các hình ngoài cùng của một công trình (không đi sâu vào hình con).
+    private func topSprites(_ n: SKNode) -> [SKSpriteNode] {
+        var out: [SKSpriteNode] = []
+        func go(_ x: SKNode) {
+            for c in x.children {
+                if let s = c as? SKSpriteNode { out.append(s) } else { go(c) }
+            }
+        }
+        go(n)
+        return out
+    }
+
+    /// Chữ "-12" nổi lên từ đầu đơn vị bị đánh: đỏ khi phe ta mất máu, vàng khi quái mất máu.
+    private func floatDamage(_ p: LocalSim.Pop) {
+        let l = SKLabelNode(text: "-\(max(1, Int(p.amount.rounded())))")
+        l.fontName = "AvenirNext-Heavy"
+        l.fontSize = p.ours ? 15 : 13
+        l.fontColor = p.ours ? SKColor(rgb: 0xFF4B3E) : SKColor(rgb: 0xFFE066)
+        let base = pt(CGFloat(p.x) * 64 + CGFloat.random(in: -8...8), CGFloat(p.y) * 64 - 40)
+        l.position = base
+        l.zPosition = 3000
+        root.addChild(l)
+        l.run(.sequence([
+            .group([.moveBy(x: 0, y: 34, duration: 0.8), .sequence([.wait(forDuration: 0.4), .fadeOut(withDuration: 0.4)])]),
+            .removeFromParent(),
+        ]))
+    }
+
     /// Biển 🏚️ nằm trên nhà sập (không bị hiệu ứng đổ làm mờ), gỡ khi nhà được sửa.
     private func markRuin(_ id: Int, on n: SKNode) {
         ruinMarks[id]?.removeFromParent()
@@ -1115,6 +1144,13 @@ final class LocalView {
         l.zPosition = n.zPosition + 500
         parent.addChild(l)
         ruinMarks[id] = l
+        // Nhà sập bốc cháy liên tục tới khi sửa xong.
+        let fire = Art.strip("free/Particle_FX/Fire_01.png", size: 64)
+        let flame = SKSpriteNode(texture: fire[0])
+        flame.position = CGPoint(x: 0, y: -52)
+        flame.setScale(1.4)
+        l.addChild(flame)
+        flame.run(.repeatForever(.animate(with: fire, timePerFrame: 0.09)))
     }
 
     /// Nhà sập trong trận thì không mất: thành phế tích (tối, xẹp, mờ) nằm lại tới hết ván.
@@ -1829,6 +1865,11 @@ final class LocalView {
         onScreen = visible
         sim.step(dt, war: war)
         updateGuest()
+        // Số máu bị trừ nổi lên trên đầu (chỉ vẽ khi đang xem bản đồ này).
+        let pops = sim.takePops()
+        if visible {
+            for p in pops.prefix(14) { floatDamage(p) }
+        }
         // Thám hiểm: quân và dân tới đâu thì ô đó sáng và giữ luôn; vùng quanh thành luôn sáng.
         if LocalView.exploring {
             for u in sim.units where !u.inside && u.state != .dead {
@@ -2584,7 +2625,8 @@ final class LocalView {
         guard let b = fight else { return }
         let dt = CGFloat(min(0.1, max(0, t - b.lastT)))
         b.lastT = t
-        let marching = !battle.fighting
+        // Quân chỉ hiện ra khi đã tới biên giới; Flow chỉ cho đánh sau khi quân đi bộ tới thành.
+        let marching = battle.elapsed < battle.landing
         let home = castlePos
         // Số hình còn sống theo tỉ lệ lính thật.
         let aliveA = Int((Double(b.attackers.count) * battle.forceLeft / battle.forceStart).rounded(.up))

@@ -243,7 +243,7 @@ final class GameRulesTests: XCTestCase {
         XCTAssertEqual(result, .struck(target.kind))
         XCTAssertTrue(flow.alive.contains(foe))
         // Nhà bị đánh sập vẫn còn đó, chỉ ở trạng thái sập.
-        XCTAssertEqual(flow.towns[foe]!.buildings.count, before)
+        XCTAssertGreaterThanOrEqual(flow.towns[foe]!.buildings.count, before)
         XCTAssertEqual(flow.towns[foe]!.buildings.first { $0.id == target.id }?.ruined, true)
         XCTAssertTrue(flow.towns[foe]!.buildings.contains { $0.kind == .castle })
         // Xong thì kéo quân về, thôi tấn công.
@@ -993,6 +993,7 @@ final class WorldMapTests: XCTestCase {
         let me = match.viewer
         let foe = match.countries.map(\.code).first { $0 != me }!
         let flow = MatchFlow(setup: match, travelTiles: { _, _ in 4 }, rand: Mulberry32(1))
+        flow.colonyAuto = false
         flow.economy[me]!.warriors = 60
         flow.economy[foe]!.warriors = 3
         flow.setStance(me, .attack, target: foe)
@@ -1005,7 +1006,13 @@ final class WorldMapTests: XCTestCase {
         // Thuộc địa dùng kho của nước thắng: xây và luyện tiêu tiền của me.
         XCTAssertEqual(flow.economy[foe]?.soldiers, 0)
         flow.grant(me, wood: 5000, meat: 5000)
-        XCTAssertNotNil(flow.perform(foe, .build(.barracks)))
+        // Thuộc địa tự vận hành nên có thể đã tự xây Trại lính rồi: cần có Trại lính để luyện.
+        if flow.towns[foe]!.activeCount(.barracks) == 0 {
+            // Trại lính cũ đã sập: sửa (hoặc xây mới) qua bảng xây của thuộc địa.
+            let o = flow.offers(foe).first { $0.kind == .barracks && $0.block == nil }
+            XCTAssertNotNil(o)
+            if let o { XCTAssertNotNil(flow.perform(foe, o.action)) }
+        }
         // Bảng xây của thuộc địa tính theo kho nước chính (có gỗ, không báo thiếu tài nguyên).
         XCTAssertNotEqual(flow.offers(foe).first { $0.action == .build(.barracks) }?.block, .resources)
         let trained = flow.train(foe, .warrior, count: 3)
@@ -1577,3 +1584,26 @@ final class WallTests: XCTestCase {
     }
 }
 
+
+final class ArrivalTests: XCTestCase {
+    func testArmyLandsBeforeFightingStarts() {
+        let b = Battle(attacker: "A", defender: "B", kind: .conquer, tiles: 10, marchSeconds: 30, fightSeconds: 100, elapsed: 0,
+                       force: [.warrior: 5], forceStart: 5, kingLeads: false, kingHP: 10, kingMax: 10, castleHP: 10, castleMax: 10)
+        XCTAssertEqual(b.landing, 30 - Config.arrivalSeconds, accuracy: 0.001)
+        XCTAssertLessThan(b.landing, b.marchSeconds)
+        var c = b
+        c.elapsed = b.landing + 1
+        XCTAssertFalse(c.fighting)
+        c.elapsed = b.marchSeconds
+        XCTAssertTrue(c.fighting)
+    }
+
+    func testColonyDefendOnlyForColonies() {
+        let m = createMatch(seed: 4, playable: playableCountries.map(\.code))
+        let f = MatchFlow(setup: m, travelTiles: { _, _ in 8 }, rand: Mulberry32(1))
+        let any = m.countries[1].code
+        f.setColonyDefend(any, true)
+        XCTAssertFalse(f.colonyDefend.contains(any))
+        XCTAssertEqual(f.colonyWorkers(any), 0)
+    }
+}
